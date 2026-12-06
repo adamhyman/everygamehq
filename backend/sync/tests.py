@@ -5,7 +5,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.invites import accept, create_invite, find_invite
-from accounts.models import Link, User
+from accounts.models import Link, Notification, User
 from tracker.models import PracticeLocation, PracticeSession, Stat
 
 from .models import next_version
@@ -161,6 +161,29 @@ class SyncTests(TestCase):
         res = self.sync(self.coach, {'stats': [shot('a1', kid)]})
         self.assertEqual(res['rejected'][0]['clientId'], 'a1')
 
+    def test_a_parent_removing_a_youth_tells_the_other_parents(self):
+        mom = User.objects.create_user('mom@example.com', 'pw-12345678', is_parent=True, first_name='Mo')
+        dad = User.objects.create_user('dad@example.com', 'pw-12345678', is_parent=True)
+        kid = self.add_player(mom)
+        for manager, role in [(dad, Link.Role.PARENT), (self.coach, Link.Role.COACH)]:
+            Link.objects.create(manager=manager, member_id=kid, role=role, updated_at=timezone.now(), version=next_version())
+        link_id = Link.objects.get(manager=mom).pk
+        self.sync(mom, {'links': [{'id': link_id, 'updatedAt': T + 1, 'deleted': True}]})
+        # Sending the removal again doesn't tell them twice.
+        self.sync(mom, {'links': [{'id': link_id, 'updatedAt': T + 2, 'deleted': True}]})
+        self.assertEqual(list(Notification.objects.values_list('user', 'kind', 'youth', 'removed_by')),
+                         [(dad.pk, 'parent_removed', kid, mom.pk)])
+        note = self.client_for(dad).get('/api/notifications/').data['notifications'][0]
+        self.assertEqual(note['parentRemoved']['removedBy']['firstName'], 'Mo')
+
+    def test_a_coach_removing_a_youth_tells_nobody(self):
+        kid = self.add_player(self.coach)
+        parent = User.objects.create_user('p@example.com', 'pw-12345678', is_parent=True)
+        Link.objects.create(manager=parent, member_id=kid, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+        link_id = Link.objects.get(manager=self.coach).pk
+        self.sync(self.coach, {'links': [{'id': link_id, 'updatedAt': T + 1, 'deleted': True}]})
+        self.assertFalse(Notification.objects.exists())
+
     def test_links_can_only_be_deleted_by_syncing(self):
         kid = self.add_player(self.coach)
         link = Link.objects.get(member_id=kid)
@@ -197,8 +220,6 @@ class SyncTests(TestCase):
         cursor = self.sync(parent)['cursor']
         # The parent accepts an invite after the shot was recorded.
         youth = User.objects.get(pk=kid)
-        youth.parent_email = 'parent@example.com'
-        youth.save()
         token, _ = create_invite(youth, self.coach, email='parent@example.com')
         accept(find_invite(token), parent)
         res = self.sync(parent, cursor=cursor)

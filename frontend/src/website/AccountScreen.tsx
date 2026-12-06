@@ -256,12 +256,6 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
               <Text style={text}>{user.birthDate ? `${showDate(user.birthDate)} (age ${ageOn(user.birthDate)})` : 'Not added'}</Text>
             </Row>
           )}
-          {user.type === 'youth' && (
-            <Row label="Parent">
-              <Text style={text}>{[user.parentEmail, user.parentPhone].filter(Boolean).join(' · ') || 'Not added'}</Text>
-              <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>Your coach or parent sets this.</Text>
-            </Row>
-          )}
           <View style={{ marginTop: 12 }}>
             <Button label="Edit profile" kind="secondary" onPress={startEditing} />
           </View>

@@ -1,7 +1,7 @@
 // Practice on the website. Shooting: pick a player and a place, tap a spot on the court, then tap Make or Miss for
-// each shot. Drills and Conditioning: pick a drill, see how it's done, and record how many sets. Coaches and parents
-// record for their youth players; players record for themselves. Analytics shows shooting results over time, as in the
-// app's Practice Charts. Workouts are still to come.
+// each shot; its Analytics page shows shooting results over time, as in the app's Practice Charts. Drills and
+// Conditioning: pick a drill, see how it's done, and record how many sets. Coaches and parents record for their youth
+// players; players record for themselves. Workouts are still to come.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
@@ -21,13 +21,20 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Somethin
 // Records made here are new to the server, so they're sent with a made-up clientId.
 const newClientId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-type Tab = 'shooting' | 'drills' | 'conditioning' | 'workouts' | 'analytics';
+type Tab = 'shooting' | 'drills' | 'conditioning' | 'workouts';
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'shooting', label: 'Shooting' },
   { key: 'drills', label: 'Drills' },
   { key: 'conditioning', label: 'Conditioning' },
   { key: 'workouts', label: 'Workouts' },
+];
+
+// The pages under Shooting: recording shots, and seeing how they've gone over time.
+type ShootingPage = 'record' | 'analytics';
+
+const SHOOTING_PAGES: { key: ShootingPage; label: string }[] = [
+  { key: 'record', label: 'Record shots' },
   { key: 'analytics', label: 'Analytics' },
 ];
 
@@ -43,6 +50,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<Tab>('shooting');
+  const [shootingPage, setShootingPage] = useState<ShootingPage>('record');
   const [playerId, setPlayerId] = useState<number | null>(null);
   const [locationId, setLocationId] = useState<number | null>(null);
   const [shot, setShot] = useState<string | null>(null);
@@ -236,6 +244,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
             />
           </View>
           <Choice options={TABS} value={tab} onChange={setTab} />
+          {tab === 'shooting' && <Choice options={SHOOTING_PAGES} value={shootingPage} onChange={setShootingPage} />}
           {COMING_SOON[tab] ? (
             <Card title={`${TABS.find((x) => x.key === tab)!.label}: coming soon`}>
               <Text style={body}>{COMING_SOON[tab]}</Text>
@@ -250,7 +259,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
               save={save}
               busy={busy}
             />
-          ) : tab === 'analytics' ? (
+          ) : shootingPage === 'analytics' ? (
             <View style={{ height: 900 }}>
               <PracticeChartsScreen
                 locations={chartLocations}

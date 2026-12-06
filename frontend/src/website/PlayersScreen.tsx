@@ -171,8 +171,8 @@ export function PlayersScreen({ user }: { user: ApiUser }) {
           isCoach={hasRole(user, 'coach')}
           isParent={hasRole(user, 'parent')}
           onCancel={() => setAdding(false)}
-          onSaved={(next, id, message) => {
-            changed(next, message);
+          onSaved={(next, id) => {
+            changed(next);
             setAdding(false);
             setSelected(id);
             setSection('account');

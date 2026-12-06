@@ -1,11 +1,11 @@
-// The Drills and Conditioning tabs on Practice: basketball drills, each with a drawing and how it's done. Pick one,
-// then record how many sets the player did on a day.
+// The Drills and Conditioning tabs on Practice: basketball drills, each with a drawing and how it's done. Pick a kind
+// of drill, then a drill, then record how many sets the player did on a day.
 import { useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 
 import { DrillPicture } from '../components/DrillPicture';
 import { formatDate, startOfDay } from '../dates';
-import { DRILL_CATEGORIES, DRILLS, type Drill, type DrillTab } from '../drills';
+import { DRILL_CATEGORIES, DRILLS, type Drill, type DrillCategory, type DrillTab } from '../drills';
 import { useTheme } from '../theme';
 import { api, fullName, type ApiDrillSession, type ApiUser, type SyncData } from './api';
 import { Button, Card, confirm, DayField, Field, timeOnDay } from './ui';
@@ -33,10 +33,14 @@ export function DrillsPractice({
 }) {
   const { t } = useTheme();
   const { width } = useWindowDimensions();
+  const [categoryKey, setCategoryKey] = useState<DrillCategory | null>(null);
   const [drillId, setDrillId] = useState<string | null>(null);
   const [day, setDay] = useState(() => startOfDay(Date.now()));
   const [sets, setSets] = useState('');
 
+  const categories = DRILL_CATEGORIES.filter((c) => c.tab === tab);
+  const category = categories.find((c) => c.key === categoryKey);
+  const inCategory = (key: DrillCategory) => DRILLS.filter((d) => d.sport === 'basketball' && d.category === key);
   const drill = DRILLS.find((d) => d.id === drillId);
   const total = (d: Drill) => sessions.filter((s) => s.drill === d.id).reduce((sum, s) => sum + s.sets, 0);
   const setsOk = /^\d+$/.test(sets) && Number(sets) > 0 && Number(sets) <= 1000;
@@ -74,7 +78,7 @@ export function DrillsPractice({
     return (
       <Card title={drill.name}>
         <View style={{ flexDirection: 'row', marginBottom: 12 }}>
-          <Button label={tab === 'drills' ? '‹ All drills' : '‹ All conditioning'} kind="secondary" onPress={() => open(null)} />
+          <Button label={`‹ ${category?.label ?? 'Back'}`} kind="secondary" onPress={() => open(null)} />
         </View>
         <View style={{ flexDirection: width >= 700 ? 'row' : 'column', gap: 20 }}>
           <DrillPicture drill={drill.id} width={Math.min(width - 72, 320)} />
@@ -128,43 +132,84 @@ export function DrillsPractice({
     );
   }
 
-  // Two across on a phone, more on a wider screen.
+  const allLabel = tab === 'drills' ? '‹ All drills' : '‹ All conditioning';
+  const pad = Math.min(width, 860) - 32;
+
+  // First, a big button for each kind of drill: two across on a phone, more on a wider screen.
+  if (!category) {
+    const columns = width < 600 ? 2 : categories.length % 3 === 0 ? 3 : categories.length >= 4 && width >= 860 ? 4 : 2;
+    const tile = (pad - (columns - 1) * 12) / columns;
+    return (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        {categories.map((c) => {
+          const drills = inCategory(c.key);
+          const done = drills.reduce((sum, d) => sum + total(d), 0);
+          return (
+            <Pressable
+              key={c.key}
+              onPress={() => setCategoryKey(c.key)}
+              accessibilityRole="button"
+              accessibilityLabel={c.label}
+              style={({ pressed }) => ({
+                width: tile,
+                backgroundColor: t.surface,
+                borderRadius: 16,
+                borderWidth: 2,
+                borderColor: t.grid,
+                padding: 14,
+                gap: 8,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              {drills[0] && <DrillPicture drill={drills[0].id} width={tile - 32} />}
+              <Text style={{ color: t.heading, fontWeight: '800', fontSize: 20 }}>{c.label}</Text>
+              <Text style={{ color: t.muted }}>
+                {drills.length} drill{drills.length === 1 ? '' : 's'}
+                {done ? ` · ${setsText(done)} done` : ''}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    );
+  }
+
+  // Then the drills of that kind: two across on a phone, more on a wider screen.
   const columns = width >= 860 ? 4 : width >= 600 ? 3 : 2;
-  const tile = (Math.min(width, 860) - 32 - (columns - 1) * 12) / columns;
+  const tile = (pad - (columns - 1) * 12) / columns;
   return (
-    <View style={{ gap: 16 }}>
-      {DRILL_CATEGORIES.filter((category) => category.tab === tab).map((category) => (
-        <View key={category.key} style={{ gap: 10 }}>
-          <Text style={{ fontSize: 18, fontWeight: '700', color: t.heading }}>{category.label}</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
-            {DRILLS.filter((d) => d.sport === 'basketball' && d.category === category.key).map((d) => {
-              const done = total(d);
-              return (
-                <Pressable
-                  key={d.id}
-                  onPress={() => open(d.id)}
-                  accessibilityRole="button"
-                  accessibilityLabel={d.name}
-                  style={({ pressed }) => ({
-                    width: tile,
-                    backgroundColor: t.surface,
-                    borderRadius: 12,
-                    borderWidth: 1,
-                    borderColor: t.grid,
-                    padding: 10,
-                    gap: 6,
-                    opacity: pressed ? 0.8 : 1,
-                  })}
-                >
-                  <DrillPicture drill={d.id} width={tile - 22} />
-                  <Text style={{ color: t.heading, fontWeight: '700' }}>{d.name}</Text>
-                  <Text style={{ color: t.muted, fontSize: 13 }}>{done ? `${setsText(done)} done` : d.set}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-      ))}
+    <View style={{ gap: 10 }}>
+      <View style={{ flexDirection: 'row' }}>
+        <Button label={allLabel} kind="secondary" onPress={() => setCategoryKey(null)} />
+      </View>
+      <Text style={{ fontSize: 18, fontWeight: '700', color: t.heading }}>{category.label}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+        {inCategory(category.key).map((d) => {
+          const done = total(d);
+          return (
+            <Pressable
+              key={d.id}
+              onPress={() => open(d.id)}
+              accessibilityRole="button"
+              accessibilityLabel={d.name}
+              style={({ pressed }) => ({
+                width: tile,
+                backgroundColor: t.surface,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: t.grid,
+                padding: 10,
+                gap: 6,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <DrillPicture drill={d.id} width={tile - 22} />
+              <Text style={{ color: t.heading, fontWeight: '700' }}>{d.name}</Text>
+              <Text style={{ color: t.muted, fontSize: 13 }}>{done ? `${setsText(done)} done` : d.set}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }

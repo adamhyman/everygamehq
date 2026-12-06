@@ -4,6 +4,7 @@
 import { type Sport } from './sports';
 
 export type DrillCategory =
+  | 'shooting'
   | 'ballHandling'
   | 'finishing'
   | 'footwork'
@@ -29,6 +30,7 @@ export type Drill = {
 };
 
 export const DRILL_CATEGORIES: { key: DrillCategory; label: string; tab: DrillTab }[] = [
+  { key: 'shooting', label: 'Shooting', tab: 'drills' },
   { key: 'ballHandling', label: 'Ball handling', tab: 'drills' },
   { key: 'finishing', label: 'Finishing', tab: 'drills' },
   { key: 'footwork', label: 'Footwork', tab: 'drills' },
@@ -41,6 +43,90 @@ export const DRILL_CATEGORIES: { key: DrillCategory; label: string; tab: DrillTa
 ];
 
 export const DRILLS: Drill[] = [
+  {
+    id: 'form-shooting',
+    sport: 'basketball',
+    category: 'shooting',
+    name: 'Form Shooting',
+    description: 'One-handed shots close to the rim to build a clean, repeatable shooting motion before moving back.',
+    set: '10 makes',
+    steps: [
+      'Stand a step in front of the rim, feet shoulder-width apart and pointed at the basket.',
+      'Hold the ball in your shooting hand only, elbow under the ball, with your other hand off it.',
+      'Bend your knees and push up through the shot in one smooth motion.',
+      'Finish with your arm straight and your wrist bent down, and hold it until the ball lands.',
+    ],
+  },
+  {
+    id: 'free-throws',
+    sport: 'basketball',
+    category: 'shooting',
+    name: 'Free Throws',
+    description: 'Free throws with the same routine every time, so they feel the same in a game.',
+    set: '10 shots',
+    steps: [
+      'Line up at the free throw line with your shooting foot pointed at the rim.',
+      'Do your routine: the same number of dribbles and a breath, every time.',
+      'Look at the front of the rim, bend your knees, and shoot.',
+      'Hold your follow-through and count how many you make out of 10.',
+    ],
+  },
+  {
+    id: 'elbow-shots',
+    sport: 'basketball',
+    category: 'shooting',
+    name: 'Elbow Jumpers',
+    description: 'Catch-and-shoot jumpers from both elbows, where the free throw line meets the side of the lane.',
+    set: '5 makes from each elbow',
+    steps: [
+      'Start at the right elbow (1 in the drawing). Spin the ball out in front of you with backspin.',
+      'Step into the catch with your feet set and your shooting hand behind the ball.',
+      'Go straight up into your shot without an extra dribble.',
+      'Get your rebound, then do the same from the left elbow (2).',
+    ],
+  },
+  {
+    id: 'pull-up',
+    sport: 'basketball',
+    category: 'shooting',
+    name: 'Pull-Up Jumper',
+    description: 'Dribble toward the basket, stop on balance, and rise into a jump shot. The shot players use when a defender backs off.',
+    set: '5 makes from each side',
+    steps: [
+      'Start on the right wing with the ball.',
+      'Take two hard dribbles toward the elbow.',
+      'Stop on both feet with your shoulders square to the rim, picking the ball up into your shooting pocket.',
+      'Jump straight up and shoot. Then do the same from the left wing.',
+    ],
+  },
+  {
+    id: 'around-the-world',
+    sport: 'basketball',
+    category: 'shooting',
+    name: 'Around the World',
+    description: 'Mid-range shots from five spots around the basket, moving to the next spot only after a make.',
+    set: 'Once around, from 1 to 5',
+    steps: [
+      'Start at spot 1, on the baseline to the right of the basket.',
+      'Shoot until you make it, then move to the next spot.',
+      'Keep going around to spot 5 on the other baseline.',
+      'Count how many shots it took. Try to take fewer next time.',
+    ],
+  },
+  {
+    id: 'five-spot-threes',
+    sport: 'basketball',
+    category: 'shooting',
+    name: 'Five-Spot Threes',
+    description: 'Three-pointers from both corners, both wings, and the top of the key.',
+    set: '5 makes from each spot',
+    steps: [
+      'Start in the right corner (1 in the drawing), just behind the three-point line.',
+      'Shoot until you make 5, keeping your feet set and your shot the same as up close.',
+      'Move to the next spot and repeat, all the way around to the left corner (5).',
+      "Don't step in to make it easier. Move closer only if you can't reach the rim with good form.",
+    ],
+  },
   {
     id: 'pound',
     sport: 'basketball',

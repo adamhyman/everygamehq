@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import CoachRequest, Link, Notification, ParentInvite, SentEmail, User
+from .models import CoachRequest, Link, Notification, ParentInvite, SentEmail, SentText, User
 
 
 class UserAddForm(UserCreationForm):
@@ -36,7 +36,6 @@ class UserAdmin(BaseUserAdmin):
         (None, {'fields': ['id', 'first_name', 'last_name', 'username', 'type', 'password']}),
         ('Roles (adults only)', {'fields': ['is_player', 'is_coach', 'is_parent']}),
         ('Contact', {'fields': ['email', 'email_verified', 'phone', 'phone_verified']}),
-        ('Parent (youth only)', {'fields': ['parent_email', 'parent_phone']}),
         ('Beta', {'fields': ['beta_features']}),
         ('Permissions', {'fields': ['is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions']}),
         ('History', {'fields': ['created_by', 'date_joined', 'last_login', 'updated_at', 'version']}),
@@ -84,6 +83,21 @@ class SentEmailAdmin(admin.ModelAdmin):
     list_filter = ['email_type', 'status', 'sent_at']
     search_fields = ['to', 'subject', 'body', 'triggered_by__email']
     readonly_fields = ['sent_at', 'email_type', 'triggered_by', 'to', 'from_email', 'subject', 'body', 'html', 'status', 'error']
+
+    # A record of what went out, so it can't be added to or changed by hand.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(SentText)
+class SentTextAdmin(admin.ModelAdmin):
+    list_display = ['sent_at', 'text_type', 'to', 'triggered_by', 'status']
+    list_filter = ['text_type', 'status', 'sent_at']
+    search_fields = ['to', 'body', 'triggered_by__email']
+    readonly_fields = ['sent_at', 'text_type', 'triggered_by', 'to', 'body', 'status', 'error']
 
     # A record of what went out, so it can't be added to or changed by hand.
     def has_add_permission(self, request):

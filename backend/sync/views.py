@@ -45,8 +45,7 @@ from django.db.models import Q
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from accounts.invites import invite_new_parent
-from accounts.models import Link, User, family_decides
+from accounts.models import Link, Notification, User, family_decides
 from accounts.profiles import apply_profile, parse_id
 from tracker.models import DrillSession, PracticeLocation, PracticeSession, Stat
 from tracker.sports import BASKETBALL, SPORTS
@@ -241,7 +240,7 @@ class Users(Entity):
         if rec.get('type', obj.type) != obj.type:
             raise Reject('Change account types with POST /api/auth/account-type/, not by syncing.')
         try:
-            invite_parent = apply_profile(obj, rec, ctx.user)
+            apply_profile(obj, rec, ctx.user)
         except ValidationError as e:
             raise Reject(e.messages[0])
         obj.updated_at = updated_at
@@ -249,8 +248,6 @@ class Users(Entity):
             obj.save()
         except IntegrityError:
             raise Reject('That email or phone number belongs to another account.')
-        if invite_parent and ctx.request is not None:
-            invite_new_parent(ctx.request, obj, ctx.user, invite_parent)
         return None
 
     def changed(self, ctx, cursor, new_cursor):
@@ -282,12 +279,31 @@ class Links(Entity):
             raise Reject('Choose how you\'re related to them from the list.')
         return {'relationship': rec['relationship']}
 
+    def apply(self, rec, ctx):
+        pk = parse_id(rec.get('id'))
+        was_family = pk is not None and Link.objects.filter(pk=pk, role=Link.Role.PARENT, deleted=False).exists()
+        newer = super().apply(rec, ctx)
+        if was_family and newer is None and rec.get('deleted') is True:
+            tell_family_of_removal(Link.objects.get(pk=pk))
+        return newer
+
     def after_save(self, obj, ctx):
         if obj.deleted:
             ctx.players.discard(obj.member_id)
 
     def to_json(self, obj):
         return obj.to_json()
+
+
+def tell_family_of_removal(link):
+    """Tells a youth's other parents and guardians that this parent or guardian removed the youth."""
+    others = Link.objects.filter(
+        member=link.member, role=Link.Role.PARENT, deleted=False, manager__is_active=True
+    ).exclude(manager=link.manager_id)
+    Notification.objects.bulk_create(
+        Notification(user_id=manager_id, kind=Notification.Kind.PARENT_REMOVED, youth=link.member, removed_by=link.manager)
+        for manager_id in others.values_list('manager_id', flat=True)
+    )
 
 
 class Stats(Entity):

@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
@@ -23,7 +24,7 @@ from .codes import send_code, use_code
 from sync.models import next_version
 
 from .login_links import create_link, use_link
-from .models import Link, Notification, ProfilePhoto, User, VerificationCode, family_decides, normalize_email, normalize_phone, public_json
+from .models import Link, Notification, ParentInvite, ProfilePhoto, User, VerificationCode, family_decides, normalize_email, normalize_phone, public_json
 from .profiles import ADULT_ACCOUNT_AGE, OWN_ACCOUNT_AGE, apply_profile, parse_birth_date, parse_id
 
 
@@ -217,8 +218,8 @@ def change_account_type(request):
         if not ((user.email and user.email_verified) or (user.phone and user.phone_verified)):
             return error('Verify your email or phone number first.', status.HTTP_403_FORBIDDEN)
         user.claimed = True
-        # Their coaches and parents stay linked, but no longer set these.
-        user.parent_email = user.parent_phone = None
+        # Their coaches and parents stay linked, but can't invite more parents now that they run their own account.
+        ParentInvite.objects.filter(youth=user).delete()
     user.type = User.Type.ADULT
     user.set_roles(roles)
     user.updated_at = timezone.now()
@@ -296,7 +297,7 @@ def managed_youth(user, youth_id):
 @api_view(['POST'])
 def youth_create(request):
     """A coach or parent adds a youth player, who is linked to them. Takes firstName, lastName,
-    birthDate (YYYY-MM-DD), email, phone, parentEmail and parentPhone. A parent email gets an invite to follow the youth.
+    birthDate (YYYY-MM-DD), email and phone. Their parents are invited afterwards, with parent-invites/.
     roles says whether you're their coach, their parent or guardian, or both (older apps send one role). A coach can
     be family too, which adds Parent to their account. A parent or guardian can say how they're related
     (relationship, default parent)."""
@@ -324,7 +325,7 @@ def youth_create(request):
     # They log in with a login link from a parent, or with a code to their own email or phone.
     youth.set_unusable_password()
     try:
-        invite_parent = apply_profile(youth, request.data, user)
+        apply_profile(youth, request.data, user)
     except ValidationError as e:
         return error(e.messages[0])
     if not youth.first_name:
@@ -341,7 +342,6 @@ def youth_create(request):
             manager=user, member=youth, role=role, relationship=relationship, also_coach=also_coach,
             updated_at=timezone.now(), version=next_version(),
         )
-        invites.invite_new_parent(request, youth, user, invite_parent)
     return Response({'user': youth.to_json(), 'link': link.to_json()}, status=status.HTTP_201_CREATED)
 
 
@@ -349,11 +349,14 @@ def youth_create(request):
 @api_view(['GET'])
 def youth_people(request, youth_id):
     """GET: a youth player's parents and coaches, with their email and phone so they can reach each other, for
-    anyone who is one of them. Family come first."""
+    anyone who is one of them. Family come first. Family see everyone; a coach sees the family and only
+    themselves among the coaches."""
     youth = managed_youth(request.user, youth_id)
     if youth is None:
         return error('You can only see who follows your own players.', status.HTTP_404_NOT_FOUND)
     links = Link.objects.filter(member=youth, deleted=False, manager__is_active=True).select_related('manager')
+    if not links.filter(manager=request.user, role=Link.Role.PARENT).exists():
+        links = links.exclude(Q(role=Link.Role.COACH) & ~Q(manager=request.user))
     people = [
         {
             'user': public_json(link.manager),
@@ -369,42 +372,87 @@ def youth_people(request, youth_id):
     people.sort(key=lambda p: (p['role'] != Link.Role.PARENT, p['user']['firstName'].lower(), p['user']['lastName'].lower()))
     return Response({'people': people})
 
-@api_view(['POST'])
-def parent_invite_create(request):
-    """Invites a youth's parent again, or for the first time by phone. Once the youth has a parent or guardian,
-    only their family can.
-    Email invites are sent by the server. Phone invites come back as a message for the app to text."""
-    youth = managed_youth(request.user, request.data.get('youthId'))
+def invitable_youth(request, youth_id):
+    """(youth, None) if this person may invite the youth's parents and see their invites, else (None, error)."""
+    youth = managed_youth(request.user, youth_id)
     if youth is None:
-        return error('You can only invite parents of youth players you manage.', status.HTTP_403_FORBIDDEN)
+        return None, error('You can only invite parents of youth players you manage.', status.HTTP_403_FORBIDDEN)
     if not family_decides(youth, request.user):
-        return error(
+        return None, error(
             f'{youth.first_name or "This player"} already has a parent or guardian, so only their family can invite '
             'someone else.',
             status.HTTP_403_FORBIDDEN,
         )
-    via = request.data.get('via')
-    if via == 'email':
-        if not youth.parent_email:
-            return error("Add the parent's email first.")
-        if not invites.email_invite(request, youth, request.user):
+    return youth, None
+
+
+@api_view(['GET'])
+def youth_parent_invites(request, youth_id):
+    """GET: the invites out to a youth's parents or guardians that haven't been accepted yet, newest first, for
+    whoever may invite them."""
+    youth, problem = invitable_youth(request, youth_id)
+    if problem:
+        return problem
+    pending = ParentInvite.objects.filter(youth=youth).select_related('invited_by').order_by('-created_at')
+    return Response({'invites': [invites.invite_json(invite) for invite in pending]})
+
+
+@api_view(['POST'])
+def parent_invite_create(request):
+    """Invites a youth's parent or guardian at {email} or {phone}, or sends an invite to that address again.
+    Once the youth has a parent or guardian, only their family can.
+    Email invites are sent by the server. Phone invites come back as a message for the app to text."""
+    youth, problem = invitable_youth(request, request.data.get('youthId'))
+    if problem:
+        return problem
+    email, phone = (value if isinstance(value := request.data.get(field), str) else None for field in ('email', 'phone'))
+    try:
+        email = normalize_email(email)
+        phone = None if email else normalize_phone(phone)
+    except ValidationError as e:
+        return error(e.messages[0])
+    if not email and not phone:
+        return error("Enter the parent's email or phone number.")
+    kid = youth.first_name or 'this player'
+    address = {'email': email} if email else {'phone': phone}
+    already_invited = ParentInvite.objects.filter(youth=youth, **address).exists()
+    if not already_invited:
+        if youth.claimed:
+            return error(f'{kid} runs their own account, so they can ask a parent or guardian to link from it.',
+                         status.HTTP_403_FORBIDDEN)
+        if address in ({'email': request.user.email}, {'phone': request.user.phone}):
+            return error('That is your own email or phone number.')
+        if address in ({'email': youth.email}, {'phone': youth.phone}):
+            return error(f"That is {kid}'s own email or phone number.")
+        parent = invites.account_for(**address)
+        if parent and Link.objects.filter(manager=parent, member=youth, role=Link.Role.PARENT, deleted=False).exists():
+            return error(f"{parent.full_name or 'They'} already follows {kid} as family.")
+        if ParentInvite.objects.filter(youth=youth).count() >= invites.MOST_PER_YOUTH:
+            return error(f'{kid} has {invites.MOST_PER_YOUTH} invites out. Cancel one before inviting someone else.')
+    if email:
+        if not invites.email_invite(request, youth, request.user, email):
             return error('An invite was sent less than a minute ago.', status.HTTP_429_TOO_MANY_REQUESTS)
-        return Response({'detail': f'Invite sent to {youth.parent_email}.'}, status=status.HTTP_201_CREATED)
-    if via == 'phone':
-        if not youth.parent_phone:
-            return error("Add the parent's phone number first.")
-        created = invites.create_invite(youth, request.user, phone=youth.parent_phone)
-        if created is None:
-            return error('An invite was made less than a minute ago.', status.HTTP_429_TOO_MANY_REQUESTS)
-        token, expires_at = created
-        url = invites.invite_url(request, token)
-        _, message = invites.invite_message(youth, request.user, url, invites.has_account(phone=youth.parent_phone))
-        return Response(
-            {'phone': youth.parent_phone, 'message': message, 'url': url,
-             'expiresAt': round(expires_at.timestamp() * 1000)},
-            status=status.HTTP_201_CREATED,
-        )
-    return error('via must be email or phone.')
+        return Response({'detail': f'Invite sent to {email}.'}, status=status.HTTP_201_CREATED)
+    token, expires_at = invites.create_invite(youth, request.user, phone=phone)
+    url = invites.invite_url(request, token)
+    _, message = invites.invite_message(youth, request.user, url, invites.has_account(phone=phone))
+    return Response(
+        {'phone': phone, 'message': message, 'url': url, 'expiresAt': round(expires_at.timestamp() * 1000)},
+        status=status.HTTP_201_CREATED,
+    )
+
+
+@api_view(['POST'])
+def parent_invite_cancel(request, invite_id):
+    """Cancels an invite to a youth's parent or guardian, so its link stops working."""
+    invite = ParentInvite.objects.filter(pk=invite_id).first()
+    if invite is None:
+        return error('That invite was already accepted or cancelled.', status.HTTP_404_NOT_FOUND)
+    _, problem = invitable_youth(request, invite.youth_id)
+    if problem:
+        return problem
+    invites.cancel(invite)
+    return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 @api_view(['POST'])

@@ -1,5 +1,5 @@
 // Your notifications: things to answer, like a parent asking you to coach their child, a player asking you to be
-// their parent or guardian, an invite to follow a youth you were listed as the parent of, a friend request, or a tag in a photo, and news about what you asked. A youth's parent gets and answers the youth's.
+// their parent or guardian, an invite to follow a youth you were listed as the parent of, a friend request, or a tag in a photo, and news about what you asked or about your child, like another parent removing them. A youth's parent gets and answers the youth's.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
@@ -167,6 +167,17 @@ function Item({
                   : 'This invite is no longer valid.',
             )}
       </>
+    );
+  }
+
+  const removed = n.parentRemoved;
+  if (removed) {
+    return (
+      <Text style={body}>
+        <Bold>{fullName(removed.removedBy)}</Bold> removed your child <Bold>{fullName(removed.youth)}</Bold> from their
+        players, so they no longer see or manage {removed.youth.firstName ? `${removed.youth.firstName}'s` : 'their'}{' '}
+        account.
+      </Text>
     );
   }
 

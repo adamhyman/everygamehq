@@ -210,6 +210,74 @@ function Cone({ at: [x, y] }: { at: Point }) {
 }
 
 const DRAWINGS: Record<string, (c: Colors) => React.ReactNode> = {
+  // Shooting
+  'form-shooting': (c) => (
+    <>
+      <Hoop c={c} />
+      <At at={[100, 66]} scale={0.6}>
+        <Player c={c} />
+      </At>
+      <BallPath c={c} d="M106 52 Q120 28 104 25" tips={[[[104, 25], [120, 28]]]} />
+    </>
+  ),
+  'free-throws': (c) => (
+    <>
+      <Hoop c={c} />
+      <At at={[100, 104]} scale={0.6}>
+        <Player c={c} />
+      </At>
+      <BallPath c={c} d="M104 88 Q138 44 105 26" tips={[[[105, 26], [138, 44]]]} />
+    </>
+  ),
+  'elbow-shots': (c) => (
+    <>
+      <Hoop c={c} />
+      <At at={[124, 100]} scale={0.5}>
+        <Player c={c} />
+      </At>
+      <At at={[76, 100]} scale={0.5} faded>
+        <Player c={c} />
+      </At>
+      <BallPath c={c} d="M124 88 Q130 44 106 25" tips={[[[106, 25], [130, 44]]]} />
+      <Badge c={c} at={[146, 96]} label="1" />
+      <Badge c={c} at={[54, 96]} label="2" />
+    </>
+  ),
+  'pull-up': (c) => (
+    <>
+      <Hoop c={c} />
+      <Ball at={[174, 136]} />
+      <MovePath c={c} d="M166 128 Q150 104 140 96" tips={[[[140, 96], [150, 104]]]} />
+      <Foot c={c} at={[124, 96]} />
+      <Foot c={c} at={[138, 96]} />
+      <BallPath c={c} d="M130 82 Q134 42 106 25" tips={[[[106, 25], [134, 42]]]} />
+    </>
+  ),
+  'around-the-world': (c) => (
+    <>
+      <Hoop c={c} />
+      <MovePath c={c} d="M169 40 A72 72 0 0 1 31 40" tips={[[[31, 40], [34, 52]]]} />
+      <Badge c={c} at={[158, 30]} label="1" />
+      <Badge c={c} at={[143, 64]} label="2" />
+      <Badge c={c} at={[100, 80]} label="3" />
+      <Badge c={c} at={[57, 64]} label="4" />
+      <Badge c={c} at={[42, 30]} label="5" />
+    </>
+  ),
+  'five-spot-threes': (c) => (
+    <>
+      <Hoop c={c} />
+      <Path d="M34 8 L34 44 A70 70 0 0 0 166 44 L166 8" fill="none" stroke={c.floor} strokeWidth={2} />
+      <Badge c={c} at={[178, 30]} label="1" />
+      <Badge c={c} at={[162, 90]} label="2" />
+      <Badge c={c} at={[100, 102]} label="3" />
+      <Badge c={c} at={[38, 90]} label="4" />
+      <Badge c={c} at={[22, 30]} label="5" />
+      <Ball at={[178, 48]} />
+    </>
+  ),
+
+  // Ball handling
   pound: (c) => (
     <>
       <Player c={c} />

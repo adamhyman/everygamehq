@@ -99,10 +99,6 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_parent = models.BooleanField(default=False)
     email_verified = models.BooleanField(default=False)
     phone_verified = models.BooleanField(default=False)
-    # Youth only: their parent's contact, entered by the coach or parent who manages them.
-    # Setting either one invites that parent to link their own account to the youth.
-    parent_email = models.EmailField(null=True, blank=True)
-    parent_phone = models.CharField(max_length=16, null=True, blank=True)
     # Required for youth, and set by their coach or parent. At 14 a youth may switch to an adult account.
     birth_date = models.DateField(null=True, blank=True)
     created_by = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
@@ -174,8 +170,6 @@ class User(AbstractBaseUser, PermissionsMixin):
             }
             if self.type == User.Type.YOUTH:
                 data |= {
-                    'parentEmail': self.parent_email,
-                    'parentPhone': self.parent_phone,
                     'birthDate': self.birth_date.isoformat() if self.birth_date else None,
                 }
             data |= {
@@ -351,6 +345,8 @@ class Notification(models.Model):
         # To a parent who already has an account: a coach or parent listed their email or phone as a youth's
         # parent's. They accept or decline it there, like opening the invite link.
         PARENT_INVITE = 'parent_invite', 'Parent invite'
+        # To a youth's other parents and guardians: one of them removed the youth from their players.
+        PARENT_REMOVED = 'parent_removed', 'Parent removed a youth'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -369,6 +365,8 @@ class Notification(models.Model):
     parent_invite = models.ForeignKey('ParentInvite', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     youth = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     invited_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # For a parent who removed a youth: who it was. youth is the youth they removed.
+    removed_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -390,6 +388,10 @@ class Notification(models.Model):
             'mediaTag': self.media_tag.to_json() if self.media_tag else None,
             'guardianRequest': self.guardian_request.to_json() if self.guardian_request else None,
             'parentInvite': self.parent_invite_json() if self.kind == self.Kind.PARENT_INVITE else None,
+            'parentRemoved': (
+                {'youth': self.youth.to_json(full=False), 'removedBy': self.removed_by.to_json(full=False)}
+                if self.kind == self.Kind.PARENT_REMOVED else None
+            ),
         }
 
     def parent_invite_json(self):
@@ -438,12 +440,13 @@ class LoginLink(models.Model):
 
 
 class ParentInvite(models.Model):
-    """An invite for a youth's parent to link their own account to the youth. It goes to the parent
-    email or phone that the youth's coach or parent entered. Only a hash of the token is stored."""
+    """An invite for a youth's parent or guardian to link their own account to the youth. It goes to an email
+    or phone that the youth's coach or parent entered. A youth can have invites out to several addresses.
+    Only a hash of the token is stored."""
 
     youth = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
     invited_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
-    # Exactly one is set: where the invite went. It only works while the youth still lists that address.
+    # Exactly one is set: where the invite went. Cancelling the invite deletes it.
     email = models.EmailField(null=True, blank=True)
     phone = models.CharField(max_length=16, null=True, blank=True)
     token_hash = models.CharField(max_length=64, unique=True)
@@ -507,3 +510,35 @@ class SentEmail(models.Model):
 
     def __str__(self):
         return f'{self.subject} to {self.to}'
+
+
+class SentText(models.Model):
+    """Every text message the server sends, or tried to send, recorded by accounts.sms. Texts people send from
+    their own phones, like parent invites, aren't here."""
+
+    class Type(models.TextChoices):
+        LOGIN_CODE = 'login_code', 'Login code'
+        # Anything sent without saying what it is.
+        OTHER = 'other', 'Other'
+
+    class Status(models.TextChoices):
+        SENT = 'sent', 'Sent'
+        # While developing without Twilio, texts are only printed in the runserver terminal.
+        PRINTED = 'printed', 'Printed (not sent)'
+        FAILED = 'failed', 'Failed'
+
+    to = models.CharField(max_length=16)
+    body = models.TextField()
+    status = models.CharField(max_length=10, choices=Status.choices)
+    text_type = models.CharField(max_length=20, choices=Type.choices, default=Type.OTHER)
+    # The account whose action sent it, for analytics and to spot abuse. Empty for someone not logged in (like
+    # asking for a login code).
+    triggered_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    error = models.TextField(blank=True)
+    sent_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-sent_at']
+
+    def __str__(self):
+        return f'{self.get_text_type_display()} to {self.to}'

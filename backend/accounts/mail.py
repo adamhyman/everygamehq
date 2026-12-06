@@ -11,13 +11,23 @@ from django.core.mail.backends.base import BaseEmailBackend
 from django.core.mail.backends.console import EmailBackend as BaseConsoleBackend
 
 
-def send(subject, body, to, email_type, triggered_by=None):
+def send(subject, body, to, email_type, triggered_by=None, secret=None):
     """Sends a plain text email to one address. email_type is a SentEmail.Type; triggered_by is the user whose
-    action sent it, or None for the system. Both are saved with the email, not sent with it."""
+    action sent it, or None for the system. Both are saved with the email, not sent with it. secret is a part of
+    the body, like a login code, that the saved copy hides outside of development."""
     message = EmailMessage(subject, body, None, [to])
     message.email_type = email_type
     message.triggered_by = triggered_by
+    message.secret = secret
     message.send()
+
+
+def hide_secret(text, secret):
+    """The text as it's saved: with the secret, like a login code, replaced by ****** unless we're developing,
+    so nobody who can read the saved emails and texts can log in as someone."""
+    if not secret or settings.DEBUG:
+        return text
+    return text.replace(secret, '******')
 
 
 class RecordingMixin:
@@ -43,8 +53,11 @@ class RecordingMixin:
                 to=', '.join([*m.to, *m.cc, *m.bcc]),
                 from_email=m.from_email or '',
                 subject=m.subject,
-                body=m.body,
-                html=next((content for content, mimetype in getattr(m, 'alternatives', []) if mimetype == 'text/html'), ''),
+                body=hide_secret(m.body, getattr(m, 'secret', None)),
+                html=hide_secret(
+                    next((content for content, mimetype in getattr(m, 'alternatives', []) if mimetype == 'text/html'), ''),
+                    getattr(m, 'secret', None),
+                ),
                 status=status,
                 error=error,
                 email_type=getattr(m, 'email_type', SentEmail.Type.OTHER),

@@ -37,7 +37,7 @@ npx expo export --platform web --output-dir <dir>   # full web build, to check i
 
 In development the website auto-logs in as the test coach (coach@everygamehq.test) if there's no saved session, and a yellow bar at the top switches between the test accounts. It calls the API at `http://localhost:8000` (`EXPO_PUBLIC_API_URL` overrides it). Don't start Expo with `CI=1`: Metro then stops watching files, so edits never reach the website.
 
-Locally, with no `DATABASE_URL` the backend uses SQLite, and with no `RESEND_API_KEY` emails are printed in the runserver terminal (and saved to `SentEmail`).
+Locally, with no `DATABASE_URL` the backend uses SQLite, and with no `RESEND_API_KEY` emails are printed in the runserver terminal (and saved to `SentEmail`). Likewise, with no `TWILIO_ACCOUNT_SID` texts are printed and saved to `SentText`. Outside development (`DEBUG` off), the saved copies show login codes as `******`.
 
 ## Architecture
 

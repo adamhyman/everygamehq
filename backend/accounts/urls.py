@@ -16,8 +16,10 @@ urlpatterns = [
     path('login-links/use/', views.login_link_use),
     path('youth/', views.youth_create),
     path('youth/<int:youth_id>/people/', views.youth_people),
+    path('youth/<int:youth_id>/parent-invites/', views.youth_parent_invites),
     path('parent-invites/', views.parent_invite_create),
     path('parent-invites/info/', views.parent_invite_info),
     path('parent-invites/accept/', views.parent_invite_accept),
     path('parent-invites/<int:invite_id>/', views.parent_invite_answer),
+    path('parent-invites/<int:invite_id>/cancel/', views.parent_invite_cancel),
 ]

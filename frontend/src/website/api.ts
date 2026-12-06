@@ -43,8 +43,6 @@ export type ApiUser = {
   emailVerified?: boolean;
   phoneVerified?: boolean;
   claimed?: boolean;
-  parentEmail?: string | null;
-  parentPhone?: string | null;
   // Youth only, as YYYY-MM-DD.
   birthDate?: string | null;
   updatedAt?: number;
@@ -162,8 +160,20 @@ export type YouthFields = {
   birthDate: string;
   email: string;
   phone: string;
-  parentEmail: string;
-  parentPhone: string;
+};
+
+// An invite out to a youth's parent or guardian that hasn't been accepted, as their coach or parent sees it.
+export type ParentInvite = {
+  id: number;
+  // One of the two: where the invite went.
+  email: string | null;
+  phone: string | null;
+  // Whether the address already belongs to someone's account, so they can log in rather than sign up.
+  hasAccount: boolean;
+  invitedBy: ApiUser;
+  sentAt: number;
+  expiresAt: number;
+  expired: boolean;
 };
 
 export type InviteInfo = {
@@ -256,6 +266,7 @@ export const mediaUrl = (path: string) => API_URL + path;
 // media_tag: someone tagged you (or your child) in a photo or video.
 // guardian_request: a player asks you to be their parent or guardian. guardian_request_answered: they answered you.
 // parent_invite: a coach or parent listed your email or phone as a youth's parent's.
+// parent_removed: another of your youth's parents or guardians removed them from their players.
 export type AppNotification = {
   id: number;
   kind:
@@ -267,7 +278,8 @@ export type AppNotification = {
     | 'media_tag'
     | 'guardian_request'
     | 'guardian_request_answered'
-    | 'parent_invite';
+    | 'parent_invite'
+    | 'parent_removed';
   read: boolean;
   createdAt: number;
   coachRequest: CoachRequest | null;
@@ -275,6 +287,7 @@ export type AppNotification = {
   mediaTag: MediaTag | null;
   guardianRequest: GuardianRequest | null;
   parentInvite: ParentInviteNotice | null;
+  parentRemoved: { youth: ApiUser; removedBy: ApiUser } | null;
 };
 
 // An invite to be a youth's parent, as shown on Notifications. id is null once it can't be answered.
@@ -526,8 +539,11 @@ export const api = {
   // roles: whether you're their coach, family (parent), or both. relationship: how family is related to them.
   addYouth: (fields: YouthFields, roles: ApiLink['role'][], relationship?: Relationship) =>
     call<{ user: ApiUser; link: ApiLink }>('/api/auth/youth/', { ...fields, roles, relationship }),
-  inviteParent: (youthId: number, via: 'email' | 'phone') =>
-    call<{ detail?: string; phone?: string; message?: string; url?: string }>('/api/auth/parent-invites/', { youthId, via }),
+  // Invites, or invites again, a youth's parent or guardian at one address.
+  inviteParent: (youthId: number, address: { email: string } | { phone: string }) =>
+    call<{ detail?: string; phone?: string; message?: string; url?: string }>('/api/auth/parent-invites/', { youthId, ...address }),
+  parentInvites: (youthId: number) => call<{ invites: ParentInvite[] }>(`/api/auth/youth/${youthId}/parent-invites/`),
+  cancelParentInvite: (id: number) => call<void>(`/api/auth/parent-invites/${id}/cancel/`, {}),
   inviteInfo: (inviteToken: string) => call<InviteInfo>('/api/auth/parent-invites/info/', { token: inviteToken }),
   acceptInvite: (inviteToken: string) => call<{ youth: ApiUser }>('/api/auth/parent-invites/accept/', { token: inviteToken }),
   answerParentInvite: (id: number, answer: 'accept' | 'decline') =>

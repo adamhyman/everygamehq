@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Text, View } from 'react-native';
 
+import { formatDate } from '../dates';
 import { useTheme } from '../theme';
 import {
   ageOn,
@@ -16,6 +17,7 @@ import {
   validUsername,
   type ApiLink,
   type ApiUser,
+  type ParentInvite,
   type Relationship,
   type SyncData,
   type YouthPerson,
@@ -25,8 +27,8 @@ import { Button, Card, Checkbox, Choice, confirm, copy, Field, Message, NameLink
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
-// Adds a youth, or edits one this user manages. The server links a new youth to whoever added them,
-// and emails an invite when the parent email is new.
+// Adds a youth, or edits one this user manages. The server links a new youth to whoever added them.
+// Their parents are invited from the youth's page afterwards.
 export function YouthForm({
   youth,
   link,
@@ -42,7 +44,7 @@ export function YouthForm({
   // isn't a coach is family.
   isCoach?: boolean;
   isParent?: boolean;
-  onSaved: (data: SyncData, id: number, note: string | null) => void;
+  onSaved: (data: SyncData, id: number) => void;
   onCancel?: () => void;
 }) {
   const { t } = useTheme();
@@ -52,8 +54,6 @@ export function YouthForm({
   const [birthDate, setBirthDate] = useState(youth?.birthDate ? showDate(youth.birthDate) : '');
   const [email, setEmail] = useState(youth?.email ?? '');
   const [phone, setPhone] = useState(youth?.phone ?? '');
-  const [parentEmail, setParentEmail] = useState(youth?.parentEmail ?? '');
-  const [parentPhone, setParentPhone] = useState(youth?.parentPhone ?? '');
   // A coach starts as just their coach (or family, if they're a parent too); anyone else is family.
   const [asCoach, setAsCoach] = useState(isCoach && !isParent);
   const [asFamily, setAsFamily] = useState(!isCoach || isParent);
@@ -82,7 +82,7 @@ export function YouthForm({
       setError('Enter the date of birth as MM/DD/YYYY.');
       return;
     }
-    const fields = { firstName, lastName, username, birthDate: isoBirthDate, email, phone, parentEmail, parentPhone };
+    const fields = { firstName, lastName, username, birthDate: isoBirthDate, email, phone };
     try {
       let id: number;
       let res;
@@ -103,9 +103,7 @@ export function YouthForm({
         id = (await api.addYouth(fields, roles, asParent ? relationship : undefined)).user.id;
         res = await api.load();
       }
-      const newParentEmail = parentEmail.trim().toLowerCase();
-      const emailed = newParentEmail && newParentEmail !== (youth?.parentEmail ?? '');
-      onSaved(res.changes, id, emailed ? `We emailed ${newParentEmail} an invite to follow ${firstName.trim()}.` : null);
+      onSaved(res.changes, id);
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -172,23 +170,6 @@ export function YouthForm({
           inputMode="tel"
         />
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
-        <Field
-          label="Parent's email (optional)"
-          value={parentEmail}
-          onChangeText={setParentEmail}
-          autoCapitalize="none"
-          inputMode="email"
-          hint="We'll email them an invite to follow this player."
-        />
-        <Field
-          label="Parent's phone (optional)"
-          value={parentPhone}
-          onChangeText={setParentPhone}
-          inputMode="tel"
-          hint="You can text them an invite after saving."
-        />
-      </View>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label={youth ? 'Save changes' : 'Add player'} onPress={save} busy={busy} />
         {onCancel && <Button label="Cancel" kind="secondary" onPress={onCancel} />}
@@ -205,10 +186,11 @@ function linkText(person: YouthPerson) {
 }
 
 // Everyone who follows this youth as family or as their coach, you included, and how to reach them.
-function YouthPeople({ people, error }: { people: YouthPerson[] | null; error: string | null }) {
+function YouthPeople({ people, error, empty }: { people: YouthPerson[] | null; error: string | null; empty?: string }) {
   const { t } = useTheme();
   if (error) return <Message text={error} />;
   if (!people) return <ActivityIndicator style={{ alignSelf: 'flex-start', marginBottom: 10 }} />;
+  if (people.length === 0 && empty) return <Text style={{ color: t.muted, marginBottom: 10 }}>{empty}</Text>;
   return (
     <View style={{ gap: 10, marginBottom: 10 }}>
       {people.map((p) => (
@@ -220,6 +202,168 @@ function YouthPeople({ people, error }: { people: YouthPerson[] | null; error: s
         </Text>
       ))}
     </View>
+  );
+}
+
+// Where an invite went, and whether that email or phone already has an account.
+function inviteText(invite: ParentInvite) {
+  const address = invite.email ?? invite.phone;
+  return `${address} · ${invite.hasAccount ? 'Has an account' : 'No account yet'}`;
+}
+
+// Invites this youth's parents or guardians by email or phone, and lists the invites they haven't accepted yet.
+function ParentInvites({ youth, titleStyle }: { youth: ApiUser; titleStyle: object }) {
+  const { t } = useTheme();
+  const kid = youth.firstName || 'this player';
+  const [invites, setInvites] = useState<ParentInvite[] | null>(null);
+  const [address, setAddress] = useState('');
+  const [text, setText] = useState<{ phone: string; message: string } | null>(null);
+  const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = () =>
+    api.parentInvites(youth.id).then(
+      (res) => setInvites(res.invites),
+      (e) => setNote({ text: errorText(e), kind: 'error' }),
+    );
+
+  useEffect(() => {
+    load();
+  }, [youth.id]);
+
+  const run = async (key: string, action: () => Promise<void>) => {
+    setNote(null);
+    setBusy(key);
+    try {
+      await action();
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  // An email gets the invite from us. For a phone, you text it from your own phone.
+  const send = (to: string, key: string) =>
+    run(key, async () => {
+      setText(null);
+      const res = await api.inviteParent(youth.id, to.includes('@') ? { email: to } : { phone: to });
+      if (res.message) setText({ phone: res.phone!, message: res.message });
+      else setNote({ text: res.detail ?? 'Invite sent.', kind: 'success' });
+      if (key === 'add') setAddress('');
+      await load();
+    });
+
+  const cancel = async (invite: ParentInvite) => {
+    if (!(await confirm(`Cancel the invite to ${invite.email ?? invite.phone}? Its link will stop working.`, 'Cancel invite')))
+      return;
+    run(`cancel-${invite.id}`, async () => {
+      await api.cancelParentInvite(invite.id);
+      await load();
+    });
+  };
+
+  const copied = (ok: boolean) =>
+    setNote(
+      ok ? { text: 'Copied.', kind: 'success' } : { text: "Couldn't copy. Select the text and copy it instead.", kind: 'error' },
+    );
+
+  const body = { color: t.mutedStrong, marginBottom: 10, lineHeight: 20 };
+  const quote = { backgroundColor: t.surface, color: t.text, padding: 12, borderRadius: 8, marginBottom: 10, lineHeight: 20 };
+  // A youth who runs their own account asks a parent or guardian to link from it instead.
+  const canAdd = !youth.claimed;
+  if (!canAdd && invites?.length === 0) return null;
+
+  return (
+    <>
+      <Text style={titleStyle}>Invite a parent or guardian</Text>
+      <View
+        style={{
+          borderWidth: 1,
+          borderColor: t.border,
+          borderRadius: 10,
+          padding: 14,
+          marginBottom: 10,
+          backgroundColor: t.background,
+        }}
+      >
+        <Message text={note?.text ?? null} kind={note?.kind} />
+        {canAdd && (
+          <>
+            <Text style={body}>Once they accept, they can see {kid}'s stats and manage their account.</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 8 }}>
+              <Field
+                label="Their email or phone"
+                value={address}
+                onChangeText={setAddress}
+                autoCapitalize="none"
+                autoCorrect={false}
+                hint="We email the invite to an email address. For a phone number, you text it from your phone."
+                onSubmitEditing={() => address.trim() && send(address.trim(), 'add')}
+              />
+              <View style={{ marginTop: 24 }}>
+                <Button
+                  label="Invite"
+                  onPress={() => send(address.trim(), 'add')}
+                  busy={busy === 'add'}
+                  disabled={!address.trim()}
+                />
+              </View>
+            </View>
+          </>
+        )}
+        {text && (
+          <>
+            <Text style={body}>Send this to {text.phone} from your phone:</Text>
+            <Text selectable style={quote}>
+              {text.message}
+            </Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
+              <Button label="Copy message" onPress={() => copy(text.message).then(copied)} />
+              <Button
+                label="Open in Messages"
+                kind="secondary"
+                onPress={() => Linking.openURL(`sms:${text.phone}?&body=${encodeURIComponent(text.message)}`)}
+              />
+            </View>
+          </>
+        )}
+        <Text style={{ color: t.mutedStrong, fontWeight: '600', marginTop: 4, marginBottom: 6 }}>Waiting to accept</Text>
+        {!invites ? (
+          <ActivityIndicator style={{ alignSelf: 'flex-start' }} />
+        ) : invites.length === 0 ? (
+          <Text style={{ color: t.muted }}>No invites waiting.</Text>
+        ) : (
+          <View style={{ gap: 12 }}>
+            {invites.map((invite) => (
+              <View key={invite.id}>
+                <Text selectable style={{ color: t.text, lineHeight: 20 }}>
+                  {inviteText(invite)}
+                </Text>
+                <Text style={{ color: t.muted, fontSize: 13, lineHeight: 18, marginBottom: 6 }}>
+                  Invited by {fullName(invite.invitedBy)} on {formatDate(invite.sentAt)} ·{' '}
+                  {invite.expired ? 'Expired' : `Expires ${formatDate(invite.expiresAt)}`}
+                </Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  <Button
+                    label={invite.email ? 'Email again' : 'Text again'}
+                    kind="secondary"
+                    onPress={() => send((invite.email ?? invite.phone)!, `send-${invite.id}`)}
+                    busy={busy === `send-${invite.id}`}
+                  />
+                  <Button
+                    label="Cancel invite"
+                    kind="danger"
+                    onPress={() => cancel(invite)}
+                    busy={busy === `cancel-${invite.id}`}
+                  />
+                </View>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
+    </>
   );
 }
 
@@ -235,7 +379,6 @@ export function ManageYouth({
   const { t } = useTheme();
   const kid = youth.firstName || 'this player';
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState<{ phone: string; message: string } | null>(null);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -267,25 +410,16 @@ export function ManageYouth({
     }
   };
 
-  const emailInvite = () =>
-    run('email', async () => {
-      const res = await api.inviteParent(youth.id, 'email');
-      setNote({ text: res.detail ?? 'Invite sent.', kind: 'success' });
-    });
-
-  const textInvite = () =>
-    run('phone', async () => {
-      const res = await api.inviteParent(youth.id, 'phone');
-      setText({ phone: res.phone!, message: res.message! });
-    });
-
   const makeLoginLink = () =>
     run('login', async () => {
       setLoginUrl((await api.loginLink(youth.id)).url);
     });
 
   const remove = async () => {
-    if (!(await confirm(`Remove ${fullName(youth)} from your players? Their stats are kept.`, 'Remove'))) return;
+    // The youth's other parents and guardians are told when one of them removes the youth.
+    const otherFamily = link.role === 'parent' && !!people?.some((p) => p.role === 'parent' && !p.you);
+    const told = otherFamily ? ` ${kid}'s other parents and guardians will be notified that you removed them.` : '';
+    if (!(await confirm(`Remove ${fullName(youth)} from your players? Their stats are kept.${told}`, 'Remove'))) return;
     run('remove', async () => {
       const res = await api.save({ links: [{ id: link.id, deleted: true, updatedAt: Date.now() }] });
       onChanged(res.changes);
@@ -309,9 +443,9 @@ export function ManageYouth({
           youth={youth}
           link={link}
           onCancel={() => setEditing(false)}
-          onSaved={(data, _id, saveNote) => {
+          onSaved={(data) => {
             setEditing(false);
-            onChanged(data, saveNote);
+            onChanged(data);
           }}
         />
       ) : (
@@ -332,7 +466,6 @@ export function ManageYouth({
           <Text style={body}>
             {[youth.email, youth.phone].filter(Boolean).join(' · ') || 'No email or phone.'}
             {youth.birthDate && `\nBorn ${showDate(youth.birthDate)} (age ${ageOn(youth.birthDate)})`}
-            {'\n'}Parent: {[youth.parentEmail, youth.parentPhone].filter(Boolean).join(' · ') || 'none added'}
           </Text>
           {youth.claimed ? (
             <Text style={body}>{kid} has set up their own account, so only they can change their profile.</Text>
@@ -344,43 +477,20 @@ export function ManageYouth({
         </>
       )}
 
-      <Text style={sectionTitle}>Parents and coaches</Text>
-      <YouthPeople people={people} error={peopleError} />
-
-      {/* A youth who runs their own account can't have a parent contact added here, so there'd be nothing to do. */}
-      {familyDecides && !(youth.claimed && !youth.parentEmail && !youth.parentPhone) && (
+      {/* Family see their family and coaches apart. Someone who is family and also coaches is listed as family. */}
+      <Text style={sectionTitle}>{link.role === 'parent' ? 'Parents and guardians' : 'Parents, guardians and coaches'}</Text>
+      <YouthPeople
+        people={link.role === 'parent' ? people && people.filter((p) => p.role === 'parent') : people}
+        error={peopleError}
+      />
+      {link.role === 'parent' && !peopleError && (
         <>
-          <Text style={sectionTitle}>Invite a parent / guardian</Text>
-          {!youth.parentEmail && !youth.parentPhone ? (
-            <>
-              <Text style={body}>Add a parent's email or phone to invite them to follow {kid}.</Text>
-              {!editing && <Button label="Add a parent's email or phone" kind="secondary" onPress={() => setEditing(true)} />}
-            </>
-          ) : (
-            <>
-              <Text style={body}>Once they accept, they can see {kid}'s stats and manage their account.</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
-                {youth.parentEmail && <Button label="Email the invite again" kind="secondary" onPress={emailInvite} busy={busy === 'email'} />}
-                {youth.parentPhone && <Button label="Text an invite" kind="secondary" onPress={textInvite} busy={busy === 'phone'} />}
-              </View>
-              {text && (
-                <>
-                  <Text style={body}>Send this to {text.phone} from your phone:</Text>
-                  <Text selectable style={quote}>
-                    {text.message}
-                  </Text>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    <Button label="Copy message" onPress={() => copy(text.message).then(copied)} />
-                    <Button
-                      label="Open in Messages"
-                      kind="secondary"
-                      onPress={() => Linking.openURL(`sms:${text.phone}?&body=${encodeURIComponent(text.message)}`)}
-                    />
-                  </View>
-                </>
-              )}
-            </>
-          )}
+          <Text style={sectionTitle}>Coaches</Text>
+          <YouthPeople
+            people={people && people.filter((p) => p.role === 'coach')}
+            error={null}
+            empty={youth.firstName ? `${youth.firstName} has no coaches yet.` : 'No coaches yet.'}
+          />
         </>
       )}
 
@@ -416,6 +526,9 @@ export function ManageYouth({
           )}
         </>
       )}
+
+      {/* Family can always invite a parent or guardian. A coach only can until the youth has one. */}
+      {familyDecides && <ParentInvites youth={youth} titleStyle={sectionTitle} />}
 
       <Text style={sectionTitle}>Remove</Text>
       <Text style={body}>Stop seeing {kid} in your players. Their stats stay on their account.</Text>

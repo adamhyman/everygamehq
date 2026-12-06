@@ -47,13 +47,10 @@ def parse_birth_date(value):
 
 
 def apply_profile(user, data, editor):
-    """Sets the user's name, email, phone and, for a youth edited by their coach or parent, their parent's
-    email and phone, from data in the API's field names. Doesn't save. Raises ValidationError.
+    """Sets the user's name, email and phone from data in the API's field names. Doesn't save. Raises ValidationError.
     People can change their own phone number but not remove it.
-    A youth's date of birth is also set this way (birthDate), and is required for a new youth.
-    The username is only changed when it's sent, since older apps don't know about it.
-    Returns which of the parent's addresses ('email', 'phone') are set to something new, so the parent should
-    get an invite."""
+    A youth's date of birth is also set this way (birthDate) by their coach or parent, and is required for a new youth.
+    The username is only changed when it's sent, since older apps don't know about it."""
     if 'username' in data:
         username = normalize_username(_text(data, 'username', 100))
         if username and User.objects.filter(username=username).exclude(pk=user.pk).exists():
@@ -71,21 +68,9 @@ def apply_profile(user, data, editor):
         user.phone, user.phone_verified = phone, False
 
     if user.type != User.Type.YOUTH:
-        user.parent_email = user.parent_phone = None
-        return []
+        return
     if user.pk is not None and editor.pk == user.pk:
-        # Only the youth's coach or parent sets these; a youth's own edits leave them alone.
-        return []
+        # Only the youth's coach or parent sets this; a youth's own edits leave it alone.
+        return
     if user.pk is None or 'birthDate' in data:
         user.birth_date = parse_birth_date(data.get('birthDate'))
-    try:
-        parent_email = normalize_email(_text(data, 'parentEmail', 254))
-        parent_phone = normalize_phone(_text(data, 'parentPhone', 30))
-    except ValidationError as e:
-        raise ValidationError(f'Parent: {e.messages[0]}')
-    new = [
-        kind for kind, value, old in [('email', parent_email, user.parent_email), ('phone', parent_phone, user.parent_phone)]
-        if value and value != old
-    ]
-    user.parent_email, user.parent_phone = parent_email, parent_phone
-    return new

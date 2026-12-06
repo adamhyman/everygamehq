@@ -8,7 +8,7 @@ from django.utils import timezone
 
 from . import sms
 from .mail import send
-from .models import SentEmail, VerificationCode
+from .models import SentEmail, SentText, VerificationCode
 
 LIFETIME = timedelta(minutes=15)
 RESEND_WAIT = timedelta(seconds=60)
@@ -40,7 +40,7 @@ def send_code(user, purpose, via='email', triggered_by=None):
     code = f'{secrets.randbelow(10**6):06d}'
     subject, body = MESSAGES[purpose]
     if via == 'phone':
-        sms.send_text(user.phone, body.format(code=code))
+        sms.send_text(user.phone, body.format(code=code), SentText.Type.LOGIN_CODE, triggered_by, secret=code)
     VerificationCode.objects.create(
         user=user,
         purpose=purpose,
@@ -50,7 +50,7 @@ def send_code(user, purpose, via='email', triggered_by=None):
         expires_at=now + LIFETIME,
     )
     if via == 'email':
-        send(subject, body.format(code=code), user.email, EMAIL_TYPES[purpose], triggered_by)
+        send(subject, body.format(code=code), user.email, EMAIL_TYPES[purpose], triggered_by, secret=code)
     return True
 
 
