@@ -57,6 +57,16 @@ class LeagueTests(TestCase):
         self.client.put('/api/leagues/westside/', {'sport': 'soccer'}, format='json')
         self.assertEqual(League.objects.get().sport, 'basketball')
 
+    def test_only_its_admins_change_its_photo(self):
+        self.assertIsNone(APIClient().get('/api/leagues/westside/').data['photo'])
+        photo = 'data:image/jpeg;base64,/9j/cGhvdG8='
+        self.assertEqual(client_for(self.other).put('/api/leagues/westside/photo/', {'photo': photo}, format='json').status_code, 403)
+        self.assertEqual(self.client.put('/api/leagues/westside/photo/', {'photo': 'aGVsbG8='}, format='json').data['error'], 'The photo has to be a JPEG or PNG.')
+        self.assertEqual(self.client.put('/api/leagues/westside/photo/', {'photo': photo}, format='json').data['photo'], photo)
+        # Anyone sees it on the league's page.
+        self.assertEqual(APIClient().get('/api/leagues/westside/').data['photo'], photo)
+        self.assertIsNone(self.client.delete('/api/leagues/westside/photo/').data['photo'])
+
     def test_the_division_method_is_fixed_once_there_are_divisions(self):
         self.assertEqual(self.client.put('/api/leagues/westside/', {'divisionMethod': 'grade'}, format='json').status_code, 200)
         self.client.put('/api/leagues/westside/', {'divisionMethod': 'age'}, format='json')

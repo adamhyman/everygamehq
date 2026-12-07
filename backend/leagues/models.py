@@ -6,6 +6,7 @@ from django.core.exceptions import ValidationError
 from django.db import models, transaction
 
 from accounts.models import link_name_taken, normalize_link_name, public_json
+from accounts.photos import Photo
 from tracker.sports import BASKETBALL, SPORTS
 
 # What a division's range can be, for each way of dividing players. Grade 0 is kindergarten.
@@ -74,6 +75,15 @@ class League(models.Model):
     @property
     def is_beta(self):
         return self.sport != BASKETBALL
+
+
+class LeaguePhoto(Photo):
+    """The photo at the top of a league's page, chosen by its admins."""
+
+    league = models.OneToOneField(League, on_delete=models.CASCADE, related_name='photo')
+
+    def __str__(self):
+        return f'Photo of {self.league}'
 
 
 class OldLeagueLink(models.Model):

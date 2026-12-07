@@ -1,4 +1,3 @@
-import base64
 import re
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
@@ -9,6 +8,8 @@ from django.utils import timezone
 
 from sync.models import SyncedModel, next_version
 from tracker.sports import BASKETBALL
+
+from .photos import Photo
 
 
 def normalize_email(value):
@@ -533,20 +534,14 @@ class ParentInvite(models.Model):
         return f'Invite to {self.email or self.phone} for {self.youth}'
 
 
-class ProfilePhoto(models.Model):
-    """A user's profile picture: a small JPEG or PNG, kept in the database since the server's disk isn't kept
-    between deploys. Only its owner gets it, so photos of kids can't be looked up by id."""
+class ProfilePhoto(Photo):
+    """A user's profile picture: a small JPEG or PNG. It's only sent along with things that show the person, like a
+    team's roster, so photos of kids can't be looked up by id."""
 
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='photo')
-    image = models.BinaryField()
-    content_type = models.CharField(max_length=20)
-    updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return f'Photo of {self.user}'
-
-    def data_uri(self):
-        return f'data:{self.content_type};base64,{base64.b64encode(bytes(self.image)).decode()}'
 
 
 class SentEmail(models.Model):

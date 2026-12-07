@@ -6,7 +6,8 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { SPORTS } from '../sports';
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, leaguePath, teamPath, teamRoleLabel, type ApiUser, type MyTeam, type TeamPage } from './api';
+import { Avatar, GroupPhoto } from './ProfilePhoto';
+import { api, ApiError, fullName, hasRole, leaguePath, pageRoleOf, teamPath, teamRoleLabel, type ApiUser, type MyTeam, type TeamPage } from './api';
 import { Card, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -43,6 +44,13 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Card>
+        <GroupPhoto
+          photo={team.photo}
+          name={team.name}
+          canChange={team.youRunIt}
+          upload={(photo) => api.setTeamPhoto(team.id, photo)}
+          remove={() => api.removeTeamPhoto(team.id)}
+        />
         <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{team.name}</Text>
         <Text style={line}>
           {SPORTS[team.sport].name}
@@ -63,11 +71,22 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
       <Card title="Coaches">
         {team.staff.length === 0 && <Text style={{ color: t.muted }}>No coaches yet.</Text>}
         {team.staff.map((s) => (
-          <View key={s.id} style={row}>
-            <Text style={{ color: t.heading, fontWeight: '700' }}>
-              {fullName(s.user)} <Text style={{ color: t.mutedStrong, fontWeight: '400' }}>· {teamRoleLabel(s.role)}</Text>
-            </Text>
-            {!!reach(s) && <Text selectable style={{ color: t.mutedStrong }}>{reach(s)}</Text>}
+          <View key={s.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+            <Avatar user={s.user} photo={s.photo} size={44} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={{ color: t.heading, fontWeight: '700' }}>
+                {/* A link to their coach page, when they have one. */}
+                {s.user.username && hasRole(s.user, 'coach') ? (
+                  <Text style={{ color: t.accent }} accessibilityRole="link" onPress={() => goTo(`/coach/${s.user.username}`)}>
+                    {fullName(s.user)}
+                  </Text>
+                ) : (
+                  fullName(s.user)
+                )}{' '}
+                <Text style={{ color: t.mutedStrong, fontWeight: '400' }}>· {teamRoleLabel(s.role)}</Text>
+              </Text>
+              {!!reach(s) && <Text selectable style={{ color: t.mutedStrong }}>{reach(s)}</Text>}
+            </View>
           </View>
         ))}
       </Card>
@@ -75,15 +94,25 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
       <Card title={`Roster (${team.roster.length})`}>
         {team.roster.length === 0 && <Text style={{ color: t.muted }}>No players yet.</Text>}
         {team.roster.map((m) => (
-          <View key={m.id} style={row}>
-            <Text style={{ color: t.heading, fontWeight: '700' }}>{fullName(m.player)}</Text>
-            {m.contacts?.map((c, i) => (
-              <Text key={i} selectable style={{ color: t.mutedStrong, fontSize: 13 }}>
-                {c.name}
-                {reach(c) ? ` · ${reach(c)}` : ''}
-              </Text>
-            ))}
-            {m.contacts?.length === 0 && <Text style={{ color: t.muted, fontSize: 13 }}>No family contact yet.</Text>}
+          <View key={m.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+            <Avatar user={m.player} photo={m.photo} size={44} />
+            <View style={{ flex: 1, gap: 2 }}>
+              {/* A link to their player page, when they have one. */}
+              {pageRoleOf(m.player) === 'player' ? (
+                <Text style={{ color: t.accent, fontWeight: '700' }} accessibilityRole="link" onPress={() => goTo(`/player/${m.player.username}`)}>
+                  {fullName(m.player)}
+                </Text>
+              ) : (
+                <Text style={{ color: t.heading, fontWeight: '700' }}>{fullName(m.player)}</Text>
+              )}
+              {m.contacts?.map((c, i) => (
+                <Text key={i} selectable style={{ color: t.mutedStrong, fontSize: 13 }}>
+                  {c.name}
+                  {reach(c) ? ` · ${reach(c)}` : ''}
+                </Text>
+              ))}
+              {m.contacts?.length === 0 && <Text style={{ color: t.muted, fontSize: 13 }}>No family contact yet.</Text>}
+            </View>
           </View>
         ))}
       </Card>

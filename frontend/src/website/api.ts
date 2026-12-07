@@ -523,6 +523,8 @@ export type League = {
   slug: string;
   name: string;
   description: string;
+  // The photo at the top of its page, as a data URI, or null.
+  photo: string | null;
   sport: Sport;
   teamMode: TeamMode;
   divisionMethod: DivisionMethod;
@@ -591,13 +593,16 @@ export type Contact = { name: string; email: string | null; phone: string | null
 export type TeamPage = {
   id: number;
   name: string;
+  // The photo at the top of its page, as a data URI, or null.
+  photo: string | null;
   sport: Sport;
   league: { slug: string; name: string } | null;
   season: string | null;
   division: string | null;
   announced: boolean;
-  staff: TeamStaff[];
-  roster: { id: number; player: ApiUser; contacts?: Contact[] }[];
+  // photo is each one's profile picture as a data URI, or null.
+  staff: (TeamStaff & { photo: string | null })[];
+  roster: { id: number; player: ApiUser; photo: string | null; contacts?: Contact[] }[];
   youRunIt: boolean;
 };
 
@@ -826,6 +831,8 @@ export const api = {
   removeLocation: (id: number) => call<void>(`/api/locations/${id}/`, undefined, 'DELETE'),
   league: (slug: string) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`),
   updateLeague: (slug: string, settings: LeagueSettings) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`, settings, 'PUT'),
+  setLeaguePhoto: (slug: string, photo: string) => call<{ photo: string | null }>(`/api/leagues/${encodeURIComponent(slug)}/photo/`, { photo }, 'PUT'),
+  removeLeaguePhoto: (slug: string) => call<{ photo: string | null }>(`/api/leagues/${encodeURIComponent(slug)}/photo/`, undefined, 'DELETE'),
   addSeason: (slug: string, fields: SeasonFields) => call<Season>(`/api/leagues/${encodeURIComponent(slug)}/seasons/`, fields),
   editSeason: (id: number, fields: SeasonFields) => call<Season>(`/api/seasons/${id}/`, fields, 'PUT'),
   removeSeason: (id: number) => call<void>(`/api/seasons/${id}/`, undefined, 'DELETE'),
@@ -846,6 +853,8 @@ export const api = {
   placePlayer: (registrationId: number, teamId: number | null) => call<Board>(`/api/registrations/${registrationId}/placement/`, { teamId }, 'PUT'),
   announceDivision: (divisionId: number) => call<Board & { announced: number }>(`/api/divisions/${divisionId}/announce/`, {}),
   team: (id: number) => call<TeamPage>(`/api/teams/${id}/`),
+  setTeamPhoto: (id: number, photo: string) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, { photo }, 'PUT'),
+  removeTeamPhoto: (id: number) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, undefined, 'DELETE'),
   myTeams: () => call<MyTeam[]>('/api/teams/'),
   events: () => call<CoachEvent[]>('/api/events/'),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),

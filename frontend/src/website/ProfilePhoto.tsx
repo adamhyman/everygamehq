@@ -1,4 +1,5 @@
-// A profile picture: your own on My account, or a youth player's you manage. Shrunk to a small JPEG before upload.
+// Photos people choose: profile pictures (your own on My account, or a youth player's you manage), and the photo at
+// the top of a league's or team's page. Shrunk to a JPEG before upload.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -10,17 +11,48 @@ import { Button, confirm, Message } from './ui';
 
 const SIZE = 96;
 
-async function pickPhoto(source: 'camera' | 'library') {
+// Phone photos are several megabytes. 400 pixels wide is plenty for a profile picture, which is cropped square;
+// a league's or team's photo is shown wider, and kept in its own shape.
+const PROFILE = { width: 400, aspect: [1, 1] as [number, number], compress: 0.8 };
+const GROUP = { width: 1000, compress: 0.7 };
+
+async function pickPhoto(source: 'camera' | 'library', size: { width: number; aspect?: [number, number]; compress: number } = PROFILE) {
   if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
     throw new Error("EveryGameHQ can't use the camera. You can allow it in your phone's Settings.");
   }
-  const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 1 };
+  const options: ImagePicker.ImagePickerOptions = { mediaTypes: ['images'], allowsEditing: true, aspect: size.aspect, quality: 1 };
   const result = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
   if (result.canceled) return null;
-  // Phone photos are several megabytes; 400 pixels wide is plenty for a profile picture.
-  const image = await ImageManipulator.manipulate(result.assets[0].uri).resize({ width: 400 }).renderAsync();
-  const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: 0.8, base64: true });
+  const image = await ImageManipulator.manipulate(result.assets[0].uri).resize({ width: size.width }).renderAsync();
+  const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: size.compress, base64: true });
   return `data:image/jpeg;base64,${saved.base64}`;
+}
+
+// A round profile picture, or the person's initials when they have none. photo is undefined while it's loading.
+export function Avatar({ user, photo, size, label }: { user: ApiUser; photo: string | null | undefined; size: number; label?: string }) {
+  const { t } = useTheme();
+  const initials = `${user.firstName.charAt(0)}${user.lastName.charAt(0)}`.toUpperCase() || '?';
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        overflow: 'hidden',
+        backgroundColor: t.chip,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {photo === undefined ? (
+        <ActivityIndicator />
+      ) : photo ? (
+        <Image source={{ uri: photo }} style={{ width: size, height: size }} resizeMode="cover" accessibilityLabel={label ?? `${user.firstName}'s profile picture`} />
+      ) : (
+        <Text style={{ fontSize: size / 3, fontWeight: '700', color: t.mutedStrong }}>{initials}</Text>
+      )}
+    </View>
+  );
 }
 
 // canChange is false when someone can see a youth's photo but not change it, like a coach once the youth has a
@@ -61,31 +93,16 @@ export function ProfilePhoto({ user, managed = false, canChange = true }: { user
     if (await confirm(`Remove ${whose} profile picture?`, 'Remove')) run(() => api.removePhoto(userId));
   };
 
-  const initials = `${user.firstName.charAt(0)}${user.lastName.charAt(0)}`.toUpperCase() || '?';
-
   return (
     <View style={{ marginBottom: 12 }}>
       <Message text={error} />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
-        <View
-          style={{
-            width: SIZE,
-            height: SIZE,
-            borderRadius: SIZE / 2,
-            overflow: 'hidden',
-            backgroundColor: t.chip,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {photo === undefined || busy ? (
-            <ActivityIndicator />
-          ) : photo ? (
-            <Image source={{ uri: photo }} style={{ width: SIZE, height: SIZE }} resizeMode="cover" accessibilityLabel={managed ? `${user.firstName}'s profile picture` : 'Your profile picture'} />
-          ) : (
-            <Text style={{ fontSize: 32, fontWeight: '700', color: t.mutedStrong }}>{initials}</Text>
-          )}
-        </View>
+        <Avatar
+          user={user}
+          photo={busy ? undefined : photo}
+          size={SIZE}
+          label={managed ? `${user.firstName}'s profile picture` : 'Your profile picture'}
+        />
         {canChange && (
           <View style={{ gap: 8 }}>
             {/* The camera only works in the app. */}
@@ -95,6 +112,81 @@ export function ProfilePhoto({ user, managed = false, canChange = true }: { user
           </View>
         )}
       </View>
+    </View>
+  );
+}
+
+// The photo at the top of a league's or team's page. Those who run it can choose, change, or remove it; everyone else
+// just sees it, or nothing when there isn't one.
+export function GroupPhoto({
+  photo,
+  name,
+  canChange,
+  upload,
+  remove,
+}: {
+  photo: string | null;
+  name: string;
+  canChange: boolean;
+  upload: (photo: string) => Promise<{ photo: string | null }>;
+  remove: () => Promise<{ photo: string | null }>;
+}) {
+  const { t } = useTheme();
+  const [shown, setShown] = useState(photo);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => setShown(photo), [photo]);
+
+  const run = async (action: () => Promise<{ photo: string | null } | null>) => {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await action();
+      if (res) setShown(res.photo);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Something went wrong.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const change = (source: 'camera' | 'library') =>
+    run(async () => {
+      const picked = await pickPhoto(source, GROUP);
+      return picked ? upload(picked) : null;
+    });
+
+  const removeIt = async () => {
+    if (await confirm(`Remove ${name}'s photo?`, 'Remove')) run(remove);
+  };
+
+  if (!shown && !canChange) return null;
+  return (
+    <View style={{ marginBottom: 12, gap: 8 }}>
+      <Message text={error} />
+      {busy ? (
+        <View style={{ height: 120, borderRadius: 8, backgroundColor: t.chip, alignItems: 'center', justifyContent: 'center' }}>
+          <ActivityIndicator />
+        </View>
+      ) : (
+        shown && (
+          <Image
+            source={{ uri: shown }}
+            resizeMode="contain"
+            style={{ width: '100%', height: 260, borderRadius: 8, backgroundColor: t.chip }}
+            accessibilityLabel={`Photo of ${name}`}
+          />
+        )
+      )}
+      {canChange && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {/* The camera only works in the app. */}
+          {Platform.OS !== 'web' && <Button label="Take photo" kind="secondary" onPress={() => change('camera')} disabled={busy} />}
+          <Button label={shown ? 'Choose a new photo' : 'Add a photo'} kind="secondary" onPress={() => change('library')} disabled={busy} />
+          {shown && <Button label="Remove photo" kind="secondary" onPress={removeIt} disabled={busy} />}
+        </View>
+      )}
     </View>
   );
 }

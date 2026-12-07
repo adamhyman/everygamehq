@@ -10,10 +10,11 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from accounts.models import Link, Notification, User, public_json
+from accounts.photos import MAX_GROUP_PHOTO_BYTES, read_photo
 from accounts.profiles import parse_id
 from scheduling.views import age_on, parse_date, text_field
 
-from .models import DIVISION_LIMITS, Division, League, Registration, Season
+from .models import DIVISION_LIMITS, Division, League, LeaguePhoto, Registration, Season
 
 
 # The most players or teams a division can have.
@@ -65,6 +66,10 @@ def season_json(season):
     }
 
 
+def photo_uri(photo):
+    return photo.data_uri() if photo else None
+
+
 def league_json(league, viewer):
     seasons = league.seasons.prefetch_related('divisions__season__league')
     mine = {}
@@ -92,6 +97,7 @@ def league_json(league, viewer):
         'slug': league.slug,
         'name': league.name,
         'description': league.description,
+        'photo': photo_uri(LeaguePhoto.objects.filter(league=league).first()),
         'sport': league.sport,
         'teamMode': league.team_mode,
         'divisionMethod': league.division_method,
@@ -170,6 +176,26 @@ def league(request, slug):
         return error(str(e))
     found.save()
     return Response(league_json(found, request.user))
+
+
+@api_view(['PUT', 'DELETE'])
+def league_photo(request, slug):
+    """PUT {photo}, for the league's admins, sets the photo at the top of its page from a JPEG or PNG data URI or
+    plain base64. DELETE removes it. Both return {photo}."""
+    found = find_league(slug)
+    if found is None:
+        return error('No league has that link.', status.HTTP_404_NOT_FOUND)
+    if not runs(request.user, found):
+        return error("Only the league's admins can change its photo.", status.HTTP_403_FORBIDDEN)
+    if request.method == 'PUT':
+        try:
+            fields = read_photo(request.data.get('photo'), MAX_GROUP_PHOTO_BYTES)
+        except ValueError as e:
+            return error(str(e))
+        LeaguePhoto.objects.update_or_create(league=found, defaults=fields)
+    else:
+        LeaguePhoto.objects.filter(league=found).delete()
+    return Response({'photo': photo_uri(LeaguePhoto.objects.filter(league=found).first())})
 
 
 def apply_season(season, data):

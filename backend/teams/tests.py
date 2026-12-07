@@ -4,7 +4,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import Link, User
+from accounts.models import Link, ProfilePhoto, User
 from leagues.models import League, Registration
 from sync.models import next_version
 
@@ -142,6 +142,21 @@ class TeamTests(TestCase):
         self.assertEqual(self.roster(blue), [])
         self.assertEqual(self.kinds(self.coach), ['team_player_left', 'team_player_left', 'team_coaching'])
 
+    def test_its_coaches_and_league_admins_change_its_photo(self):
+        blue = self.make_team('Blue')
+        self.admin_client.post(f'/api/teams/{blue.id}/staff/', {'identifier': 'coachpat', 'role': 'head_coach'}, format='json')
+        self.place(self.kim_signup, blue)
+        photo = 'data:image/jpeg;base64,/9j/cGhvdG8='
+        url = f'/api/teams/{blue.id}/photo/'
+        # Until it's announced, only the league's admins see the team.
+        self.assertEqual(client_for(self.coach).put(url, {'photo': photo}, format='json').status_code, 404)
+        self.assertEqual(self.admin_client.put(url, {'photo': photo}, format='json').data['photo'], photo)
+        self.announce()
+        self.assertEqual(client_for(self.parent).put(url, {'photo': photo}, format='json').status_code, 403)
+        self.assertIsNone(client_for(self.coach).delete(url).data['photo'])
+        client_for(self.coach).put(url, {'photo': photo}, format='json')
+        self.assertEqual(client_for(self.parent).get(f'/api/teams/{blue.id}/').data['photo'], photo)
+
     def test_a_team_with_players_cant_be_removed(self):
         blue = self.make_team('Blue')
         self.place(self.kim_signup, blue)
@@ -162,6 +177,13 @@ class TeamTests(TestCase):
         # Families see the roster and how to reach the coaches, not other families' contacts.
         self.assertEqual((family_view['roster'][0]['player']['lastName'], family_view['staff'][0]['email']), ('P.', 'pat@example.com'))
         self.assertNotIn('contacts', family_view['roster'][0])
+        self.assertIsNone(family_view['roster'][0]['photo'])
+        ProfilePhoto.objects.create(user=self.kim, image=b'\xff\xd8\xffphoto', content_type='image/jpeg')
+        self.assertEqual(client_for(self.other_parent).get(f'/api/teams/{blue.id}/').status_code, 404)
+        ProfilePhoto.objects.create(user=self.coach, image=b'\xff\xd8\xffphoto', content_type='image/jpeg')
+        family_view = client_for(self.parent).get(f'/api/teams/{blue.id}/').data
+        self.assertTrue(family_view['roster'][0]['photo'].startswith('data:image/jpeg;base64,'))
+        self.assertTrue(family_view['staff'][0]['photo'].startswith('data:image/jpeg;base64,'))
         coach_view = client_for(self.coach).get(f'/api/teams/{blue.id}/').data
         self.assertEqual(coach_view['roster'][0]['contacts'], [{'name': 'Sam', 'email': 'sam@example.com', 'phone': '+15551234567'}])
         self.assertEqual(self.roster(blue, self.other_parent), 404)

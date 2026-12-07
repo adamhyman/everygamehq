@@ -32,6 +32,7 @@ import {
 } from './api';
 import { registrationLabel, seasonDates } from './LeagueScreen';
 import { PlacementBoard } from './PlacementBoard';
+import { GroupPhoto } from './ProfilePhoto';
 import { Button, Card, Checkbox, Choice, confirm, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -587,6 +588,16 @@ export function LeagueManageScreen({ slug, goTo }: { slug: string; goTo: (path: 
         <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{league.name}</Text>
         <Button label="See the league page" kind="secondary" onPress={() => goTo(leaguePath(league.slug))} />
       </View>
+      <Card title="Photo">
+        <Text style={{ color: t.mutedStrong, marginBottom: 12 }}>Shown at the top of the league's page.</Text>
+        <GroupPhoto
+          photo={league.photo}
+          name={league.name}
+          canChange
+          upload={(photo) => api.setLeaguePhoto(league.slug, photo)}
+          remove={() => api.removeLeaguePhoto(league.slug)}
+        />
+      </Card>
       <Settings league={league} onSaved={setLeague} />
       <Seasons league={league} onChanged={load} />
     </View>

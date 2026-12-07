@@ -4,6 +4,7 @@ from . import views
 
 urlpatterns = [
     path('leagues/<str:slug>/', views.league),
+    path('leagues/<str:slug>/photo/', views.league_photo),
     path('leagues/<str:slug>/seasons/', views.seasons),
     path('seasons/<int:season_id>/', views.season),
     path('seasons/<int:season_id>/divisions/', views.divisions),

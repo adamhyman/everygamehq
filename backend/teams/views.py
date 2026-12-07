@@ -9,13 +9,14 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from accounts.models import Link, Notification, User, normalize_email, public_json
+from accounts.models import Link, Notification, ProfilePhoto, User, normalize_email, public_json
+from accounts.photos import MAX_GROUP_PHOTO_BYTES, read_photo
 from accounts.profiles import parse_id
 from leagues.models import Division, Registration
-from leagues.views import family_of, registration_json, runs
+from leagues.views import family_of, photo_uri, registration_json, runs
 from scheduling.views import text_field
 
-from .models import Placement, Team, TeamMember, TeamStaff
+from .models import Placement, Team, TeamMember, TeamPhoto, TeamStaff
 
 
 def error(message, code=status.HTTP_400_BAD_REQUEST):
@@ -302,10 +303,14 @@ def team_page(request, team_id):
         return error('No such team.', status.HTTP_404_NOT_FOUND)
     runs_it = found.staff.filter(user=request.user).exists() or (found.league and runs(request.user, found.league))
     members = list(found.members.filter(left_at__isnull=True).select_related('player'))
+    staff = list(found.staff.select_related('user'))
     families = families_of([m.player for m in members]) if runs_it else {}
+    # Everyone who can see the team sees its players' and coaches' profile pictures.
+    people = [m.player_id for m in members] + [s.user_id for s in staff]
+    photos = {p.user_id: p.data_uri() for p in ProfilePhoto.objects.filter(user__in=people)}
     roster = []
     for m in members:
-        entry = {'id': m.id, 'player': public_json(m.player)}
+        entry = {'id': m.id, 'player': public_json(m.player), 'photo': photos.get(m.player_id)}
         if runs_it:
             # How to reach each player: a youth's family, or an adult player themselves.
             people = families.get(m.player_id, []) if m.player.type == User.Type.YOUTH else [m.player]
@@ -315,16 +320,37 @@ def team_page(request, team_id):
     return Response({
         'id': found.id,
         'name': found.name,
+        'photo': photo_uri(TeamPhoto.objects.filter(team=found).first()),
         'sport': found.sport,
         'league': {'slug': found.league.slug, 'name': found.league.name} if found.league else None,
         'season': division.season.name if division else None,
         'division': division.name if division else None,
         'announced': found.announced_at is not None or found.league is None,
         # Families can reach the team's coaches.
-        'staff': [staff_json(s, contact=True) for s in found.staff.select_related('user')],
+        'staff': [staff_json(s, contact=True) | {'photo': photos.get(s.user_id)} for s in staff],
         'roster': roster,
         'youRunIt': bool(runs_it),
     })
+
+
+@api_view(['PUT', 'DELETE'])
+def team_photo(request, team_id):
+    """PUT {photo} sets the photo at the top of the team's page from a JPEG or PNG data URI or plain base64; DELETE
+    removes it. Both return {photo}. For its league's admins, and its coaches and manager once it's announced."""
+    found = Team.objects.select_related('league').filter(pk=team_id).first()
+    if found is None or not can_see(request.user, found):
+        return error('No such team.', status.HTTP_404_NOT_FOUND)
+    if not (found.staff.filter(user=request.user).exists() or (found.league and runs(request.user, found.league))):
+        return error("Only the team's coaches and manager, and its league's admins, can change its photo.", status.HTTP_403_FORBIDDEN)
+    if request.method == 'PUT':
+        try:
+            fields = read_photo(request.data.get('photo'), MAX_GROUP_PHOTO_BYTES)
+        except ValueError as e:
+            return error(str(e))
+        TeamPhoto.objects.update_or_create(team=found, defaults=fields)
+    else:
+        TeamPhoto.objects.filter(team=found).delete()
+    return Response({'photo': photo_uri(TeamPhoto.objects.filter(team=found).first())})
 
 
 @api_view(['GET'])

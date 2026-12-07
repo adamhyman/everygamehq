@@ -1,5 +1,3 @@
-import base64
-import binascii
 import logging
 from urllib.parse import urlencode
 
@@ -24,6 +22,7 @@ from .codes import send_code, use_code
 from sync.models import next_version
 
 from .login_links import create_link, use_link
+from .photos import MAX_PROFILE_PHOTO_BYTES, read_photo
 from .models import Link, Notification, ParentInvite, ProfilePhoto, User, VerificationCode, family_decides, normalize_email, normalize_phone, public_json
 from .profiles import ADULT_ACCOUNT_AGE, OWN_ACCOUNT_AGE, apply_profile, parse_birth_date, parse_id
 
@@ -520,11 +519,6 @@ def parent_invite_page(request, token):
     )
 
 
-# Photos are shrunk on the phone or in the browser before upload; this is a ceiling, not a target.
-MAX_PHOTO_BYTES = 300 * 1024
-PHOTO_TYPES = {b'\xff\xd8\xff': 'image/jpeg', b'\x89PNG\r\n\x1a\n': 'image/png'}
-
-
 @api_view(['GET', 'PUT', 'DELETE'])
 def photo(request):
     """GET {photo}: your profile picture as a data URI, or null. PUT {photo} sets it from a JPEG or PNG data
@@ -546,19 +540,11 @@ def photo(request):
                 f"Only {user.first_name or 'this player'}'s family can change their photo.", status.HTTP_403_FORBIDDEN
             )
     if request.method == 'PUT':
-        text = request.data.get('photo')
-        if not isinstance(text, str):
-            return error('Send the photo as base64.')
         try:
-            data = base64.b64decode(text.split(',', 1)[-1], validate=True)
-        except (binascii.Error, ValueError):
-            return error('Send the photo as base64.')
-        content_type = next((t for magic, t in PHOTO_TYPES.items() if data.startswith(magic)), None)
-        if content_type is None:
-            return error('The photo has to be a JPEG or PNG.')
-        if len(data) > MAX_PHOTO_BYTES:
-            return error('That photo is too big.')
-        ProfilePhoto.objects.update_or_create(user=user, defaults={'image': data, 'content_type': content_type})
+            fields = read_photo(request.data.get('photo'), MAX_PROFILE_PHOTO_BYTES)
+        except ValueError as e:
+            return error(str(e))
+        ProfilePhoto.objects.update_or_create(user=user, defaults=fields)
     elif request.method == 'DELETE':
         ProfilePhoto.objects.filter(user=user).delete()
     found = ProfilePhoto.objects.filter(user=user).first()

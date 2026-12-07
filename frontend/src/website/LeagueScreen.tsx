@@ -2,7 +2,7 @@
 // Families sign up their children there (adult players sign up themselves), and see and withdraw their sign-ups.
 // The league's admins also get a link to manage it. Also the Leagues section, listing the leagues you run.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Text, View } from 'react-native';
 
 import { SPORTS } from '../sports';
 import { useTheme } from '../theme';
@@ -274,6 +274,14 @@ export function LeagueScreen({
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Card>
+        {!!league.photo && (
+          <Image
+            source={{ uri: league.photo }}
+            resizeMode="contain"
+            style={{ width: '100%', height: 260, borderRadius: 8, backgroundColor: t.chip, marginBottom: 12 }}
+            accessibilityLabel={`Photo of ${league.name}`}
+          />
+        )}
         <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{league.name}</Text>
         <Text style={line}>
           {SPORTS[league.sport].name} · {gender}

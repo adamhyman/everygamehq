@@ -5,6 +5,7 @@ from django.conf import settings
 from django.db import models
 
 from accounts.models import public_json
+from accounts.photos import Photo
 
 from tracker.sports import BASKETBALL
 
@@ -38,6 +39,15 @@ class Team(models.Model):
             'division': self.division.name if self.division else None,
             'coaches': [public_json(s.user) for s in self.staff.all() if s.role != TeamStaff.Role.MANAGER],
         }
+
+
+class TeamPhoto(Photo):
+    """The photo at the top of a team's page, chosen by its league's admins or the team's coaches and manager."""
+
+    team = models.OneToOneField(Team, on_delete=models.CASCADE, related_name='photo')
+
+    def __str__(self):
+        return f'Photo of {self.team}'
 
 
 class TeamStaff(models.Model):
