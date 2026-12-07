@@ -1,0 +1,418 @@
+// /league/<slug>/manage: where a league's admins change its settings and set up seasons and their divisions.
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
+
+import { SPORTS } from '../sports';
+import { useTheme } from '../theme';
+import {
+  api,
+  ApiError,
+  DIVISION_METHODS,
+  divisionRange,
+  gradeLabel,
+  LEAGUE_GENDERS,
+  leaguePath,
+  mediumDate,
+  showDate,
+  TEAM_MODES,
+  toIsoDate,
+  typeDate,
+  type Division,
+  type DivisionFields,
+  type DivisionMethod,
+  type League,
+  type Season,
+  type SeasonFields,
+} from './api';
+import { registrationLabel, seasonDates } from './LeagueScreen';
+import { Button, Card, Checkbox, Choice, confirm, Field, Message } from './ui';
+
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
+
+type Note = { text: string; kind: 'error' | 'success' } | null;
+
+const label = { fontWeight: '600' as const, marginBottom: 4 };
+
+function Settings({ league, onSaved }: { league: League; onSaved: (league: League) => void }) {
+  const { t } = useTheme();
+  const [name, setName] = useState(league.name);
+  const [description, setDescription] = useState(league.description);
+  const [teamMode, setTeamMode] = useState(league.teamMode);
+  const [divisionMethod, setDivisionMethod] = useState(league.divisionMethod);
+  const [gender, setGender] = useState(league.gender);
+  const [showScores, setShowScores] = useState(league.showScores);
+  const [showStandings, setShowStandings] = useState(league.showStandings);
+  const [note, setNote] = useState<Note>(null);
+  const [busy, setBusy] = useState(false);
+  // Division ranges are in the method's terms, so it's fixed once there are any.
+  const hasDivisions = league.seasons.some((s) => s.divisions.length > 0);
+  const method = DIVISION_METHODS.find((m) => m.key === league.divisionMethod)!.label;
+
+  const save = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      onSaved(await api.updateLeague(league.slug, { name, description, teamMode, divisionMethod, gender, showScores, showStandings }));
+      setNote({ text: 'Saved.', kind: 'success' });
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title="Settings">
+      {note && <Message text={note.text} kind={note.kind} />}
+      <Text style={{ color: t.mutedStrong, marginBottom: 12 }}>Sport: {SPORTS[league.sport].name}. EveryGameHQ sets a league's sport.</Text>
+      <Field label="Name" value={name} onChangeText={setName} maxLength={120} />
+      <Field label="About the league (optional)" value={description} onChangeText={setDescription} multiline numberOfLines={4} maxLength={5000} />
+      <Text style={[label, { color: t.mutedStrong }]}>Teams</Text>
+      <Choice options={TEAM_MODES} value={teamMode} onChange={setTeamMode} />
+      <Text style={[label, { color: t.mutedStrong }]}>Divide players by</Text>
+      {hasDivisions ? (
+        <Text style={{ color: t.text, marginBottom: 12, lineHeight: 20 }}>
+          {method}. Divisions are set up this way, so remove them all to divide players another way.
+        </Text>
+      ) : (
+        <Choice options={DIVISION_METHODS} value={divisionMethod} onChange={setDivisionMethod} />
+      )}
+      <Text style={[label, { color: t.mutedStrong }]}>Who can play</Text>
+      <Choice options={LEAGUE_GENDERS} value={gender} onChange={setGender} />
+      <Checkbox checked={showScores} label="Show game scores" detail="Each division can decide otherwise." onPress={() => setShowScores((v) => !v)} />
+      <Checkbox checked={showStandings} label="Show standings" detail="Each division can decide otherwise." onPress={() => setShowStandings((v) => !v)} />
+      <View style={{ flexDirection: 'row', marginTop: 12 }}>
+        <Button label="Save settings" onPress={save} busy={busy} />
+      </View>
+    </Card>
+  );
+}
+
+// A date typed as MM/DD/YYYY, as YYYY-MM-DD, or null when left blank. Undefined when it isn't a date.
+function typedDate(text: string): string | null | undefined {
+  if (!text.trim()) return null;
+  return toIsoDate(text) ?? undefined;
+}
+
+function SeasonForm({
+  league,
+  season,
+  onSaved,
+  onCancel,
+}: {
+  league: League;
+  season?: Season;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const shown = (iso: string | null | undefined) => (iso ? showDate(iso) : '');
+  const [name, setName] = useState(season?.name ?? '');
+  const [start, setStart] = useState(shown(season?.startDate));
+  const [end, setEnd] = useState(shown(season?.endDate));
+  const [opens, setOpens] = useState(shown(season?.registrationOpens));
+  const [closes, setCloses] = useState(shown(season?.registrationCloses));
+  const [cutoff, setCutoff] = useState(shown(season?.ageCutoff));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const byAge = league.divisionMethod === 'age';
+
+  const save = async () => {
+    const dates = [start, end, opens, closes, byAge ? cutoff : ''].map(typedDate);
+    if (dates.includes(undefined)) {
+      setError('Enter dates as MM/DD/YYYY.');
+      return;
+    }
+    const [startDate, endDate, registrationOpens, registrationCloses, ageCutoff] = dates as (string | null)[];
+    if (!startDate || !endDate) {
+      setError('Enter the dates the season starts and ends.');
+      return;
+    }
+    const fields: SeasonFields = { name, startDate, endDate, registrationOpens, registrationCloses, ageCutoff };
+    setBusy(true);
+    setError(null);
+    try {
+      await (season ? api.editSeason(season.id, fields) : api.addSeason(league.slug, fields));
+      onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const dateField = (text: string, value: string, set: (v: string) => void, hint?: string) => (
+    <Field label={text} value={value} onChangeText={(v) => set(typeDate(v))} placeholder="MM/DD/YYYY" inputMode="numeric" hint={hint} />
+  );
+
+  return (
+    <View style={{ marginTop: 12 }}>
+      <Message text={error} />
+      <Field label="Season name" value={name} onChangeText={setName} maxLength={60} placeholder="Winter 2027" />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
+        {dateField('Starts', start, setStart)}
+        {dateField('Ends', end, setEnd)}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
+        {dateField('Sign-ups open (optional)', opens, setOpens, 'Leave blank to open them now.')}
+        {dateField('Sign-ups close (optional)', closes, setCloses, 'Leave blank to keep them open.')}
+      </View>
+      {byAge && dateField('Age cutoff date', cutoff, setCutoff, "Players' ages are counted on this date.")}
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button label="Save season" onPress={save} busy={busy} />
+        <Button label="Cancel" kind="secondary" onPress={onCancel} />
+      </View>
+    </View>
+  );
+}
+
+// What the low and high of a division's range are called, for each way of dividing players.
+const RANGE_LABELS: Record<DivisionMethod, [string, string, string?]> = {
+  age: ['Youngest age', 'Oldest age'],
+  birth_year: ['Earliest birth year', 'Latest birth year'],
+  grade: ['Lowest grade', 'Highest grade', 'K for kindergarten.'],
+};
+
+type Shown = 'league' | 'show' | 'hide';
+const shownFrom = (setting: boolean | null): Shown => (setting === null ? 'league' : setting ? 'show' : 'hide');
+const shownTo = (shown: Shown) => (shown === 'league' ? null : shown === 'show');
+
+function DivisionForm({
+  league,
+  season,
+  division,
+  onSaved,
+  onCancel,
+}: {
+  league: League;
+  season: Season;
+  division?: Division;
+  onSaved: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTheme();
+  const method = league.divisionMethod;
+  const shown = (n: number | null | undefined) => (n === null || n === undefined ? '' : method === 'grade' ? gradeLabel(n) : String(n));
+  const [name, setName] = useState(division?.name ?? '');
+  const [low, setLow] = useState(shown(division?.low));
+  const [high, setHigh] = useState(shown(division?.high));
+  const [spots, setSpots] = useState(division?.spots ? String(division.spots) : '');
+  const [scores, setScores] = useState(shownFrom(division?.scoresSetting ?? null));
+  const [standings, setStandings] = useState(shownFrom(division?.standingsSetting ?? null));
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [lowLabel, highLabel, hint] = RANGE_LABELS[method];
+
+  // A number, null when blank, or undefined when it isn't one. Grades also take K.
+  const parse = (text: string): number | null | undefined => {
+    const value = text.trim();
+    if (!value) return null;
+    if (method === 'grade' && value.toLowerCase() === 'k') return 0;
+    return /^\d+$/.test(value) ? Number(value) : undefined;
+  };
+
+  const save = async () => {
+    const [lowValue, highValue] = [parse(low), parse(high)];
+    if (lowValue === undefined || highValue === undefined) {
+      setError(method === 'grade' ? 'Enter grades as numbers, or K for kindergarten.' : 'Enter whole numbers.');
+      return;
+    }
+    const spotsValue = spots.trim() ? Number(spots) : null;
+    if (spotsValue !== null && !/^\d+$/.test(spots.trim())) {
+      setError('Enter the number of spots as a whole number, or leave it blank for no limit.');
+      return;
+    }
+    const fields: DivisionFields = {
+      name,
+      low: lowValue,
+      high: highValue,
+      spots: spotsValue,
+      showScores: shownTo(scores),
+      showStandings: shownTo(standings),
+    };
+    setBusy(true);
+    setError(null);
+    try {
+      await (division ? api.editDivision(division.id, fields) : api.addDivision(season.id, fields));
+      onSaved();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const shownOptions = (leagueShows: boolean) => [
+    { key: 'league' as const, label: `League setting (${leagueShows ? 'shown' : 'hidden'})` },
+    { key: 'show' as const, label: 'Show' },
+    { key: 'hide' as const, label: 'Hide' },
+  ];
+
+  return (
+    <View style={{ marginTop: 8, marginBottom: 8 }}>
+      <Message text={error} />
+      <Field label="Division name" value={name} onChangeText={setName} maxLength={60} placeholder="U12" />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
+        <Field label={`${lowLabel} (optional)`} value={low} onChangeText={setLow} inputMode={method === 'grade' ? 'text' : 'numeric'} hint={hint} />
+        <Field label={`${highLabel} (optional)`} value={high} onChangeText={setHigh} inputMode={method === 'grade' ? 'text' : 'numeric'} hint={hint} />
+      </View>
+      <Field
+        label={league.teamMode === 'applications' ? 'Team spots (optional)' : 'Player spots (optional)'}
+        value={spots}
+        onChangeText={setSpots}
+        inputMode="numeric"
+        hint="How many can join. Leave blank for no limit."
+      />
+      <Text style={[label, { color: t.mutedStrong }]}>Game scores</Text>
+      <Choice options={shownOptions(league.showScores)} value={scores} onChange={setScores} />
+      <Text style={[label, { color: t.mutedStrong }]}>Standings</Text>
+      <Choice options={shownOptions(league.showStandings)} value={standings} onChange={setStandings} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button label="Save division" onPress={save} busy={busy} />
+        <Button label="Cancel" kind="secondary" onPress={onCancel} />
+      </View>
+    </View>
+  );
+}
+
+// What's being edited: a season ('new' to add one), or a division in a season ('new' to add one).
+type Editing = { season: number | 'new' } | { division: number | 'new'; seasonId: number } | null;
+
+function Seasons({ league, onChanged }: { league: League; onChanged: () => void }) {
+  const { t } = useTheme();
+  const [editing, setEditing] = useState<Editing>(null);
+  const [note, setNote] = useState<Note>(null);
+
+  const saved = (text: string) => {
+    setEditing(null);
+    setNote({ text, kind: 'success' });
+    onChanged();
+  };
+
+  const removeSeason = async (season: Season) => {
+    if (!(await confirm(`Remove ${season.name} and its divisions?`, 'Remove'))) return;
+    try {
+      await api.removeSeason(season.id);
+      saved(`${season.name} removed.`);
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    }
+  };
+
+  const removeDivision = async (division: Division) => {
+    if (!(await confirm(`Remove the ${division.name} division?`, 'Remove'))) return;
+    try {
+      await api.removeDivision(division.id);
+      saved(`${division.name} removed.`);
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    }
+  };
+
+  const isEditing = (key: Editing) => JSON.stringify(editing) === JSON.stringify(key);
+  const shownLabel = (d: Division) =>
+    [d.showScores ? 'Scores shown' : 'Scores hidden', d.showStandings ? 'standings shown' : 'standings hidden'].join(', ');
+  const row = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.grid };
+
+  return (
+    <Card title="Seasons">
+      {note && <Message text={note.text} kind={note.kind} />}
+      {isEditing({ season: 'new' }) ? (
+        <SeasonForm league={league} onSaved={() => saved('Season added.')} onCancel={() => setEditing(null)} />
+      ) : (
+        <View style={{ flexDirection: 'row', marginBottom: 8 }}>
+          <Button label="Add a season" onPress={() => setEditing({ season: 'new' })} />
+        </View>
+      )}
+      {league.seasons.length === 0 && <Text style={{ color: t.muted, marginTop: 8 }}>No seasons yet.</Text>}
+      {league.seasons.map((season) => (
+        <View key={season.id} style={{ marginTop: 16, paddingTop: 12, borderTopWidth: 1, borderTopColor: t.border }}>
+          {isEditing({ season: season.id }) ? (
+            <SeasonForm league={league} season={season} onSaved={() => saved('Season saved.')} onCancel={() => setEditing(null)} />
+          ) : (
+            <>
+              <Text style={{ fontSize: 18, fontWeight: '700', color: t.heading }}>{season.name}</Text>
+              <Text style={{ color: t.text, marginTop: 2 }}>{seasonDates(season)}</Text>
+              <Text style={{ color: t.mutedStrong, marginTop: 2 }}>
+                {registrationLabel(season)}
+                {season.ageCutoff ? ` · Ages counted on ${mediumDate(season.ageCutoff)}` : ''}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                <Button label="Edit season" kind="secondary" onPress={() => setEditing({ season: season.id })} />
+                <Button label="Remove" kind="secondary" onPress={() => removeSeason(season)} />
+              </View>
+            </>
+          )}
+
+          <Text style={{ fontWeight: '700', color: t.heading, marginTop: 16, marginBottom: 4 }}>Divisions</Text>
+          {season.divisions.length === 0 && !isEditing({ division: 'new', seasonId: season.id }) && (
+            <Text style={{ color: t.muted, marginBottom: 8 }}>No divisions yet.</Text>
+          )}
+          {season.divisions.map((d) =>
+            isEditing({ division: d.id, seasonId: season.id }) ? (
+              <DivisionForm key={d.id} league={league} season={season} division={d} onSaved={() => saved('Division saved.')} onCancel={() => setEditing(null)} />
+            ) : (
+              <View key={d.id} style={row}>
+                <View style={{ flex: 1, minWidth: 200 }}>
+                  <Text style={{ color: t.heading, fontWeight: '600' }}>{d.name}</Text>
+                  <Text style={{ color: t.mutedStrong, marginTop: 2 }}>{divisionRange(league.divisionMethod, season, d)}</Text>
+                  <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
+                    {d.spots === null
+                      ? 'No limit'
+                      : `${d.spots} ${league.teamMode === 'applications' ? 'team ' : ''}spots (${d.spotsLeft! > 0 ? `${d.spotsLeft} left` : 'full'})`}
+                    {' · '}
+                    {shownLabel(d)}
+                  </Text>
+                </View>
+                <Button label="Edit" kind="secondary" onPress={() => setEditing({ division: d.id, seasonId: season.id })} />
+                <Button label="Remove" kind="secondary" onPress={() => removeDivision(d)} />
+              </View>
+            ),
+          )}
+          {isEditing({ division: 'new', seasonId: season.id }) ? (
+            <DivisionForm league={league} season={season} onSaved={() => saved('Division added.')} onCancel={() => setEditing(null)} />
+          ) : (
+            <View style={{ flexDirection: 'row', marginTop: 8 }}>
+              <Button label="Add a division" kind="secondary" onPress={() => setEditing({ division: 'new', seasonId: season.id })} />
+            </View>
+          )}
+        </View>
+      ))}
+    </Card>
+  );
+}
+
+export function LeagueManageScreen({ slug, goTo }: { slug: string; goTo: (path: string) => void }) {
+  const { t } = useTheme();
+  const [league, setLeague] = useState<League | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () => api.league(slug).then(setLeague, (e) => setError(errorText(e)));
+  useEffect(() => {
+    load();
+  }, [slug]);
+
+  useEffect(() => {
+    if (league && typeof document !== 'undefined') document.title = `Manage ${league.name}`;
+  }, [league]);
+
+  if (!league || !league.youRun) {
+    return (
+      <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center' }}>
+        <Card title="Manage league">
+          {error ? <Message text={error} /> : league ? <Message text="Only the league's admins can manage it." /> : <ActivityIndicator />}
+        </Card>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{league.name}</Text>
+        <Button label="See the league page" kind="secondary" onPress={() => goTo(leaguePath(league.slug))} />
+      </View>
+      <Settings league={league} onSaved={setLeague} />
+      <Seasons league={league} onChanged={load} />
+    </View>
+  );
+}

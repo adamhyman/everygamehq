@@ -186,8 +186,12 @@ class User(AbstractBaseUser, PermissionsMixin):
         return data
 
     def own_json(self):
-        """The account as its owner sees it, with what only they need, like their beta features."""
-        return self.to_json() | {'betaFeatures': self.beta_features}
+        """The account as its owner sees it, with what only they need, like their beta features and the leagues
+        they run."""
+        return self.to_json() | {
+            'betaFeatures': self.beta_features,
+            'leaguesRun': [{'slug': l.slug, 'name': l.name} for l in self.leagues_run.all()],
+        }
 
     def has_beta(self, feature):
         return feature in self.beta_features

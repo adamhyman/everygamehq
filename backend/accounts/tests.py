@@ -230,6 +230,9 @@ class SeedTestUsersTests(TestCase):
         call_command('seed_test_users', stdout=io.StringIO())
         call_command('seed_test_users', stdout=io.StringIO())  # running again adds nothing
         self.assertEqual(User.objects.filter(email__endswith='@everygamehq.test').count(), 10)
+        # The multi-sport coach runs the soccer league.
+        from leagues.models import League
+        self.assertEqual(list(League.objects.get(slug='test-soccer').admins.values_list('first_name', flat=True)), ['CoachMS'])
         youth2 = Link.objects.get(manager__email='parent2@everygamehq.test')
         self.assertEqual((youth2.member.first_name, youth2.role, youth2.relationship), ('Youth2', 'parent', 'parent'))
         kid = User.objects.get(email='kid@everygamehq.test')

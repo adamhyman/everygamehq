@@ -50,6 +50,8 @@ export type ApiUser = {
   updatedAt?: number;
   // On your own account, and on youth you manage: features they see while they're being tried out.
   betaFeatures?: BetaFeature[];
+  // Only on your own account: the leagues you're an admin of.
+  leaguesRun?: { slug: string; name: string }[];
 };
 
 // Matches the server's User.BetaFeature. They're turned on per account in the admin.
@@ -445,6 +447,119 @@ type Session = { token: string; user: ApiUser };
 export type TimeRange = [number, number] | [number, number, number[]];
 export type Ranges = TimeRange[];
 
+// A league's choices. Its sport is set by EveryGameHQ; its admins choose the rest.
+export type TeamMode = 'league_teams' | 'applications';
+export type DivisionMethod = 'age' | 'birth_year' | 'grade';
+export type LeagueGender = 'male' | 'female' | 'coed';
+export const TEAM_MODES: { key: TeamMode; label: string }[] = [
+  { key: 'league_teams', label: 'The league makes the teams' },
+  { key: 'applications', label: 'Teams apply to join' },
+];
+export const DIVISION_METHODS: { key: DivisionMethod; label: string }[] = [
+  { key: 'age', label: 'Age on a cutoff date' },
+  { key: 'birth_year', label: 'Birth year' },
+  { key: 'grade', label: 'School grade' },
+];
+export const LEAGUE_GENDERS: { key: LeagueGender; label: string }[] = [
+  { key: 'coed', label: 'Coed' },
+  { key: 'male', label: 'Boys or men only' },
+  { key: 'female', label: 'Girls or women only' },
+];
+
+// A group of players in a season, by ages, birth years, or grades from low to high (null leaves that end open).
+export type Division = {
+  id: number;
+  name: string;
+  low: number | null;
+  high: number | null;
+  // How many can join: players when the league makes the teams, or teams when teams apply. Null for no limit.
+  spots: number | null;
+  spotsLeft: number | null;
+  // What the league's admins chose: true or false, or null to follow the league.
+  scoresSetting: boolean | null;
+  standingsSetting: boolean | null;
+  // What's actually shown.
+  showScores: boolean;
+  showStandings: boolean;
+};
+
+// Dates are YYYY-MM-DD.
+export type Season = {
+  id: number;
+  name: string;
+  startDate: string;
+  endDate: string;
+  registrationOpens: string | null;
+  registrationCloses: string | null;
+  // The date ages are counted on, when divisions go by age.
+  ageCutoff: string | null;
+  registrationOpen: boolean;
+  divisions: Division[];
+};
+
+export type League = {
+  slug: string;
+  name: string;
+  description: string;
+  sport: Sport;
+  teamMode: TeamMode;
+  divisionMethod: DivisionMethod;
+  gender: LeagueGender;
+  showScores: boolean;
+  showStandings: boolean;
+  youRun: boolean;
+  seasons: Season[];
+};
+
+export type LeagueSettings = Partial<Pick<League, 'name' | 'description' | 'teamMode' | 'divisionMethod' | 'gender' | 'showScores' | 'showStandings'>>;
+export type SeasonFields = Pick<Season, 'name' | 'startDate' | 'endDate' | 'registrationOpens' | 'registrationCloses' | 'ageCutoff'>;
+export type DivisionFields = {
+  name: string;
+  low: number | null;
+  high: number | null;
+  spots: number | null;
+  showScores: boolean | null;
+  showStandings: boolean | null;
+};
+
+// Like "12 spots left", "3 team spots left", or "Full". Null when there's no limit.
+export function divisionSpotsLabel(teamMode: TeamMode, d: Pick<Division, 'spotsLeft'>) {
+  if (d.spotsLeft === null) return null;
+  if (d.spotsLeft <= 0) return 'Full';
+  const kind = teamMode === 'applications' ? 'team ' : '';
+  return `${d.spotsLeft} ${kind}${d.spotsLeft === 1 ? 'spot' : 'spots'} left`;
+}
+
+export const leaguePath = (slug: string) => `/league/${slug}`;
+
+const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// Like "Jan 9, 2027".
+export function mediumDate(iso: string) {
+  const [year, month, day] = iso.split('-').map(Number);
+  return `${MONTH_NAMES[month - 1]} ${day}, ${year}`;
+}
+
+// Grade 0 is kindergarten.
+export const gradeLabel = (grade: number) => (grade === 0 ? 'K' : String(grade));
+
+// Who a division is for, like "Ages 10–11 on Aug 31, 2026", "Born 2014–2015", or "Grades K–2".
+export function divisionRange(method: DivisionMethod, season: Pick<Season, 'ageCutoff'>, d: Pick<Division, 'low' | 'high'>) {
+  const { low, high } = d;
+  if (low === null && high === null) return 'Open to all';
+  if (method === 'birth_year') {
+    if (low !== null && high !== null) return low === high ? `Born in ${low}` : `Born ${low}–${high}`;
+    return low !== null ? `Born in ${low} or later` : `Born in ${high} or earlier`;
+  }
+  const show = method === 'grade' ? gradeLabel : String;
+  const [one, many] = method === 'grade' ? ['Grade', 'Grades'] : ['Age', 'Ages'];
+  let range;
+  if (low !== null && high !== null) range = low === high ? `${one} ${show(low)}` : `${many} ${show(low)}–${show(high)}`;
+  else if (low !== null) range = `${many} ${show(low)} and up`;
+  else range = `${many} ${show(high!)} and under`;
+  return method === 'age' && season.ageCutoff ? `${range} on ${mediumDate(season.ageCutoff)}` : range;
+}
+
 // sport is the one they coach there: one of the coach's sports.
 export type CoachLocation = { id: number; name: string; address: string; sport: Sport; archived: boolean };
 
@@ -578,6 +693,14 @@ export const api = {
   editLocation: (id: number, name: string, address: string, sport: Sport) =>
     call<CoachLocation>(`/api/locations/${id}/`, { name, address, sport }, 'PUT'),
   removeLocation: (id: number) => call<void>(`/api/locations/${id}/`, undefined, 'DELETE'),
+  league: (slug: string) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`),
+  updateLeague: (slug: string, settings: LeagueSettings) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`, settings, 'PUT'),
+  addSeason: (slug: string, fields: SeasonFields) => call<Season>(`/api/leagues/${encodeURIComponent(slug)}/seasons/`, fields),
+  editSeason: (id: number, fields: SeasonFields) => call<Season>(`/api/seasons/${id}/`, fields, 'PUT'),
+  removeSeason: (id: number) => call<void>(`/api/seasons/${id}/`, undefined, 'DELETE'),
+  addDivision: (seasonId: number, fields: DivisionFields) => call<Division>(`/api/seasons/${seasonId}/divisions/`, fields),
+  editDivision: (id: number, fields: DivisionFields) => call<Division>(`/api/divisions/${id}/`, fields, 'PUT'),
+  removeDivision: (id: number) => call<void>(`/api/divisions/${id}/`, undefined, 'DELETE'),
   events: () => call<CoachEvent[]>('/api/events/'),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
   editEvent: (id: number, fields: EventFields) => call<CoachEvent>(`/api/events/${id}/`, fields, 'PUT'),

@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'sync',
     'scheduling',
     'gallery',
+    'leagues',
 ]
 
 MIDDLEWARE = [

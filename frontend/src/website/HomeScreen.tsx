@@ -6,7 +6,7 @@ import { hasRole, type ApiUser } from './api';
 import { hasSchedule } from './ScheduleScreen';
 import { Button, Card } from './ui';
 
-export type Section = 'home' | 'players' | 'practice' | 'photos' | 'schedule' | 'notifications' | 'account';
+export type Section = 'home' | 'players' | 'practice' | 'photos' | 'schedule' | 'leagues' | 'notifications' | 'account';
 
 // What each part of the site is for, as shown on Home.
 function sectionsFor(user: ApiUser): { key: Section; label: string; about: string }[] {
@@ -27,6 +27,9 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
             about: coach ? 'Your hours, days off, locations, and events.' : 'The events you signed up for.',
           },
         ]
+      : []),
+    ...(user.leaguesRun?.length
+      ? [{ key: 'leagues' as const, label: 'Leagues', about: 'Seasons and divisions for the leagues you run.' }]
       : []),
     { key: 'notifications', label: 'Notifications', about: 'Requests to answer and news about what you asked.' },
     { key: 'account', label: 'My account', about: 'Your profile, username, and family.' },

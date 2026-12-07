@@ -8,6 +8,7 @@ from django.utils import timezone
 from accounts.backends import TEST_EMAIL_DOMAIN, TEST_LOGIN_CODE
 from accounts.models import Link, User
 from gallery.models import Friendship
+from leagues.models import League
 from sync.models import next_version
 
 # Who they are, and how they're connected: the coach coaches the youth, the parent is the youth's parent, and the
@@ -40,6 +41,11 @@ LINKS = [
     ('ParentMS', 'YouthMS', Link.Role.PARENT, Link.Relationship.PARENT),
 ]
 FRIENDS = [('player', 'parent')]
+# Leagues, and who runs each: a basketball league, and a soccer one (a beta league) run by the multi-sport coach.
+LEAGUES = [
+    {'slug': 'test-league', 'name': 'Test League', 'sport': 'basketball', 'admin': 'coach'},
+    {'slug': 'test-soccer', 'name': 'Test Soccer League', 'sport': 'soccer', 'admin': 'CoachMS'},
+]
 
 
 def email_of(spec):
@@ -71,8 +77,15 @@ class Command(BaseCommand):
                 pair = Friendship.objects.filter(from_user__in=[a, b], to_user__in=[a, b], status='accepted')
                 if not pair.exists():
                     Friendship.objects.create(from_user=a, to_user=b, status='accepted', answered_at=timezone.now())
+            for spec in LEAGUES:
+                league, _ = League.objects.get_or_create(
+                    slug=spec['slug'], defaults={'name': spec['name'], 'sport': spec['sport']}
+                )
+                league.admins.add(users[spec['admin']])
         for spec in ACCOUNTS:
             self.stdout.write(f'  {spec["first_name"]} {spec["last_name"]}: {email_of(spec)}')
+        for spec in LEAGUES:
+            self.stdout.write(f'  {spec["name"]}: /league/{spec["slug"]}, run by {spec["admin"]}')
         self.stdout.write(f'Test accounts are ready. Log in with any of these and the code {TEST_LOGIN_CODE}.')
 
     def account(self, spec):

@@ -12,6 +12,8 @@ import { PlayersScreen } from './PlayersScreen';
 import { EventScreen } from './EventScreen';
 import { HomeScreen, type Section } from './HomeScreen';
 import { InviteScreen } from './InviteScreen';
+import { LeagueManageScreen } from './LeagueManageScreen';
+import { LeagueScreen, LeaguesScreen } from './LeagueScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PersonScreen } from './PersonScreen';
 import { PhotosScreen } from './PhotosScreen';
@@ -27,6 +29,7 @@ const SECTION_PATHS: Record<Section, string> = {
   practice: '/practice',
   photos: '/photos',
   schedule: '/schedule',
+  leagues: '/leagues',
   notifications: '/notifications',
   account: '/account',
 };
@@ -37,6 +40,7 @@ const SECTION_TITLES: Record<Section, string | null> = {
   practice: 'Practice',
   photos: 'Photos',
   schedule: 'Schedule',
+  leagues: 'Leagues',
   notifications: 'Notifications',
   account: 'My account',
 };
@@ -71,6 +75,13 @@ function eventKeyFromUrl(): number | string | null {
   return byName ? decodeURIComponent(byName[1]) : null;
 }
 
+// A league's page, /league/<slug>, or the page its admins manage it from, /league/<slug>/manage.
+function leagueFromUrl(): { slug: string; manage: boolean } | null {
+  if (typeof window === 'undefined') return null;
+  const m = window.location.pathname.match(/^\/league\/([^/]+)(\/manage)?\/?$/);
+  return m ? { slug: decodeURIComponent(m[1]), manage: !!m[2] } : null;
+}
+
 // Someone's page: /player/<username> or /coach/<username>.
 function personFromUrl(): { role: PageRole; username: string } | null {
   if (typeof window === 'undefined') return null;
@@ -88,9 +99,10 @@ export default function Website() {
   const [legalPage, setLegalPage] = useState<LegalPage | null>(legalPageFromUrl);
   const [eventKey, setEventKey] = useState(eventKeyFromUrl);
   const [person, setPerson] = useState(personFromUrl);
+  const [league, setLeague] = useState(leagueFromUrl);
   const [unread, setUnread] = useState(0);
   // Pages with their own address, which the nav links leave.
-  const ownPage = !!(legalPage || eventKey !== null || person);
+  const ownPage = !!(legalPage || eventKey !== null || person || league);
 
   // The legal pages have their own addresses, so they can be linked to and the back button works.
   useEffect(() => {
@@ -98,6 +110,7 @@ export default function Website() {
       setLegalPage(legalPageFromUrl());
       setEventKey(eventKeyFromUrl());
       setPerson(personFromUrl());
+      setLeague(leagueFromUrl());
       setView(sectionFromUrl());
     };
     window.addEventListener('popstate', onPop);
@@ -109,6 +122,7 @@ export default function Website() {
     setLegalPage(legalPageFromUrl());
     setEventKey(eventKeyFromUrl());
     setPerson(personFromUrl());
+    setLeague(leagueFromUrl());
     setView(sectionFromUrl());
     window.scrollTo?.(0, 0);
   };
@@ -185,6 +199,9 @@ export default function Website() {
         onOpenPlayers={() => show('players')}
       />
     );
+  else if (league && !league.manage) page = <LeagueScreen key={league.slug} slug={league.slug} goTo={goTo} />;
+  else if (league && user) page = <LeagueManageScreen key={league.slug} slug={league.slug} goTo={goTo} />;
+  else if (league) page = <AuthScreen onSignedIn={setUser} intro="Log in to manage your league." />;
   else if (eventKey !== null) page = <EventScreen key={eventKey} eventKey={eventKey} user={user} onSignedIn={setUser} />;
   else if (inviteToken) page = <InviteScreen token={inviteToken} user={user} onSignedIn={setUser} onDone={inviteDone} />;
   else if (!user) {
@@ -206,6 +223,7 @@ export default function Website() {
   else if (view === 'practice') page = <PracticeScreen key={user.id} user={user} />;
   else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} />;
   else if (view === 'players') page = <PlayersScreen key={user.id} user={user} />;
+  else if (view === 'leagues' && user.leaguesRun?.length) page = <LeaguesScreen user={user} goTo={goTo} />;
   else page = <HomeScreen user={user} unread={unread} open={show} />;
 
   const navLink = (key: typeof view, label: string) => (
@@ -284,6 +302,7 @@ export default function Website() {
                   {navLink('practice', 'Practice')}
                   {navLink('photos', 'Photos')}
                   {hasSchedule(user) && navLink('schedule', 'Schedule')}
+                  {!!user.leaguesRun?.length && navLink('leagues', 'Leagues')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
                   {navLink('account', 'My account')}
                   <Button label="Log out" kind="secondary" onPress={logOut} />
