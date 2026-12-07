@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from tracker.sports import SPORTS
 
-from .models import User, normalize_email, normalize_phone, normalize_username
+from .models import User, link_name_taken, normalize_email, normalize_phone, normalize_username
 
 
 def parse_id(value):
@@ -64,7 +64,7 @@ def apply_profile(user, data, editor):
         user.sports = parse_sports(data['sports'])
     if 'username' in data:
         username = normalize_username(_text(data, 'username', 100))
-        if username and User.objects.filter(username=username).exclude(pk=user.pk).exists():
+        if link_name_taken(username, exclude=user):
             raise ValidationError('That username is taken.')
         user.username = username
     user.first_name = _text(data, 'firstName')

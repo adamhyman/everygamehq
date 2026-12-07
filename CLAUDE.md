@@ -48,7 +48,7 @@ Locally, with no `DATABASE_URL` the backend uses SQLite, and with no `RESEND_API
 - `Link(manager, member, role)` is the core permission: a coach or parent (manager) can see and record for the member. Most access checks are "is there a non-deleted Link from request.user to this user", sometimes narrowed by `role` (e.g. only parents make login links or sign children up for events).
 - Profile fields are applied in one place, `accounts/profiles.py:apply_profile`, used both by `youth_create` and by syncing a `users` record. Fields newer than older app versions (like `username`) are only changed when the key is sent.
 - `accounts/people.py`: public `/player/<username>` and `/coach/<username>` pages, parents' requests for a coach to coach their child (`CoachRequest`), players under 19 asking someone to be their parent or guardian (`GuardianRequest`), and `Notification`s. Accepting either request creates the `Link`.
-- Usernames and event link names (`CoachEvent.slug`) share the rules in `accounts.models.normalize_link_name`: 3–30 of `a-z0-9_-`, stored lowercase, unique.
+- Usernames, event link names (`CoachEvent.slug`), and league link names (`League.slug`) share the rules in `accounts.models.normalize_link_name`: 3–30 of `a-z0-9_-`, stored lowercase. They're unique across all three, along with leagues' old link names (`OldLeagueLink`, kept when a league is renamed so old links still work): check with `accounts.models.link_name_taken`.
 
 ### Sync (`backend/sync`)
 

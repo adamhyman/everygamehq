@@ -3,9 +3,9 @@ choose their admins; a league's admins run everything else on the website."""
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 
-from accounts.models import normalize_link_name, public_json
+from accounts.models import link_name_taken, normalize_link_name, public_json
 from tracker.sports import BASKETBALL, SPORTS
 
 # What a division's range can be, for each way of dividing players. Grade 0 is kindergarten.
@@ -59,10 +59,33 @@ class League(models.Model):
             raise ValidationError({'slug': e.messages})
         if not self.slug:
             raise ValidationError({'slug': 'Give the league a link name for its page.'})
+        if link_name_taken(self.slug, exclude=self):
+            raise ValidationError({'slug': 'That link name is taken.'})
+
+    def save(self, *args, **kwargs):
+        # A renamed league keeps its old link name, so links already shared still find it.
+        old = League.objects.filter(pk=self.pk).values_list('slug', flat=True).first() if self.pk else None
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if old and old != self.slug:
+                OldLeagueLink.objects.get_or_create(slug=old, defaults={'league': self})
+            OldLeagueLink.objects.filter(league=self, slug=self.slug).delete()
 
     @property
     def is_beta(self):
         return self.sport != BASKETBALL
+
+
+class OldLeagueLink(models.Model):
+    """A link name a league used before it was renamed. /league/<old name> still goes to the league, and nobody
+    else can take the name."""
+
+    league = models.ForeignKey(League, on_delete=models.CASCADE, related_name='old_links')
+    slug = models.CharField(max_length=30, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.slug
 
 
 class Season(models.Model):

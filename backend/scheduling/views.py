@@ -10,7 +10,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts.models import Link, User, normalize_link_name
+from accounts.models import Link, User, link_name_taken, normalize_link_name
 
 from .coach_schedule import (
     check_times,
@@ -219,7 +219,7 @@ def event_fields(request, data, event=None):
             slug = normalize_link_name(data['slug'] if isinstance(data['slug'], str) else None, 'Link names')
         except ValidationError as e:
             raise ValueError(e.messages[0])
-        if slug and CoachEvent.objects.filter(slug=slug).exclude(pk=event.pk if event else None).exists():
+        if link_name_taken(slug, exclude=event):
             raise ValueError('That link name is taken. Try adding the year or your name.')
         fields['slug'] = slug
     title = text_field(data, 'title', 120, required=True)

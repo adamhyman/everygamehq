@@ -59,6 +59,28 @@ def normalize_username(value):
     return normalize_link_name(value)
 
 
+def link_name_taken(name, exclude=None):
+    """Whether a username, event link name, or league link name (current or old) already uses name. Link names are
+    unique across all of them, so one name never means two pages. exclude is the user, event, or league being
+    changed: its own name, and a league's own old names, don't count."""
+    from django.apps import apps
+
+    if not name:
+        return False
+    League = apps.get_model('leagues', 'League')
+    old_league_links = apps.get_model('leagues', 'OldLeagueLink').objects.filter(slug=name)
+    if isinstance(exclude, League) and exclude.pk:
+        old_league_links = old_league_links.exclude(league=exclude)
+    found = [
+        User.objects.filter(username=name),
+        apps.get_model('scheduling', 'CoachEvent').objects.filter(slug=name),
+        League.objects.filter(slug=name),
+    ]
+    return old_league_links.exists() or any(
+        (q.exclude(pk=exclude.pk) if isinstance(exclude, q.model) else q).exists() for q in found
+    )
+
+
 class UserManager(BaseUserManager):
     use_in_migrations = True
 
@@ -146,6 +168,15 @@ class User(AbstractBaseUser, PermissionsMixin):
         today = timezone.localdate()
         had_birthday = (today.month, today.day) >= (self.birth_date.month, self.birth_date.day)
         return today.year - self.birth_date.year - (0 if had_birthday else 1)
+
+    def clean(self):
+        super().clean()
+        try:
+            self.username = normalize_username(self.username)
+        except ValidationError as e:
+            raise ValidationError({'username': e.messages})
+        if link_name_taken(self.username, exclude=self):
+            raise ValidationError({'username': 'That username is taken.'})
 
     def save(self, *args, **kwargs):
         # Every change goes out to the phones that can see this user.

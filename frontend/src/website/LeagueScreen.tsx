@@ -16,6 +16,7 @@ import {
   leaguePath,
   mediumDate,
   placementValue,
+  showCurrentLeagueAddress,
   toIsoDate,
   typeDate,
   type ApiUser,
@@ -243,6 +244,7 @@ export function LeagueScreen({
 
   useEffect(() => {
     if (league && typeof document !== 'undefined') document.title = league.name;
+    if (league) showCurrentLeagueAddress(slug, league);
   }, [league]);
 
   if (!league) {

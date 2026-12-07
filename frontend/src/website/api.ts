@@ -656,6 +656,13 @@ export type CoachEvent = {
   // Only in the coach's own list.
   signups?: EventSignup[];
 };
+// After opening a league by a link name it had before being renamed, shows its current address instead.
+export function showCurrentLeagueAddress(opened: string, league: { slug: string }, suffix = '') {
+  if (opened.toLowerCase() !== league.slug && typeof window !== 'undefined') {
+    window.history.replaceState(null, '', leaguePath(league.slug) + suffix);
+  }
+}
+
 
 export type EventSignup = { id: number; personId: number; name: string; signedUpBy: string };
 

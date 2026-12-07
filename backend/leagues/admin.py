@@ -1,6 +1,16 @@
 from django.contrib import admin
 
-from .models import Division, League, Season
+from .models import Division, League, OldLeagueLink, Season
+
+
+class OldLeagueLinkInline(admin.TabularInline):
+    """Link names the league had before. They keep going to it; delete one to free the name for others."""
+
+    model = OldLeagueLink
+    extra = 0
+    fields = ['slug', 'created_at']
+    readonly_fields = ['slug', 'created_at']
+    verbose_name = 'old link name'
 
 
 class SeasonInline(admin.TabularInline):
@@ -18,7 +28,7 @@ class LeagueAdmin(admin.ModelAdmin):
     list_filter = ['sport', 'team_mode']
     search_fields = ['name', 'slug']
     autocomplete_fields = ['admins']
-    inlines = [SeasonInline]
+    inlines = [SeasonInline, OldLeagueLinkInline]
 
 
 class DivisionInline(admin.TabularInline):

@@ -103,7 +103,9 @@ def league_json(league, viewer):
 
 
 def find_league(slug):
-    return League.objects.filter(slug=str(slug).lower()).first()
+    """The league with this link name, or the one that used it before being renamed."""
+    slug = str(slug).lower()
+    return League.objects.filter(slug=slug).first() or League.objects.filter(old_links__slug=slug).first()
 
 
 def choice(data, field, choices):

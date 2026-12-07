@@ -128,7 +128,43 @@ class LeagueTests(TestCase):
         league.clean()
         self.assertEqual(league.slug, 'eastside')
 
+    def test_link_names_are_unique_across_users_events_and_leagues(self):
+        from scheduling.models import CoachEvent, CoachLocation
 
+        self.other.username = 'oli'
+        self.other.save()
+        location = CoachLocation.objects.create(coach=self.other, name='Gym')
+        CoachEvent.objects.create(coach=self.other, title='Clinic', slug='clinic', date=date(2027, 1, 9), start=600, end=660, location=location)
+        for taken in ('oli', 'clinic', 'westside'):
+            with self.assertRaises(ValidationError):
+                League(name='New', slug=taken).clean()
+        # Nor can a username or an event take a league's name.
+        self.other.username = 'westside'
+        with self.assertRaises(ValidationError):
+            self.other.clean()
+        event = CoachEvent(coach=self.other, title='Camp', slug='westside', date=date(2027, 1, 9), start=600, end=660, location=location)
+        with self.assertRaises(ValidationError):
+            event.clean()
+        # A league keeps its own name when nothing else changes.
+        self.league.clean()
+
+    def test_old_link_names_go_to_the_renamed_league(self):
+        self.league.slug = 'westside-hoops'
+        self.league.save()
+        page = APIClient().get('/api/leagues/westside/')
+        self.assertEqual(page.status_code, 200)
+        self.assertEqual(page.data['slug'], 'westside-hoops')
+        self.assertEqual(self.client.post('/api/leagues/westside/seasons/', SEASON, format='json').status_code, 201)
+        # Nobody else can take the old name, but the league can go back to it.
+        with self.assertRaises(ValidationError):
+            League(name='New', slug='westside').clean()
+        self.other.username = 'westside'
+        with self.assertRaises(ValidationError):
+            self.other.clean()
+        self.league.slug = 'westside'
+        self.league.clean()
+        self.league.save()
+        self.assertEqual(list(self.league.old_links.values_list('slug', flat=True)), ['westside-hoops'])
 
 
 class RegistrationTests(TestCase):

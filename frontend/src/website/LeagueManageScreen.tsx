@@ -15,6 +15,7 @@ import {
   leaguePath,
   mediumDate,
   placementValue,
+  showCurrentLeagueAddress,
   showDate,
   TEAM_MODES,
   toIsoDate,
@@ -545,6 +546,7 @@ export function LeagueManageScreen({ slug, goTo }: { slug: string; goTo: (path: 
     return (
       <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center' }}>
         <Card title="Manage league">
+    if (league) showCurrentLeagueAddress(slug, league, '/manage');
           {error ? <Message text={error} /> : league ? <Message text="Only the league's admins can manage it." /> : <ActivityIndicator />}
         </Card>
       </View>

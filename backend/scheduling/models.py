@@ -84,6 +84,18 @@ class CoachEvent(models.Model):
     def __str__(self):
         return f'{self.title} on {self.date}'
 
+    def clean(self):
+        from django.core.exceptions import ValidationError
+
+        from accounts.models import link_name_taken, normalize_link_name
+
+        try:
+            self.slug = normalize_link_name(self.slug, 'Link names')
+        except ValidationError as e:
+            raise ValidationError({'slug': e.messages})
+        if link_name_taken(self.slug, exclude=self):
+            raise ValidationError({'slug': 'That link name is taken.'})
+
     def page_path(self):
         """The event's page on the website. /events/<id> keeps working after a link name is added."""
         return f'/event/{self.slug}' if self.slug else f'/events/{self.id}'
