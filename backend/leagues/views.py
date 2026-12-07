@@ -462,10 +462,13 @@ def registration(request, registration_id):
     if found is None or not (is_admin or is_family):
         return error('No such registration.', status.HTTP_404_NOT_FOUND)
 
+    from teams.views import leave_team
+
     if request.method == 'DELETE':
         found.status = Registration.Status.WITHDRAWN
         found.withdrawn_at = timezone.now()
         found.save()
+        leave_team(found)
         if not is_family:
             notify_family(found, Notification.Kind.LEAGUE_WITHDRAWN)
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -480,6 +483,9 @@ def registration(request, registration_id):
             return error('Choose a division in this season.')
         moved = division != found.division
         found.division = division
+        if moved:
+            # Their teams were in the old division.
+            leave_team(found)
     if 'status' in data:
         if data['status'] != Registration.Status.REGISTERED:
             return error('A registration can only be let in from the waitlist.')

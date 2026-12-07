@@ -285,6 +285,7 @@ def notifications(request):
         'guardian_request__player', 'guardian_request__parent',
         'youth', 'invited_by', 'parent_invite__youth',
         'registration__season__league', 'registration__division', 'registration__player',
+        'team__league', 'team__division', 'old_team__league', 'old_team__division', 'player',
     )
     return Response({
         'notifications': [n.to_json() for n in mine[:100]],

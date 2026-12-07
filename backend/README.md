@@ -37,6 +37,7 @@ Locally nothing changes: with no `DATABASE_URL` it uses SQLite, and with no `RES
 - `sync`: the change counter and `POST /api/sync/`.
 - `scheduling`: coaches' locations, schedules (weekly hours and holidays off), and events, and the holiday dates in `scheduling/holidays.py`.
 - `gallery`: friends, uploaded photos and videos, tags, and abuse reports.
+- `teams`: teams, who runs them (head coach, assistant coach, team manager), their rosters, and where a league's admins placed each sign-up: a draft only admins see, and the announced team everyone else sees.
 - `leagues`: leagues, their seasons, and each season's divisions. Leagues are made in the Django admin, which also chooses their admins; a league's admins run it on the website. A league in any sport but basketball is a beta league.
 
 ## API
@@ -97,6 +98,14 @@ Send `Authorization: Token <token>` on everything except register, login, and cl
 | `PUT`/`DELETE /api/divisions/<id>/` | same as above | Change or remove a division. Seasons and divisions with players signed up can't be removed |
 | `GET`/`POST /api/seasons/<id>/registrations/` | `playerId, divisionId, birthDate, grade, gender, notes` | Sign up yourself (an adult player) or a player you're family to; coaches can't sign up the players they coach. `birthDate` is for an adult without one when divisions go by age or birth year, `grade` (0 for kindergarten) when they go by grade, and `gender` (`male` or `female`) when the league isn't coed. The player must fit the division. A full division puts them on its waitlist, in sign-up order. The family is notified. `GET` is for the league's admins: everyone signed up, with notes and who signed them up. Logged in, the league's page also lists `youCanRegister` and `yourRegistrations`, and each division its `waitlisted` count |
 | `PUT`/`DELETE /api/registrations/<id>/` | `divisionId, status` | The league's admins move a player to another division of the season, or let them in from the waitlist (`status: "registered"`), even past the division's spots; the family is notified. `DELETE` withdraws it, by the family or the league's admins (who notify the family) |
+| `GET /api/divisions/<id>/board/` | | For the league's admins: the division's teams and its sign-ups (not the waitlist), each with its draft team (`draftTeamId`) and announced team (`teamId`). `changes` counts what announcing would change |
+| `POST /api/divisions/<id>/teams/` | `name` | A league's admin makes a team in the division. Nobody else sees it until it's announced |
+| `PUT /api/registrations/<id>/placement/` | `teamId` | A league's admin puts a sign-up on one of the division's teams in the draft (`null` takes them off). Nobody is told until the division is announced |
+| `POST /api/divisions/<id>/announce/` | | A league's admin announces the division: the draft becomes the rosters. Families of players whose team changed are told (placed, moved, or taken off), coaches of newly announced teams are told they're running them, and coaches of teams announced before hear who joined or left |
+| `GET`/`PUT`/`DELETE /api/teams/<id>/` | `name` | The team's page: its league, division, coaches and manager (with how to reach them), and roster. For its coaches, players, and families once it's announced, and always for the league's admins. Coaches and admins also get each player's `contacts`. Admins rename it, or remove it once nobody is placed on it |
+| `POST /api/teams/<id>/staff/` | `identifier, role` | A league's admin adds someone to run the team, by email or username: `head_coach`, `assistant`, or `manager`. Coaches need coach accounts, and in beta leagues the multi-sport beta. Once the team is announced, they're told right away |
+| `DELETE /api/team-staff/<id>/` | | A league's admin takes someone off running a team |
+| `GET /api/teams/` | | Teams you or your children play on, and teams you help run (`yourRole`), once announced |
 | `POST /api/sync/` | `cursor, changes` | See `sync/views.py` |
 
 ## Youth accounts and login links

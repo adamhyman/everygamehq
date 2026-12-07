@@ -287,6 +287,8 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // parent_removed: another of your youth's parents or guardians removed them from their players.
 // league_*: about your (or your child's) league sign-up: signed up, on the waitlist, let in from it, moved to another
 // division, or withdrawn by the league.
+// team_placed, team_moved, team_unplaced: a league announced its teams, and your (or your child's) team changed.
+// team_coaching: you're running a team. team_player_joined, team_player_left: your team's roster changed.
 export type AppNotification = {
   id: number;
   kind:
@@ -304,7 +306,13 @@ export type AppNotification = {
     | 'league_waitlisted'
     | 'league_let_in'
     | 'league_moved'
-    | 'league_withdrawn';
+    | 'league_withdrawn'
+    | 'team_placed'
+    | 'team_moved'
+    | 'team_unplaced'
+    | 'team_coaching'
+    | 'team_player_joined'
+    | 'team_player_left';
   read: boolean;
   createdAt: number;
   coachRequest: CoachRequest | null;
@@ -314,6 +322,9 @@ export type AppNotification = {
   parentInvite: ParentInviteNotice | null;
   parentRemoved: { youth: ApiUser; removedBy: ApiUser } | null;
   registration: RegistrationNotice | null;
+  team: TeamNotice | null;
+  oldTeam: TeamNotice | null;
+  player: ApiUser | null;
 };
 
 // An invite to be a youth's parent, as shown on Notifications. id is null once it can't be answered.
@@ -553,6 +564,54 @@ export type RegistrationFields = {
   notes: string;
 };
 
+// Who runs a team.
+export type TeamRole = 'head_coach' | 'assistant' | 'manager';
+export const TEAM_ROLES: { key: TeamRole; label: string }[] = [
+  { key: 'head_coach', label: 'Head coach' },
+  { key: 'assistant', label: 'Assistant coach' },
+  { key: 'manager', label: 'Team manager' },
+];
+export const teamRoleLabel = (role: TeamRole) => TEAM_ROLES.find((r) => r.key === role)!.label;
+
+export type TeamStaff = { id: number; user: ApiUser; role: TeamRole; email?: string | null; phone?: string | null };
+
+// A division's teams and sign-ups as its league's admins arrange them. Each player has their draft team (only admins
+// see it) and the team last announced (everyone else sees it). changes counts what announcing would change.
+export type BoardPlayer = Registration & { draftTeamId: number | null; teamId: number | null };
+export type Board = {
+  division: { id: number; name: string };
+  teams: { id: number; name: string; announced: boolean; staff: TeamStaff[] }[];
+  players: BoardPlayer[];
+  changes: number;
+};
+
+export type Contact = { name: string; email: string | null; phone: string | null };
+
+// A team's page. Coaches and league admins also get each player's contacts.
+export type TeamPage = {
+  id: number;
+  name: string;
+  sport: Sport;
+  league: { slug: string; name: string } | null;
+  season: string | null;
+  division: string | null;
+  announced: boolean;
+  staff: TeamStaff[];
+  roster: { id: number; player: ApiUser; contacts?: Contact[] }[];
+  youRunIt: boolean;
+};
+
+// One of your teams: one you help run (yourRole), or one you or your child (player) play on.
+export type MyTeam = Pick<TeamPage, 'id' | 'name' | 'sport' | 'league' | 'season' | 'division'> & {
+  yourRole: TeamRole | null;
+  player: ApiUser | null;
+};
+
+// A team as a notification shows it.
+export type TeamNotice = { id: number; name: string; league: { slug: string; name: string } | null; division: string | null; coaches: ApiUser[] };
+
+export const teamPath = (id: number) => `/team/${id}`;
+
 // A registration as a notification shows it.
 export type RegistrationNotice = {
   id: number;
@@ -596,6 +655,13 @@ export const fitsDivision = (d: Pick<Division, 'low' | 'high'>, value: number) =
   (d.low === null || value >= d.low) && (d.high === null || value <= d.high);
 
 export const leaguePath = (slug: string) => `/league/${slug}`;
+
+// After opening a league by a link name it had before being renamed, shows its current address instead.
+export function showCurrentLeagueAddress(opened: string, league: { slug: string }, suffix = '') {
+  if (opened.toLowerCase() !== league.slug && typeof window !== 'undefined') {
+    window.history.replaceState(null, '', leaguePath(league.slug) + suffix);
+  }
+}
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -656,13 +722,6 @@ export type CoachEvent = {
   // Only in the coach's own list.
   signups?: EventSignup[];
 };
-// After opening a league by a link name it had before being renamed, shows its current address instead.
-export function showCurrentLeagueAddress(opened: string, league: { slug: string }, suffix = '') {
-  if (opened.toLowerCase() !== league.slug && typeof window !== 'undefined') {
-    window.history.replaceState(null, '', leaguePath(league.slug) + suffix);
-  }
-}
-
 
 export type EventSignup = { id: number; personId: number; name: string; signedUpBy: string };
 
@@ -778,6 +837,16 @@ export const api = {
   updateRegistration: (id: number, fields: { divisionId?: number; status?: 'registered' }) =>
     call<Registration>(`/api/registrations/${id}/`, fields, 'PUT'),
   withdrawRegistration: (id: number) => call<void>(`/api/registrations/${id}/`, undefined, 'DELETE'),
+  board: (divisionId: number) => call<Board>(`/api/divisions/${divisionId}/board/`),
+  addTeam: (divisionId: number, name: string) => call<Board>(`/api/divisions/${divisionId}/teams/`, { name }),
+  renameTeam: (id: number, name: string) => call<Board>(`/api/teams/${id}/`, { name }, 'PUT'),
+  removeTeam: (id: number) => call<void>(`/api/teams/${id}/`, undefined, 'DELETE'),
+  addTeamStaff: (teamId: number, identifier: string, role: TeamRole) => call<Board>(`/api/teams/${teamId}/staff/`, { identifier, role }),
+  removeTeamStaff: (id: number) => call<Board>(`/api/team-staff/${id}/`, undefined, 'DELETE'),
+  placePlayer: (registrationId: number, teamId: number | null) => call<Board>(`/api/registrations/${registrationId}/placement/`, { teamId }, 'PUT'),
+  announceDivision: (divisionId: number) => call<Board & { announced: number }>(`/api/divisions/${divisionId}/announce/`, {}),
+  team: (id: number) => call<TeamPage>(`/api/teams/${id}/`),
+  myTeams: () => call<MyTeam[]>('/api/teams/'),
   events: () => call<CoachEvent[]>('/api/events/'),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
   editEvent: (id: number, fields: EventFields) => call<CoachEvent>(`/api/events/${id}/`, fields, 'PUT'),

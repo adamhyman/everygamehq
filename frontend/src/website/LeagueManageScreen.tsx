@@ -29,6 +29,7 @@ import {
   type SeasonFields,
 } from './api';
 import { registrationLabel, seasonDates } from './LeagueScreen';
+import { PlacementBoard } from './PlacementBoard';
 import { Button, Card, Checkbox, Choice, confirm, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -426,6 +427,8 @@ type Editing = { season: number | 'new' } | { division: number | 'new'; seasonId
 function Seasons({ league, onChanged }: { league: League; onChanged: () => void }) {
   const { t } = useTheme();
   const [editing, setEditing] = useState<Editing>(null);
+  // The division whose teams are open.
+  const [teamsOf, setTeamsOf] = useState<number | null>(null);
   const [note, setNote] = useState<Note>(null);
 
   const saved = (text: string) => {
@@ -496,6 +499,8 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
           {season.divisions.map((d) =>
             isEditing({ division: d.id, seasonId: season.id }) ? (
               <DivisionForm key={d.id} league={league} season={season} division={d} onSaved={() => saved('Division saved.')} onCancel={() => setEditing(null)} />
+            ) : teamsOf === d.id ? (
+              <PlacementBoard key={d.id} divisionId={d.id} describe={(p) => placedBy(league, season, p)} onClose={() => setTeamsOf(null)} />
             ) : (
               <View key={d.id} style={row}>
                 <View style={{ flex: 1, minWidth: 200 }}>
@@ -509,6 +514,7 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
                     {shownLabel(d)}
                   </Text>
                 </View>
+                {league.teamMode === 'league_teams' && <Button label="Teams" onPress={() => setTeamsOf(d.id)} />}
                 <Button label="Edit" kind="secondary" onPress={() => setEditing({ division: d.id, seasonId: season.id })} />
                 <Button label="Remove" kind="secondary" onPress={() => removeDivision(d)} />
               </View>
@@ -540,13 +546,13 @@ export function LeagueManageScreen({ slug, goTo }: { slug: string; goTo: (path: 
 
   useEffect(() => {
     if (league && typeof document !== 'undefined') document.title = `Manage ${league.name}`;
+    if (league) showCurrentLeagueAddress(slug, league, '/manage');
   }, [league]);
 
   if (!league || !league.youRun) {
     return (
       <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center' }}>
         <Card title="Manage league">
-    if (league) showCurrentLeagueAddress(slug, league, '/manage');
           {error ? <Message text={error} /> : league ? <Message text="Only the league's admins can manage it." /> : <ActivityIndicator />}
         </Card>
       </View>

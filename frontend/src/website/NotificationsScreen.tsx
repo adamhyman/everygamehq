@@ -1,10 +1,10 @@
 // Your notifications: things to answer, like a parent asking you to coach their child, a player asking you to be
 // their parent or guardian, an invite to follow a youth you were listed as the parent of, a friend request, or a tag in a photo, and news about what you asked or about your child, like another parent removing them. A youth's parent gets and answers the youth's.
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, RELATIONSHIPS, type ApiUser, type AppNotification } from './api';
+import { api, ApiError, fullName, RELATIONSHIPS, teamPath, type ApiUser, type AppNotification, type TeamNotice } from './api';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
 import { Button, Card, confirm, Message, NameLink } from './ui';
@@ -219,6 +219,59 @@ function Item({
       ),
     };
     return <Text style={body}>{texts[n.kind]}</Text>;
+  }
+
+  if (n.kind.startsWith('team_')) {
+    const team = n.team;
+    const old = n.oldTeam;
+    const player = n.player ? (n.player.id === user.id ? 'You' : n.player.firstName || fullName(n.player)) : '';
+    const is = player === 'You' ? 'are' : 'is';
+    // Like "Blue (U12, Westside Hoops)".
+    const named = (x: TeamNotice) => (
+      <>
+        <Bold>{x.name}</Bold>
+        {x.league ? ` (${[x.division, x.league.name].filter(Boolean).join(', ')})` : ''}
+      </>
+    );
+    const coaches = team?.coaches.length ? ` Coach: ${team.coaches.map(fullName).join(', ')}.` : '';
+    const texts: Partial<Record<AppNotification['kind'], React.ReactNode>> = {
+      team_placed: team && (
+        <>
+          {player} {is} on {named(team)}.{coaches}
+        </>
+      ),
+      team_moved: team && old && (
+        <>
+          {player} moved from <Bold>{old.name}</Bold> to {named(team)}.{coaches}
+        </>
+      ),
+      team_unplaced: old && (
+        <>
+          {player} {is} no longer on {named(old)}. The league will let you know about a new team.
+        </>
+      ),
+      team_coaching: team && <>You're helping run {named(team)}. Its roster is on its page.</>,
+      team_player_joined: team && (
+        <>
+          {player} joined {named(team)}.
+        </>
+      ),
+      team_player_left: team && (
+        <>
+          {player} left {named(team)}.
+        </>
+      ),
+    };
+    return (
+      <>
+        <Text style={body}>{texts[n.kind]}</Text>
+        {team && (
+          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(team.id))}>
+            See the team
+          </Text>
+        )}
+      </>
+    );
   }
 
   const f = n.friendship;

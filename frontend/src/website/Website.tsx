@@ -19,6 +19,7 @@ import { PersonScreen } from './PersonScreen';
 import { PhotosScreen } from './PhotosScreen';
 import { hasSchedule, ScheduleScreen } from './ScheduleScreen';
 import { PracticeScreen } from './PracticeScreen';
+import { TeamScreen, TeamsScreen } from './TeamScreen';
 import { APP_NAME, BRAND_NAME, LEGAL_PATHS, LegalScreen, legalPageFromUrl, type LegalPage } from './LegalScreen';
 import { Button } from './ui';
 
@@ -26,6 +27,7 @@ import { Button } from './ui';
 const SECTION_PATHS: Record<Section, string> = {
   home: '/',
   players: '/players',
+  teams: '/teams',
   practice: '/practice',
   photos: '/photos',
   schedule: '/schedule',
@@ -37,6 +39,7 @@ const SECTION_PATHS: Record<Section, string> = {
 const SECTION_TITLES: Record<Section, string | null> = {
   home: null,
   players: 'Players',
+  teams: 'Teams',
   practice: 'Practice',
   photos: 'Photos',
   schedule: 'Schedule',
@@ -82,6 +85,13 @@ function leagueFromUrl(): { slug: string; manage: boolean } | null {
   return m ? { slug: decodeURIComponent(m[1]), manage: !!m[2] } : null;
 }
 
+// A team's page: /team/<id>.
+function teamFromUrl(): number | null {
+  if (typeof window === 'undefined') return null;
+  const m = window.location.pathname.match(/^\/team\/(\d+)\/?$/);
+  return m ? Number(m[1]) : null;
+}
+
 // Someone's page: /player/<username> or /coach/<username>.
 function personFromUrl(): { role: PageRole; username: string } | null {
   if (typeof window === 'undefined') return null;
@@ -100,9 +110,10 @@ export default function Website() {
   const [eventKey, setEventKey] = useState(eventKeyFromUrl);
   const [person, setPerson] = useState(personFromUrl);
   const [league, setLeague] = useState(leagueFromUrl);
+  const [teamId, setTeamId] = useState(teamFromUrl);
   const [unread, setUnread] = useState(0);
   // Pages with their own address, which the nav links leave.
-  const ownPage = !!(legalPage || eventKey !== null || person || league);
+  const ownPage = !!(legalPage || eventKey !== null || person || league || teamId !== null);
 
   // The legal pages have their own addresses, so they can be linked to and the back button works.
   useEffect(() => {
@@ -111,6 +122,7 @@ export default function Website() {
       setEventKey(eventKeyFromUrl());
       setPerson(personFromUrl());
       setLeague(leagueFromUrl());
+      setTeamId(teamFromUrl());
       setView(sectionFromUrl());
     };
     window.addEventListener('popstate', onPop);
@@ -123,6 +135,7 @@ export default function Website() {
     setEventKey(eventKeyFromUrl());
     setPerson(personFromUrl());
     setLeague(leagueFromUrl());
+    setTeamId(teamFromUrl());
     setView(sectionFromUrl());
     window.scrollTo?.(0, 0);
   };
@@ -223,6 +236,8 @@ export default function Website() {
   else if (view === 'practice') page = <PracticeScreen key={user.id} user={user} />;
   else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} />;
   else if (view === 'players') page = <PlayersScreen key={user.id} user={user} />;
+  else if (teamId !== null) page = <TeamScreen key={teamId} id={teamId} goTo={goTo} />;
+  else if (view === 'teams') page = <TeamsScreen user={user} goTo={goTo} />;
   else if (view === 'leagues' && user.leaguesRun?.length) page = <LeaguesScreen user={user} goTo={goTo} />;
   else page = <HomeScreen user={user} unread={unread} open={show} />;
 
@@ -299,6 +314,7 @@ export default function Website() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 8 }}>
                   {navLink('home', 'Home')}
                   {navLink('players', 'Players')}
+                  {navLink('teams', 'Teams')}
                   {navLink('practice', 'Practice')}
                   {navLink('photos', 'Photos')}
                   {hasSchedule(user) && navLink('schedule', 'Schedule')}

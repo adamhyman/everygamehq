@@ -404,6 +404,16 @@ class Notification(models.Model):
         LEAGUE_LET_IN = 'league_let_in', 'Let in from a league waitlist'
         LEAGUE_MOVED = 'league_moved', 'Moved to another division'
         LEAGUE_WITHDRAWN = 'league_withdrawn', 'Withdrawn by the league'
+        # To a player's family (or an adult player), when a league announces its teams: the player is on a team,
+        # moved from old_team to team, or no longer on old_team.
+        TEAM_PLACED = 'team_placed', 'Placed on a team'
+        TEAM_MOVED = 'team_moved', 'Moved to another team'
+        TEAM_UNPLACED = 'team_unplaced', 'Taken off a team'
+        # To a team's coaches and manager: they're running team (once the league announces it), or a player joined
+        # or left it after that.
+        TEAM_COACHING = 'team_coaching', 'Running a team'
+        TEAM_PLAYER_JOINED = 'team_player_joined', 'Player joined your team'
+        TEAM_PLAYER_LEFT = 'team_player_left', 'Player left your team'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -425,6 +435,10 @@ class Notification(models.Model):
     # For a parent who removed a youth: who it was. youth is the youth they removed.
     removed_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     registration = models.ForeignKey('leagues.Registration', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # For team news: the team, the team a player moved from or left, and the player.
+    team = models.ForeignKey('teams.Team', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    old_team = models.ForeignKey('teams.Team', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    player = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -451,6 +465,9 @@ class Notification(models.Model):
                 if self.kind == self.Kind.PARENT_REMOVED else None
             ),
             'registration': self.registration.notice_json() if self.registration else None,
+            'team': self.team.notice_json() if self.team else None,
+            'oldTeam': self.old_team.notice_json() if self.old_team else None,
+            'player': public_json(self.player) if self.player else None,
         }
 
     def parent_invite_json(self):
