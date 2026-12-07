@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Platform, Text, View } from 'react-native';
 
 import { formatDate } from '../dates';
+import { type Sport } from '../sports';
 import { useTheme } from '../theme';
 import {
   ageOn,
@@ -10,7 +11,9 @@ import {
   fullName,
   pagePath,
   RELATIONSHIPS,
+  hasBeta,
   showDate,
+  sportsLabel,
   toIsoDate,
   typeDate,
   USERNAME_RULES,
@@ -23,7 +26,7 @@ import {
   type YouthPerson,
 } from './api';
 import { ProfilePhoto } from './ProfilePhoto';
-import { Button, Card, Checkbox, Choice, confirm, copy, Field, Message, NameLink } from './ui';
+import { Button, Card, Checkbox, Choice, confirm, copy, Field, Message, NameLink, SportCheckboxes } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -54,6 +57,9 @@ export function YouthForm({
   const [birthDate, setBirthDate] = useState(youth?.birthDate ? showDate(youth.birthDate) : '');
   const [email, setEmail] = useState(youth?.email ?? '');
   const [phone, setPhone] = useState(youth?.phone ?? '');
+  const [sports, setSports] = useState<Sport[]>(youth?.sports ?? []);
+  // Youth trying out more than one sport say which they play. A new youth doesn't have the beta yet.
+  const chooseSports = hasBeta(youth ?? null, 'multisport');
   // A coach starts as just their coach (or family, if they're a parent too); anyone else is family.
   const [asCoach, setAsCoach] = useState(isCoach && !isParent);
   const [asFamily, setAsFamily] = useState(!isCoach || isParent);
@@ -82,7 +88,7 @@ export function YouthForm({
       setError('Enter the date of birth as MM/DD/YYYY.');
       return;
     }
-    const fields = { firstName, lastName, username, birthDate: isoBirthDate, email, phone };
+    const fields = { firstName, lastName, username, birthDate: isoBirthDate, email, phone, ...(chooseSports && { sports }) };
     try {
       let id: number;
       let res;
@@ -170,6 +176,12 @@ export function YouthForm({
           inputMode="tel"
         />
       </View>
+      {chooseSports && (
+        <>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 2 }}>Sports they play</Text>
+          <SportCheckboxes value={sports} onChange={setSports} />
+        </>
+      )}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label={youth ? 'Save changes' : 'Add player'} onPress={save} busy={busy} />
         {onCancel && <Button label="Cancel" kind="secondary" onPress={onCancel} />}
@@ -466,6 +478,7 @@ export function ManageYouth({
           <Text style={body}>
             {[youth.email, youth.phone].filter(Boolean).join(' · ') || 'No email or phone.'}
             {youth.birthDate && `\nBorn ${showDate(youth.birthDate)} (age ${ageOn(youth.birthDate)})`}
+            {(youth.sports?.length ?? 0) > 1 && `\nPlays ${sportsLabel(youth.sports)}`}
           </Text>
           {youth.claimed ? (
             <Text style={body}>{kid} has set up their own account, so only they can change their profile.</Text>

@@ -5,6 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 
 import { CalendarPicker } from '../components/CalendarPicker';
 import { formatDate, startOfDay } from '../dates';
+import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
 import { fullName, pagePath, pageRoleOf, ROLES, type ApiUser, type Role } from './api';
 
@@ -244,6 +245,19 @@ export function Checkbox({
 }
 
 // Player, Coach, and Parent: an adult account can be any or all of them.
+// The sports a player plays, kept in the order src/sports.ts lists them.
+export function SportCheckboxes({ value, onChange }: { value: Sport[]; onChange: (sports: Sport[]) => void }) {
+  const all = Object.keys(SPORTS) as Sport[];
+  const toggle = (sport: Sport) => onChange(all.filter((k) => (k === sport) !== value.includes(k)));
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, marginBottom: 12 }}>
+      {all.map((key) => (
+        <Checkbox key={key} label={SPORTS[key].name} checked={value.includes(key)} onPress={() => toggle(key)} />
+      ))}
+    </View>
+  );
+}
+
 export function RoleCheckboxes({ value, onChange }: { value: Role[]; onChange: (roles: Role[]) => void }) {
   const toggle = (role: Role) => onChange(ROLES.map((r) => r.key).filter((k) => (k === role) !== value.includes(k)));
   return (

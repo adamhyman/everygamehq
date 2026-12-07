@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-import { type Sport } from '../sports';
+import { SPORTS, type Sport } from '../sports';
 
 // On a phone, localhost is the phone itself, so while developing use the computer Expo is serving from.
 const devHost = Platform.OS !== 'web' && __DEV__ ? Constants.expoConfig?.hostUri?.split(':')[0] : undefined;
@@ -45,8 +45,10 @@ export type ApiUser = {
   claimed?: boolean;
   // Youth only, as YYYY-MM-DD.
   birthDate?: string | null;
+  // The sports a player plays, in the order src/sports.ts lists them. Empty unless they have the multisport beta.
+  sports?: Sport[];
   updatedAt?: number;
-  // Only on your own account: features you see while they're being tried out.
+  // On your own account, and on youth you manage: features they see while they're being tried out.
   betaFeatures?: BetaFeature[];
 };
 
@@ -54,6 +56,10 @@ export type ApiUser = {
 export type BetaFeature = 'multisport';
 
 export const hasBeta = (user: ApiUser | null, feature: BetaFeature) => !!user?.betaFeatures?.includes(feature);
+
+// Matches the server's User.active_sports: the sports they picked, with the multisport beta, or otherwise basketball.
+export const activeSports = (user: ApiUser): Sport[] =>
+  hasBeta(user, 'multisport') && user.sports?.length ? user.sports : ['basketball'];
 
 // For a parent or guardian: how they're related to the youth. It only describes them; all can do the same things.
 export type Relationship = 'parent' | 'legal_guardian' | 'grandparent' | 'older_sibling' | 'aunt_uncle' | 'other_family';
@@ -196,6 +202,8 @@ export type ProfilePage = {
   yourLink?: Pick<ApiLink, 'role' | 'relationship' | 'alsoCoach'> | null;
   // Coach pages: their upcoming events.
   events?: CoachEvent[];
+  // Photos and videos they're tagged in as this role, once the tag is accepted. Newest first.
+  photos: Media[];
   // For a logged-in visitor: whether you're friends, or a request between you is waiting. Null if neither.
   friendship: { id: number; status: 'pending' | 'accepted'; sentByYou: boolean } | null;
   // Coach pages, for a logged-in parent: their children, whether this coach coaches them, and any request waiting.
@@ -238,6 +246,8 @@ export type Friendship = {
 export type MediaTag = {
   id: number;
   status: 'pending' | 'accepted' | 'declined';
+  // Which of their pages it shows on once accepted. Null for someone who is neither, like a parent.
+  role: PageRole | null;
   person: ApiUser;
   taggedBy: ApiUser;
   // Left off when the tag is listed with its photo.
@@ -249,6 +259,8 @@ export type Media = {
   id: number;
   kind: 'photo' | 'video';
   caption: string;
+  // What it's of. Only people with this sport can be tagged in it.
+  sport: Sport;
   uploadedBy: ApiUser;
   createdAt: number;
   hidden: boolean;
@@ -258,6 +270,10 @@ export type Media = {
 };
 
 export const mediaUrl = (path: string) => API_URL + path;
+
+// Someone you can tag, which of their pages a tag can show on (with both, you choose one), and the sports they can
+// be tagged in.
+export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRole[]; sports: Sport[] };
 
 // Something to answer, or news about something you asked. Each kind fills in one of the objects.
 // coach_request: a parent asks you to coach their child. coach_request_answered: the coach answered you.
@@ -364,6 +380,8 @@ export const TEST_ACCOUNTS = __DEV__
       { identifier: 'parent2@everygamehq.test', label: 'Parent2' },
       { identifier: 'youth2@everygamehq.test', label: 'Youth2' },
       { identifier: 'coachms@everygamehq.test', label: 'CoachMS' },
+      { identifier: 'parentms@everygamehq.test', label: 'ParentMS' },
+      { identifier: 'youthms@everygamehq.test', label: 'YouthMS' },
     ]
   : [];
 
@@ -427,7 +445,8 @@ type Session = { token: string; user: ApiUser };
 export type TimeRange = [number, number] | [number, number, number[]];
 export type Ranges = TimeRange[];
 
-export type CoachLocation = { id: number; name: string; address: string; archived: boolean };
+// sport is the one they coach there: one of the coach's sports.
+export type CoachLocation = { id: number; name: string; address: string; sport: Sport; archived: boolean };
 
 export type CoachEvent = {
   id: number;
@@ -555,9 +574,9 @@ export const api = {
   setDateHours: (date: string, ranges: Ranges) => call<CalendarDay>(`/api/coach-schedule/dates/${date}/`, { ranges }, 'PUT'),
   clearDateHours: (date: string) => call<CalendarDay>(`/api/coach-schedule/dates/${date}/`, undefined, 'DELETE'),
   locations: () => call<CoachLocation[]>('/api/locations/'),
-  addLocation: (name: string, address: string) => call<CoachLocation>('/api/locations/', { name, address }),
-  editLocation: (id: number, name: string, address: string) =>
-    call<CoachLocation>(`/api/locations/${id}/`, { name, address }, 'PUT'),
+  addLocation: (name: string, address: string, sport: Sport) => call<CoachLocation>('/api/locations/', { name, address, sport }),
+  editLocation: (id: number, name: string, address: string, sport: Sport) =>
+    call<CoachLocation>(`/api/locations/${id}/`, { name, address, sport }, 'PUT'),
   removeLocation: (id: number) => call<void>(`/api/locations/${id}/`, undefined, 'DELETE'),
   events: () => call<CoachEvent[]>('/api/events/'),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
@@ -592,11 +611,12 @@ export const api = {
   // Takes back a request, or unfriends.
   endFriendship: (id: number) => call<Friendship>(`/api/friends/${id}/`, undefined, 'DELETE'),
   media: () => call<{ uploads: Media[]; tagged: Media[] }>('/api/media/'),
-  taggable: () => call<{ id: number; name: string; isYou: boolean }[]>('/api/media/taggable/'),
+  taggable: () => call<Taggable[]>('/api/media/taggable/'),
   // form has file, caption, and tags (user ids, comma-separated).
   uploadMedia: (form: FormData) => call<Media>('/api/media/', form),
   deleteMedia: (id: number) => call<void>(`/api/media/${id}/`, undefined, 'DELETE'),
-  tagPerson: (mediaId: number, userId: number) => call<Media>(`/api/media/${mediaId}/tags/`, { userId }),
+  // role is only needed for someone who is both a player and a coach.
+  tagPerson: (mediaId: number, userId: number, role?: PageRole) => call<Media>(`/api/media/${mediaId}/tags/`, { userId, role }),
   answerTag: (tagId: number, answer: 'accept' | 'decline') => call<MediaTag>(`/api/media-tags/${tagId}/`, { answer }),
   removeTag: (tagId: number) => call<void>(`/api/media-tags/${tagId}/`, undefined, 'DELETE'),
   reportMedia: (mediaId: number, reason: string) => call<{ detail: string }>(`/api/media/${mediaId}/report/`, { reason }),
@@ -656,6 +676,12 @@ export const hasRole = (user: ApiUser, role: Role) => user.roles?.includes(role)
 
 // Players and parents have their own calendar: the events they, and their children, signed up for.
 export const hasOwnCalendar = (user: ApiUser) => user.type === 'youth' || hasRole(user, 'player') || hasRole(user, 'parent');
+
+// Like "Basketball and Soccer", or empty when none are picked.
+export const sportsLabel = (sports: Sport[] = []) => {
+  const names = sports.map((s) => SPORTS[s].name);
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('');
+};
 
 export const rolesLabel = (user: ApiUser) =>
   user.type === 'youth' ? 'Youth player' : ROLES.filter((r) => hasRole(user, r.key)).map((r) => r.label).join(', ') || 'None';

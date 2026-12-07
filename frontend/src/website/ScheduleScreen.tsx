@@ -194,7 +194,7 @@ export function MyCalendar() {
 export function ScheduleScreen({ user }: { user: ApiUser }) {
   const { t } = useTheme();
   const mine = hasOwnCalendar(user);
-  if (hasRole(user, 'coach')) return <CoachScheduleScreen myCalendar={mine ? <MyCalendar /> : undefined} />;
+  if (hasRole(user, 'coach')) return <CoachScheduleScreen user={user} myCalendar={mine ? <MyCalendar /> : undefined} />;
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Schedule</Text>

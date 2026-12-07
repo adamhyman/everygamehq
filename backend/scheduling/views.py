@@ -150,17 +150,28 @@ def text_field(data, field, max_length, required=False):
     return value
 
 
+def location_sport(data, coach, current=None):
+    """The sport a location is for: one of the coach's sports (see User.active_sports). Without the multi-sport beta
+    that's always basketball. Unchanged when it isn't sent. Raises ValueError."""
+    sport = data.get('sport') or current or coach.active_sports()[0]
+    if sport != current and sport not in coach.active_sports():
+        raise ValueError('Choose one of the sports you coach.')
+    return sport
+
+
 @api_view(['GET', 'POST'])
 @coaches_only
 def locations(request):
-    """GET the coach's locations (?all=1 includes removed ones). POST {name, address} adds one."""
+    """GET the coach's locations (?all=1 includes removed ones). POST {name, address, sport} adds one; sport is
+    one of the coach's sports, and defaults to their first."""
     if request.method == 'POST':
         try:
             name = text_field(request.data, 'name', 100, required=True)
             address = text_field(request.data, 'address', 200)
+            sport = location_sport(request.data, request.user)
         except ValueError as e:
             return error(str(e))
-        location = CoachLocation.objects.create(coach=request.user, name=name, address=address)
+        location = CoachLocation.objects.create(coach=request.user, name=name, address=address, sport=sport)
         return Response(location.to_json(), status=status.HTTP_201_CREATED)
     found = CoachLocation.objects.filter(coach=request.user).order_by('name')
     if request.query_params.get('all') != '1':
@@ -171,7 +182,7 @@ def locations(request):
 @api_view(['PUT', 'DELETE'])
 @coaches_only
 def location(request, location_id):
-    """PUT {name, address} renames a location. DELETE removes it: events there keep it, but hours there
+    """PUT {name, address, sport} changes a location; sport is kept when it isn't sent. DELETE removes it: events there keep it, but hours there
     are taken off the coach's schedule."""
     found = CoachLocation.objects.filter(coach=request.user, pk=location_id, archived=False).first()
     if found is None:
@@ -180,6 +191,7 @@ def location(request, location_id):
         try:
             found.name = text_field(request.data, 'name', 100, required=True)
             found.address = text_field(request.data, 'address', 200)
+            found.sport = location_sport(request.data, request.user, found.sport)
         except ValueError as e:
             return error(str(e))
         found.save()

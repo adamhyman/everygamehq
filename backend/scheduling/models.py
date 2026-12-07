@@ -1,6 +1,8 @@
 from django.conf import settings
 from django.db import models
 
+from tracker.sports import BASKETBALL
+
 # Schedule times are minutes after midnight, in the coach's own time zone: [[540, 720]] is 9 AM to noon.
 # A range can name locations as a third item: [540, 720, [3, 5]] is 9 AM to noon at location 3 or 5.
 
@@ -40,6 +42,8 @@ class CoachLocation(models.Model):
     coach = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='coaching_locations')
     name = models.CharField(max_length=100)
     address = models.CharField(max_length=200, blank=True)
+    # The sport they coach there, from tracker/sports.py: one of the coach's sports.
+    sport = models.CharField(max_length=20, default=BASKETBALL)
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -47,7 +51,7 @@ class CoachLocation(models.Model):
         return self.name
 
     def to_json(self):
-        return {'id': self.id, 'name': self.name, 'address': self.address, 'archived': self.archived}
+        return {'id': self.id, 'name': self.name, 'address': self.address, 'sport': self.sport, 'archived': self.archived}
 
 
 class CoachEvent(models.Model):

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Linking, Platform, Text, View } from 'react-native';
 
+import { type Sport } from '../sports';
 import { useTheme } from '../theme';
 import {
   ageOn,
@@ -8,11 +9,13 @@ import {
   ApiError,
   fullName,
   GUARDIAN_REQUEST_AGE,
+  hasBeta,
   hasRole,
   pagePath,
   RELATIONSHIPS,
   rolesLabel,
   showDate,
+  sportsLabel,
   USERNAME_RULES,
   validUsername,
   type ApiUser,
@@ -23,7 +26,7 @@ import {
   type Role,
 } from './api';
 import { ProfilePhoto } from './ProfilePhoto';
-import { Button, Card, Choice, confirm, Field, Message, RoleCheckboxes } from './ui';
+import { Button, Card, Choice, confirm, Field, Message, RoleCheckboxes, SportCheckboxes } from './ui';
 
 // Matches the server: a youth this old, with a verified email or phone, may switch to an adult account.
 const ADULT_ACCOUNT_AGE = 14;
@@ -87,11 +90,17 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
   const [email, setEmail] = useState(user.email ?? '');
   const [phone, setPhone] = useState(user.phone ?? '');
   const [roles, setRoles] = useState<Role[]>(user.roles ?? []);
+  const [sports, setSports] = useState<Sport[]>(user.sports ?? []);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
 
   const youth = user.type === 'youth';
   const needs = youthNeeds(user);
+  // Players and coaches trying out more than one sport say which they play or coach.
+  const plays = youth || hasRole(user, 'player');
+  const coaches = hasRole(user, 'coach');
+  const picksSports = hasBeta(user, 'multisport') && (plays || coaches);
+  const sportsQuestion = `Sports you ${[plays && 'play', coaches && 'coach'].filter(Boolean).join(' or ')}`;
   // A youth checking any box switches to an adult account.
   const switching = youth && roles.length > 0;
   const rolesChanged = roles.join() !== (user.roles ?? []).join();
@@ -103,6 +112,7 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
     setEmail(user.email ?? '');
     setPhone(user.phone ?? '');
     setRoles(user.roles ?? []);
+    setSports(user.sports ?? []);
     setNote(null);
     setEditing(true);
   };
@@ -130,7 +140,7 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
       // The account type first: it's the change most likely to be refused, like a youth not old enough yet.
       if (rolesChanged && (switching || !youth)) onSaved(await api.changeAccountType(roles));
       const res = await api.save({
-        users: [{ id: user.id, firstName, lastName, username, email, phone, updatedAt: Date.now() }],
+        users: [{ id: user.id, firstName, lastName, username, email, phone, ...(picksSports && { sports }), updatedAt: Date.now() }],
       });
       const rejected = res.rejected.find((r) => r.id === user.id);
       if (rejected) {
@@ -185,6 +195,12 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
             />
             <Field label="Phone" value={phone} onChangeText={setPhone} inputMode="tel" autoComplete="tel" />
           </View>
+          {picksSports && (
+            <>
+              <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 2 }}>{sportsQuestion}</Text>
+              <SportCheckboxes value={sports} onChange={setSports} />
+            </>
+          )}
           <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 2 }}>Account type{youth ? '' : ' (check all that apply)'}</Text>
           {youth && needs.length > 0 ? (
             <Text style={body}>
@@ -251,6 +267,7 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
           <Row label="Account type">
             <Text style={text}>{rolesLabel(user)}</Text>
           </Row>
+          {picksSports && <Row label="Sports">{user.sports?.length ? <Text style={text}>{sportsLabel(user.sports)}</Text> : empty}</Row>}
           {user.type === 'youth' && (
             <Row label="Date of birth">
               <Text style={text}>{user.birthDate ? `${showDate(user.birthDate)} (age ${ageOn(user.birthDate)})` : 'Not added'}</Text>

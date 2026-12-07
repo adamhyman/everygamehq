@@ -195,6 +195,22 @@ class LocationAndEventTests(TestCase):
         self.assertEqual(res.data['name'], 'Lincoln HS Gym')
         self.assertEqual(self.client.post('/api/locations/', {'name': ' '}, format='json').status_code, 400)
 
+    def test_each_location_is_for_one_of_the_coachs_sports(self):
+        # Without the multi-sport beta, every location is basketball.
+        self.assertEqual(self.client.get('/api/locations/').data[0]['sport'], 'basketball')
+        res = self.client.post('/api/locations/', {'name': 'Field 3', 'sport': 'soccer'}, format='json')
+        self.assertEqual(res.data['error'], 'Choose one of the sports you coach.')
+        self.coach.beta_features = ['multisport']
+        self.coach.sports = ['basketball', 'soccer']
+        self.coach.save()
+        res = self.client.post('/api/locations/', {'name': 'Field 3', 'sport': 'soccer'}, format='json')
+        self.assertEqual(res.data['sport'], 'soccer')
+        # Renaming keeps it; it can be changed to another of their sports.
+        res = self.client.put(f'/api/locations/{res.data["id"]}/', {'name': 'Field 4'}, format='json')
+        self.assertEqual(res.data['sport'], 'soccer')
+        res = self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln Gym', 'sport': 'soccer'}, format='json')
+        self.assertEqual(res.data['sport'], 'soccer')
+
     def test_hours_can_be_at_a_location(self):
         # Tuesdays: 9-12 at the park, 1-3 at the gym, 3-5 anywhere.
         weekly = {'1': [[540, 720, [self.park]], [780, 900, [self.gym]], [900, 1020]]}

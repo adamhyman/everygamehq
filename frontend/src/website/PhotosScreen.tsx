@@ -5,9 +5,10 @@ import { createElement, useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
+import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, mediaUrl, type ApiUser, type Media } from './api';
-import { Button, Card, Checkbox, confirm, Field, Message } from './ui';
+import { api, ApiError, fullName, hasBeta, mediaUrl, type ApiUser, type Media, type PageRole, type Taggable } from './api';
+import { Button, Card, Checkbox, Choice, confirm, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -31,18 +32,29 @@ export function MediaView({ media, height = 260 }: { media: Pick<Media, 'kind' |
   return <Image source={{ uri: src }} resizeMode="contain" style={{ width: '100%', height, borderRadius: 8, backgroundColor: t.chip }} />;
 }
 
+// For someone who is both a player and a coach, which one they were tagged as matters, so it's shown.
 const tagLine = (m: Media) =>
   (m.tags ?? [])
-    .map((tag) => `${fullName(tag.person)}${tag.status === 'pending' ? ' (waiting)' : tag.status === 'declined' ? ' (declined)' : ''}`)
+    .map((tag) => {
+      const as = tag.role && tag.person.roles.includes('player') && tag.person.roles.includes('coach') ? ` as ${tag.role}` : '';
+      const state = tag.status === 'pending' ? ' (waiting)' : tag.status === 'declined' ? ' (declined)' : '';
+      return `${fullName(tag.person)}${as}${state}`;
+    })
     .join(', ');
+
+const isBoth = (p: Taggable) => p.roles.length > 1;
 
 export function PhotosScreen({ user }: { user: ApiUser }) {
   const { t } = useTheme();
   const [data, setData] = useState<{ uploads: Media[]; tagged: Media[] } | null>(null);
-  const [people, setPeople] = useState<{ id: number; name: string; isYou: boolean }[]>([]);
+  const [people, setPeople] = useState<Taggable[]>([]);
   const [picked, setPicked] = useState<Picked | null>(null);
   const [caption, setCaption] = useState('');
+  // Everyone without the multi-sport beta uploads basketball photos.
+  const [sport, setSport] = useState<Sport>('basketball');
   const [tags, setTags] = useState<number[]>([]);
+  // For people who are both a player and a coach: which one each is tagged as.
+  const [tagRoles, setTagRoles] = useState<Record<number, PageRole>>({});
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -95,12 +107,14 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
       if (asset.file) form.append('file', asset.file);
       else form.append('file', { uri: asset.uri, name: asset.fileName ?? 'upload', type: asset.mimeType ?? 'application/octet-stream' } as unknown as Blob);
       form.append('caption', caption);
-      form.append('tags', tags.join(','));
+      form.append('sport', sport);
+      form.append('tags', tags.map((id) => (tagRoles[id] ? `${id}:${tagRoles[id]}` : `${id}`)).join(','));
       await api.uploadMedia(form);
       const asked = tags.filter((id) => id !== user.id).length;
       setPicked(null);
       setCaption('');
       setTags([]);
+      setTagRoles({});
       return `Uploaded.${asked ? " People you tagged (or their parents) will be asked to accept." : ''}`;
     });
 
@@ -117,12 +131,21 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
     run(`report-${m.id}`, async () => (await api.reportMedia(m.id, '')).detail);
   };
 
-  const tagLater = (m: Media, person: { id: number; name: string; isYou: boolean }) =>
-    run(`tag-${m.id}-${person.id}`, async () => {
-      const saved = await api.tagPerson(m.id, person.id);
+  const tagLater = (m: Media, person: Taggable, role?: PageRole) =>
+    run(`tag-${m.id}-${person.id}-${role ?? ''}`, async () => {
+      const saved = await api.tagPerson(m.id, person.id, role);
       const tag = saved.tags?.find((x) => x.person.id === person.id);
       return tag?.status === 'pending' ? `Tagged ${person.name}. They (or their parent) will be asked to accept.` : `Tagged ${person.isYou ? 'you' : person.name}.`;
     });
+
+  const multiSport = hasBeta(user, 'multisport');
+  // Only people with a photo's sport can be tagged in it.
+  const inSport = (s: Sport) => people.filter((p) => p.sports.includes(s));
+
+  const chooseSport = (next: Sport) => {
+    setSport(next);
+    setTags((prev) => prev.filter((id) => people.find((p) => p.id === id)?.sports.includes(next)));
+  };
 
   const toggleTag = (id: number) => setTags((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
@@ -149,10 +172,38 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
             <View style={{ marginTop: 12 }}>
               <Field label="Caption (optional)" value={caption} onChangeText={setCaption} maxLength={500} placeholder="Game winner vs. Lincoln" />
             </View>
+            {multiSport && (
+              <>
+                <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Sport</Text>
+                <Choice
+                  options={(Object.keys(SPORTS) as Sport[]).map((key) => ({ key, label: SPORTS[key].name }))}
+                  value={sport}
+                  onChange={chooseSport}
+                />
+              </>
+            )}
             <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Tag people (optional)</Text>
-            <Text style={[body, { marginBottom: 6 }]}>You can tag yourself, your children, players you coach, and your friends.</Text>
-            {people.map((p) => (
-              <Checkbox key={p.id} checked={tags.includes(p.id)} label={p.isYou ? `${p.name} (you)` : p.name} onPress={() => toggleTag(p.id)} />
+            <Text style={[body, { marginBottom: 6 }]}>You can tag players and coaches: yourself, your children, players you coach, your children's coaches, and your friends.</Text>
+            {multiSport && inSport(sport).length < people.length && (
+              <Text style={[body, { marginBottom: 6 }]}>Only people who play or coach {SPORTS[sport].name.toLowerCase()} are listed.</Text>
+            )}
+            {inSport(sport).map((p) => (
+              <View key={p.id}>
+                <Checkbox checked={tags.includes(p.id)} label={p.isYou ? `${p.name} (you)` : p.name} onPress={() => toggleTag(p.id)} />
+                {isBoth(p) && tags.includes(p.id) && (
+                  <View style={{ marginLeft: 28 }}>
+                    <Text style={[body, { marginBottom: 4 }]}>Tag {p.isYou ? 'yourself' : p.name} as a player or a coach? It shows on that page.</Text>
+                    <Choice<PageRole | ''>
+                      options={[
+                        { key: 'player', label: 'Player' },
+                        { key: 'coach', label: 'Coach' },
+                      ]}
+                      value={tagRoles[p.id] ?? ''}
+                      onChange={(role) => role && setTagRoles((prev) => ({ ...prev, [p.id]: role }))}
+                    />
+                  </View>
+                )}
+              </View>
             ))}
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 12 }}>
               <Button label="Upload" onPress={upload} busy={busy === 'upload'} />
@@ -178,19 +229,36 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
               {data.uploads.map((m) => (
                 <View key={m.id} style={tile}>
                   <MediaView media={m} />
+                  {/* A youth's tag of themselves waits for a parent, like any tag of a youth. */}
+                  {m.tags?.some((tag) => tag.person.id === user.id && tag.status === 'pending') && (
+                    <Message text="Waiting for your parent or guardian to approve this before it shows on your profile." kind="info" />
+                  )}
                   {!!m.caption && <Text style={{ color: t.text }}>{m.caption}</Text>}
+                  {multiSport && <Text style={{ color: t.muted, fontSize: 13 }}>{SPORTS[m.sport].name}</Text>}
                   {!!m.tags?.length && <Text style={{ color: t.muted, fontSize: 13 }}>Tagged: {tagLine(m)}</Text>}
                   {tagging === m.id && (
                     <View style={{ borderTopWidth: 1, borderTopColor: t.grid, paddingTop: 6 }}>
-                      {people
+                      {inSport(m.sport)
                         .filter((p) => !m.tags?.some((x) => x.person.id === p.id))
                         .map((p) => (
                           <View key={p.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
                             <Text style={{ flex: 1, color: t.text }}>{p.isYou ? `${p.name} (you)` : p.name}</Text>
-                            <Button label="Tag" kind="secondary" onPress={() => tagLater(m, p)} busy={busy === `tag-${m.id}-${p.id}`} />
+                            {isBoth(p) ? (
+                              (['player', 'coach'] as const).map((role) => (
+                                <Button
+                                  key={role}
+                                  label={`Tag as ${role}`}
+                                  kind="secondary"
+                                  onPress={() => tagLater(m, p, role)}
+                                  busy={busy === `tag-${m.id}-${p.id}-${role}`}
+                                />
+                              ))
+                            ) : (
+                              <Button label="Tag" kind="secondary" onPress={() => tagLater(m, p)} busy={busy === `tag-${m.id}-${p.id}-`} />
+                            )}
                           </View>
                         ))}
-                      {people.every((p) => m.tags?.some((x) => x.person.id === p.id)) && (
+                      {inSport(m.sport).every((p) => m.tags?.some((x) => x.person.id === p.id)) && (
                         <Text style={{ color: t.muted }}>Everyone you can tag is already tagged.</Text>
                       )}
                     </View>

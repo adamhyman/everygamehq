@@ -15,7 +15,7 @@ class TagInline(admin.TabularInline):
     model = MediaTag
     fk_name = 'media'
     extra = 0
-    readonly_fields = ['person', 'tagged_by', 'status', 'answered_by', 'created_at', 'answered_at']
+    readonly_fields = ['person', 'tagged_by', 'role', 'status', 'answered_by', 'created_at', 'answered_at']
 
 
 @admin.register(Media)

@@ -1,12 +1,15 @@
-// Someone's own page: /player/<username> or /coach/<username>. Anyone can see it. On a coach's page, a parent can
-// ask the coach to coach their child; the coach answers on their Notifications page.
+// Someone's own page: /player/<username> or /coach/<username>. Anyone can see it, with photos and videos they're
+// tagged in as that role. On a coach's page, a parent can ask the coach to coach their child; the coach answers on
+// their Notifications page.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
+import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { agesLabel, api, ApiError, eventPath, fullName, yourLinkText, type ApiUser, type PageRole, type ProfilePage } from './api';
+import { agesLabel, api, ApiError, eventPath, fullName, sportsLabel, yourLinkText, type ApiUser, type PageRole, type ProfilePage } from './api';
 import { AuthScreen } from './AuthScreen';
 import { longDate, StatusBadge, timeLabel } from './CoachScheduleScreen';
+import { MediaView } from './PhotosScreen';
 import { Button, Card, confirm, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -104,6 +107,12 @@ export function PersonScreen({
         <Text style={line}>
           {role === 'coach' ? 'Coach' : 'Player'} · @{person.username}
         </Text>
+        {/* Only worth saying for someone who plays more than one. */}
+        {(person.sports?.length ?? 0) > 1 && (
+          <Text style={line}>
+            {role === 'coach' ? 'Coaches' : 'Plays'} {sportsLabel(person.sports)}
+          </Text>
+        )}
         {isMe && <Text style={[line, { color: t.muted }]}>This is your page. Share its address so people can find you.</Text>}
         {page.yourLink && <Text style={[line, { color: t.text, fontWeight: '600' }]}>{yourLinkText(page.yourLink)}</Text>}
         {user && !isMe && (
@@ -182,6 +191,32 @@ export function PersonScreen({
             ) : null)}
         </>
       )}
+
+      {/* A section for each of their sports, or just one when they have one sport. */}
+      {((person.sports?.length ?? 0) > 1 ? person.sports! : [null]).map((sport: Sport | null) => {
+        const photos = sport ? page.photos.filter((m) => m.sport === sport) : page.photos;
+        const name = sport ? SPORTS[sport].name.toLowerCase() : null;
+        return (
+          <Card key={sport ?? 'all'} title={sport ? `${SPORTS[sport].name} photos` : 'Photos'}>
+            {photos.length === 0 && (
+              <Text style={{ color: t.muted }}>
+                {isMe
+                  ? `Photos you're tagged in as a ${role}${name ? ` in ${name}` : ''} show here once you accept the tag.`
+                  : `No ${name ? `${name} ` : ''}photos yet.`}
+              </Text>
+            )}
+            <View style={{ gap: 16 }}>
+              {photos.map((m) => (
+                <View key={m.id} style={{ gap: 6 }}>
+                  <MediaView media={m} />
+                  {!!m.caption && <Text style={{ color: t.text }}>{m.caption}</Text>}
+                  <Text style={{ color: t.muted, fontSize: 13 }}>From {fullName(m.uploadedBy)}</Text>
+                </View>
+              ))}
+            </View>
+          </Card>
+        );
+      })}
     </View>
   );
 }

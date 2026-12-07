@@ -6,6 +6,7 @@ from django.conf import settings
 from django.db import models
 
 from accounts.models import public_json
+from tracker.sports import BASKETBALL
 
 
 class Friendship(models.Model):
@@ -72,6 +73,8 @@ class Media(models.Model):
     content_type = models.CharField(max_length=40)
     size = models.PositiveBigIntegerField()
     caption = models.CharField(max_length=500, blank=True)
+    # What it's a photo or video of, from tracker/sports.py. Only people with that sport can be tagged in it.
+    sport = models.CharField(max_length=20, default=BASKETBALL)
     created_at = models.DateTimeField(auto_now_add=True)
     deleted = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
@@ -94,6 +97,7 @@ class Media(models.Model):
             'id': self.id,
             'kind': self.kind,
             'caption': self.caption,
+            'sport': self.sport,
             'uploadedBy': public_json(self.uploaded_by),
             'createdAt': round(self.created_at.timestamp() * 1000),
             'hidden': self.hidden,
@@ -113,9 +117,16 @@ class MediaTag(models.Model):
         ACCEPTED = 'accepted', 'Accepted'
         DECLINED = 'declined', 'Declined'
 
+    class Role(models.TextChoices):
+        PLAYER = 'player', 'Player'
+        COACH = 'coach', 'Coach'
+
     media = models.ForeignKey(Media, on_delete=models.CASCADE, related_name='tags')
     person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='media_tags')
     tagged_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    # Which of their pages it shows on once accepted: /player/<username> or /coach/<username>. Only blank on tags of
+    # parents from before only players and coaches could be tagged.
+    role = models.CharField(max_length=10, choices=Role.choices, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     # The person, or for a youth, the parent who answered.
     answered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
@@ -132,6 +143,7 @@ class MediaTag(models.Model):
         data = {
             'id': self.id,
             'status': self.status,
+            'role': self.role or None,
             'person': public_json(self.person),
             'taggedBy': public_json(self.tagged_by),
         }

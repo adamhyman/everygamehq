@@ -12,7 +12,7 @@ from sync.models import next_version
 
 # Who they are, and how they're connected: the coach coaches the youth, the parent is the youth's parent, and the
 # player and the parent are friends. Grandparent is the youth's grandparent, managing them like a parent. Parent2 is only Youth2's parent, with no coach or friends. CoachMS is a
-# coach with the multi-sport beta, and no players yet. Each is named after their username, with the last name Test.
+# coach with the multi-sport beta, and no players yet. ParentMS is YouthMS's parent, and both have the multi-sport beta. Each is named after their username, with the last name Test.
 # Their email is the key, lowercased, at the test domain.
 ACCOUNTS = [
     {'key': 'coach', 'first_name': 'Coach', 'last_name': 'Test', 'username': 'coach', 'is_coach': True},
@@ -27,12 +27,17 @@ ACCOUNTS = [
      'birth_date': date(2016, 9, 20)},
     {'key': 'CoachMS', 'first_name': 'CoachMS', 'last_name': 'Test', 'username': 'coachms', 'is_coach': True,
      'beta_features': [User.BetaFeature.MULTISPORT]},
+    {'key': 'ParentMS', 'first_name': 'ParentMS', 'last_name': 'Test', 'username': 'parentms', 'is_parent': True,
+     'beta_features': [User.BetaFeature.MULTISPORT]},
+    {'key': 'YouthMS', 'first_name': 'YouthMS', 'last_name': 'Test', 'username': 'youthms', 'type': User.Type.YOUTH,
+     'birth_date': date(2015, 3, 14), 'beta_features': [User.BetaFeature.MULTISPORT]},
 ]
 LINKS = [
     ('parent', 'kid', Link.Role.PARENT, Link.Relationship.PARENT),
     ('grandparent', 'kid', Link.Role.PARENT, Link.Relationship.GRANDPARENT),
     ('coach', 'kid', Link.Role.COACH, ''),
     ('parent2', 'youth2', Link.Role.PARENT, Link.Relationship.PARENT),
+    ('ParentMS', 'YouthMS', Link.Role.PARENT, Link.Relationship.PARENT),
 ]
 FRIENDS = [('player', 'parent')]
 

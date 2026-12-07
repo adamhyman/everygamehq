@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Modal, PixelRatio, Platform, Pressable, Text, View, type ImageSourcePropType } from 'react-native';
 
+import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
 import {
+  activeSports,
   agesLabel,
   api,
   ApiError,
@@ -14,6 +16,7 @@ import {
   typeDate,
   USERNAME_RULES,
   validUsername,
+  type ApiUser,
   type CoachSchedule,
   type CalendarDay,
   type CoachEvent,
@@ -168,19 +171,20 @@ export const longDate = (iso: string) => {
   return `${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][weekdayOf(iso)]}, ${MONTHS[m - 1]} ${d}, ${y}`;
 };
 
-/** Colors and names for "any location" and each of the coach's locations. */
-function usePlaces(locations: CoachLocation[]) {
+/** Colors and names for "any location" and each of the coach's locations. withSport adds each one's sport, like
+ * "Roxbury Park (Soccer)", for coaches of more than one sport. */
+function usePlaces(locations: CoachLocation[], withSport = false) {
   const { t } = useTheme();
   return useMemo(() => {
     const colors = new Map<number | null, string>([[null, ANY_COLOR]]);
     locations.forEach((l, i) => colors.set(l.id, t.series[i % t.series.length]));
     const names = new Map<number | null, string>([[null, 'Any location']]);
-    locations.forEach((l) => names.set(l.id, l.name));
+    locations.forEach((l) => names.set(l.id, withSport ? `${l.name} (${SPORTS[l.sport].name})` : l.name));
     return {
       color: (id: number | null) => colors.get(id) ?? t.muted,
       name: (id: number | null) => names.get(id) ?? 'A removed location',
     };
-  }, [locations, t]);
+  }, [locations, withSport, t]);
 }
 
 function rangesLabel(ranges: Ranges, name: (id: number | null) => string, withPlace: boolean) {
@@ -195,15 +199,17 @@ function PlacePicker({
   brush,
   onChange,
   color,
+  name,
 }: {
   locations: CoachLocation[];
   brush: Places;
   onChange: (places: Places) => void;
   color: (id: number | null) => string;
+  name: (id: number | null) => string;
 }) {
   const { t, styles } = useTheme();
   if (locations.length === 0) return null;
-  const options: { id: number | null; name: string }[] = [{ id: null, name: 'Any location' }, ...locations];
+  const options = [null, ...locations.map((l) => l.id)].map((id) => ({ id, name: name(id) }));
   const toggle = (id: number) =>
     onChange(brush.includes(id) ? brush.filter((b) => b !== id) : [...brush, id].sort((a, b) => a - b));
   return (
@@ -337,11 +343,13 @@ function Legend({ cells, color, name }: { cells: Cells[]; color: (id: number | n
   );
 }
 
-function Locations({ locations, onChanged }: { locations: CoachLocation[]; onChanged: () => void }) {
+// sports are the coach's. With more than one, each location says which they coach there.
+function Locations({ locations, sports, onChanged }: { locations: CoachLocation[]; sports: Sport[]; onChanged: () => void }) {
   const { t } = useTheme();
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
+  const [sport, setSport] = useState<Sport>(sports[0]);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
 
@@ -349,6 +357,7 @@ function Locations({ locations, onChanged }: { locations: CoachLocation[]; onCha
     setEditing(location === 'new' ? 'new' : location.id);
     setName(location === 'new' ? '' : location.name);
     setAddress(location === 'new' ? '' : location.address);
+    setSport(location === 'new' ? sports[0] : location.sport);
     setNote(null);
   };
 
@@ -369,7 +378,7 @@ function Locations({ locations, onChanged }: { locations: CoachLocation[]; onCha
 
   const save = () =>
     run(
-      () => (editing === 'new' ? api.addLocation(name, address) : api.editLocation(editing as number, name, address)),
+      () => (editing === 'new' ? api.addLocation(name, address, sport) : api.editLocation(editing as number, name, address, sport)),
       'Location saved.',
     );
 
@@ -384,6 +393,12 @@ function Locations({ locations, onChanged }: { locations: CoachLocation[]; onCha
         <Field label="Name" value={name} onChangeText={setName} placeholder="Roxbury Park" />
         <Field label="Address (optional)" value={address} onChangeText={setAddress} placeholder="471 S Roxbury Dr, Beverly Hills" />
       </View>
+      {sports.length > 1 && (
+        <>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Sport you coach here</Text>
+          <Choice options={sports.map((key) => ({ key, label: SPORTS[key].name }))} value={sport} onChange={setSport} />
+        </>
+      )}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label="Save location" onPress={save} busy={busy} />
         <Button label="Cancel" kind="secondary" onPress={() => setEditing(null)} />
@@ -407,6 +422,7 @@ function Locations({ locations, onChanged }: { locations: CoachLocation[]; onCha
           >
             <View style={{ flex: 1, minWidth: 200 }}>
               <Text style={{ fontSize: 16, fontWeight: '600', color: t.heading }}>{l.name}</Text>
+              {sports.length > 1 && <Text style={{ color: t.muted, marginTop: 2 }}>{SPORTS[l.sport].name}</Text>}
               {!!l.address && (
                 <>
                   <Text style={{ color: t.muted, marginTop: 2 }}>{l.address}</Text>
@@ -427,14 +443,17 @@ function Locations({ locations, onChanged }: { locations: CoachLocation[]; onCha
 function WeeklyHours({
   schedule,
   locations,
+  withSport,
   onSaved,
 }: {
   schedule: CoachSchedule;
   locations: CoachLocation[];
+  // Whether to name each location's sport: for coaches of more than one sport.
+  withSport: boolean;
   onSaved: (a: CoachSchedule) => void;
 }) {
   const { t } = useTheme();
-  const places = usePlaces(locations);
+  const places = usePlaces(locations, withSport);
   const [cells, setCells] = useState(() =>
     Object.fromEntries(WEEKDAYS.map((_, day) => [String(day), cellsFrom(schedule.weekly[String(day)] ?? [])])),
   );
@@ -465,7 +484,7 @@ function WeeklyHours({
         Click or drag across the times you're usually available. These repeat every week.
         {locations.length > 0 && ' Pick one or more locations first to mark times there.'}
       </Text>
-      <PlacePicker locations={locations} brush={brush} onChange={setBrush} color={places.color} />
+      <PlacePicker locations={locations} brush={brush} onChange={setBrush} color={places.color} name={places.name} />
       <SlotGrid
         columns={WEEKDAYS.map((label, day) => ({ key: String(day), label, cells: cells[String(day)] }))}
         brush={brush}
@@ -487,16 +506,19 @@ function WeeklyHours({
 function DayEditor({
   day,
   locations,
+  withSport,
   onSaved,
   onClose,
 }: {
   day: CalendarDay;
   locations: CoachLocation[];
+  // Whether to name each location's sport: for coaches of more than one sport.
+  withSport: boolean;
   onSaved: (day: CalendarDay) => void;
   onClose: () => void;
 }) {
   const { t } = useTheme();
-  const places = usePlaces(locations);
+  const places = usePlaces(locations, withSport);
   const [cells, setCells] = useState(() => cellsFrom(day.ranges));
   const [brush, setBrush] = useState<Places>([]);
   const [note, setNote] = useState<Note>(null);
@@ -534,7 +556,7 @@ function DayEditor({
         <Text style={{ color: t.muted, fontSize: 13, marginBottom: 12 }}>Event times aren't available, even if they're marked below.</Text>
       )}
       {note && <Message text={note.text} kind={note.kind} />}
-      <PlacePicker locations={locations} brush={brush} onChange={setBrush} color={places.color} />
+      <PlacePicker locations={locations} brush={brush} onChange={setBrush} color={places.color} name={places.name} />
       <View style={{ maxWidth: 260 }}>
         <SlotGrid columns={[{ key: day.date, label: 'Available', cells }]} brush={brush} color={places.color} onChange={(_, next) => setCells(next)} />
       </View>
@@ -551,7 +573,7 @@ function DayEditor({
   );
 }
 
-function SpecificDates({ version, locations }: { version: number; locations: CoachLocation[] }) {
+function SpecificDates({ version, locations, withSport }: { version: number; locations: CoachLocation[]; withSport: boolean }) {
   const { t } = useTheme();
   const today = todayIso();
   const [month, setMonth] = useState(() => today.slice(0, 7)); // YYYY-MM
@@ -673,6 +695,7 @@ function SpecificDates({ version, locations }: { version: number; locations: Coa
           key={selectedDay.date}
           day={selectedDay}
           locations={locations}
+          withSport={withSport}
           onClose={() => setSelected(null)}
           onSaved={(saved) => setDays((prev) => prev && prev.map((d) => (d.date === saved.date ? saved : d)))}
         />
@@ -1144,7 +1167,7 @@ function DaysOff({ schedule, onSaved }: { schedule: CoachSchedule; onSaved: (a: 
 }
 
 // myCalendar: for a coach who's also a player or parent, their own calendar, as the first section.
-export function CoachScheduleScreen({ myCalendar }: { myCalendar?: React.ReactNode }) {
+export function CoachScheduleScreen({ user, myCalendar }: { user: ApiUser; myCalendar?: React.ReactNode }) {
   const { t } = useTheme();
   const [schedule, setSchedule] = useState<CoachSchedule | null>(null);
   const [locations, setLocations] = useState<CoachLocation[] | null>(null);
@@ -1218,15 +1241,15 @@ export function CoachScheduleScreen({ myCalendar }: { myCalendar?: React.ReactNo
       {/* Hidden rather than removed, so switching sections keeps unsaved changes. */}
       {myCalendar && <View style={{ display: section === 'mine' ? 'flex' : 'none' }}>{myCalendar}</View>}
       <View style={{ gap: 16, display: section === 'calendar' ? 'flex' : 'none' }}>
-        <SpecificDates version={version} locations={locations} />
-        <WeeklyHours key={weeklyKey} schedule={schedule} locations={locations} onSaved={saved} />
+        <SpecificDates version={version} locations={locations} withSport={activeSports(user).length > 1} />
+        <WeeklyHours key={weeklyKey} schedule={schedule} locations={locations} withSport={activeSports(user).length > 1} onSaved={saved} />
         <DaysOff schedule={schedule} onSaved={saved} />
       </View>
       <View style={{ display: section === 'events' ? 'flex' : 'none' }}>
         <Events locations={locations} version={version} onChanged={changed} />
       </View>
       <View style={{ display: section === 'locations' ? 'flex' : 'none' }}>
-        <Locations locations={locations} onChanged={locationsChanged} />
+        <Locations locations={locations} sports={activeSports(user)} onChanged={locationsChanged} />
       </View>
     </View>
   );

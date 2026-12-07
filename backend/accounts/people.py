@@ -10,7 +10,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from gallery.views import friendship_for_viewer
+from gallery.views import friendship_for_viewer, page_photos
 from scheduling.models import CoachEvent
 from sync.models import next_version
 
@@ -19,6 +19,8 @@ from .profiles import parse_id
 
 # How many upcoming events a coach's page lists.
 COACH_PAGE_EVENTS = 20
+# How many photos and videos a player or coach page shows.
+PAGE_PHOTOS = 60
 # Players younger than this can add a parent or guardian to their account.
 GUARDIAN_REQUEST_AGE = 19
 
@@ -43,8 +45,8 @@ def coaches(coach, youth):
 @permission_classes([AllowAny])
 def profile_page(request, role, username):
     """GET /api/people/player/<username>/ or /api/people/coach/<username>/: what that page shows. Anyone can see
-    it. A coach's page lists their upcoming events, and for a logged-in parent, their children and whether this
-    coach coaches them or has been asked to."""
+    it. Both show photos and videos they're tagged in as that role. A coach's page lists their upcoming events, and
+    for a logged-in parent, their children and whether this coach coaches them or has been asked to."""
     if role not in ('player', 'coach'):
         return error('No such page.', status.HTTP_404_NOT_FOUND)
     person = User.objects.filter(username=username.lower(), is_active=True).first()
@@ -54,7 +56,12 @@ def profile_page(request, role, username):
     if not is_role:
         return error(f'No {role} has that username.', status.HTTP_404_NOT_FOUND)
     viewer = request.user
-    data = {'user': public_json(person), 'role': role, 'friendship': friendship_for_viewer(viewer, person)}
+    data = {
+        'user': public_json(person),
+        'role': role,
+        'friendship': friendship_for_viewer(viewer, person),
+        'photos': page_photos(person, role, PAGE_PHOTOS),
+    }
     if role == 'player':
         link = Link.objects.filter(manager=viewer, member=person, deleted=False).first() if viewer.is_authenticated else None
         # Their stats stay private: only they and their coaches and parents can open them.

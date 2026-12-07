@@ -8,6 +8,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from sync.models import SyncedModel, next_version
+from tracker.sports import BASKETBALL
 
 
 def normalize_email(value):
@@ -105,6 +106,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     # True once the person runs the account themselves: they signed up, or logged in with a code. Until then,
     # the coach or parent who added them manages it. A login link from a parent doesn't count.
     claimed = models.BooleanField(default=False)
+    # The sports they play or coach, as keys from tracker/sports.py in that list's order. Only used while they have
+    # the multi-sport beta (see active_sports).
+    sports = models.JSONField(default=list, blank=True)
     # BetaFeature values this person sees. Everyone else sees the app without them.
     beta_features = models.JSONField(default=list, blank=True)
     is_active = models.BooleanField(default=True)
@@ -159,6 +163,8 @@ class User(AbstractBaseUser, PermissionsMixin):
             'type': self.type,
             'roles': self.roles,
             'username': self.username,
+            # Only accounts trying out more than one sport show which they play.
+            'sports': self.sports if self.has_beta(User.BetaFeature.MULTISPORT) else [],
         }
         if full:
             data |= {
@@ -171,6 +177,8 @@ class User(AbstractBaseUser, PermissionsMixin):
             if self.type == User.Type.YOUTH:
                 data |= {
                     'birthDate': self.birth_date.isoformat() if self.birth_date else None,
+                    # So their coaches and parents see the same features for them, like picking their sports.
+                    'betaFeatures': self.beta_features,
                 }
             data |= {
                 'updatedAt': round(self.updated_at.timestamp() * 1000),
@@ -183,6 +191,13 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def has_beta(self, feature):
         return feature in self.beta_features
+
+    def active_sports(self):
+        """The sports they play or coach: what they picked, with the multi-sport beta, or otherwise basketball, the
+        only sport everyone else sees."""
+        if self.has_beta(User.BetaFeature.MULTISPORT) and self.sports:
+            return self.sports
+        return [BASKETBALL]
 
 
 def public_json(user):

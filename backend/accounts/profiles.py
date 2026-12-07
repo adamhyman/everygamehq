@@ -5,6 +5,8 @@ from datetime import date
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 
+from tracker.sports import SPORTS
+
 from .models import User, normalize_email, normalize_phone, normalize_username
 
 
@@ -46,11 +48,20 @@ def parse_birth_date(value):
     return born
 
 
+def parse_sports(value):
+    """Sport keys from a list, in the order tracker/sports.py lists them. Raises ValidationError."""
+    if not isinstance(value, list) or any(sport not in SPORTS for sport in value):
+        raise ValidationError('Choose sports from the list.')
+    return [sport for sport in SPORTS if sport in value]
+
+
 def apply_profile(user, data, editor):
     """Sets the user's name, email and phone from data in the API's field names. Doesn't save. Raises ValidationError.
     People can change their own phone number but not remove it.
     A youth's date of birth is also set this way (birthDate) by their coach or parent, and is required for a new youth.
-    The username is only changed when it's sent, since older apps don't know about it."""
+    The username and sports are only changed when they're sent, since only some screens show them."""
+    if 'sports' in data:
+        user.sports = parse_sports(data['sports'])
     if 'username' in data:
         username = normalize_username(_text(data, 'username', 100))
         if username and User.objects.filter(username=username).exclude(pk=user.pk).exists():

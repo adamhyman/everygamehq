@@ -229,7 +229,7 @@ class SeedTestUsersTests(TestCase):
         from django.core.management import call_command
         call_command('seed_test_users', stdout=io.StringIO())
         call_command('seed_test_users', stdout=io.StringIO())  # running again adds nothing
-        self.assertEqual(User.objects.filter(email__endswith='@everygamehq.test').count(), 8)
+        self.assertEqual(User.objects.filter(email__endswith='@everygamehq.test').count(), 10)
         youth2 = Link.objects.get(manager__email='parent2@everygamehq.test')
         self.assertEqual((youth2.member.first_name, youth2.role, youth2.relationship), ('Youth2', 'parent', 'parent'))
         kid = User.objects.get(email='kid@everygamehq.test')
@@ -492,6 +492,22 @@ class YouthAndParentInviteTests(TestCase):
         self.assertEqual(User.objects.get(pk=youth_id).username, 'kid-lee-2')
         res = self.add_youth(expect=400, firstName='Other', username='kid-lee-2')
         self.assertEqual(res.data['error'], 'That username is taken.')
+
+    def test_coach_or_parent_picks_a_youths_sports(self):
+        youth_id = self.add_youth(username='kid_lee', sports=['soccer', 'basketball'])
+        # Kept in the order sports are listed.
+        self.assertEqual(User.objects.get(pk=youth_id).sports, ['basketball', 'soccer'])
+        # Shown on their player page only once their account has the multi-sport beta.
+        page = lambda: APIClient().get('/api/people/player/kid_lee/').data['user']['sports']
+        self.assertEqual(page(), [])
+        User.objects.filter(pk=youth_id).update(beta_features=['multisport'])
+        self.assertEqual(page(), ['basketball', 'soccer'])
+        self.assertEqual(self.edit(self.coach, youth_id, sports=['soccer'])['rejected'], [])
+        self.assertEqual(User.objects.get(pk=youth_id).sports, ['soccer'])
+        self.assertEqual(self.edit(self.coach, youth_id, T + 1, sports=['curling'])['rejected'][0]['reason'], 'Choose sports from the list.')
+        # Edits that don't send them leave them alone.
+        self.edit(self.coach, youth_id, T + 2, firstName='Kid')
+        self.assertEqual(User.objects.get(pk=youth_id).sports, ['soccer'])
 
     def test_youth_cant_register_themselves(self):
         res = APIClient().post('/api/auth/register/', {

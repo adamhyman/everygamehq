@@ -4,6 +4,7 @@ A youth's parents answer for them: friend requests to a youth, a youth's own fri
 all go to the youth's parents. Each step leaves a Notification for whoever has to answer it.
 """
 
+from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.http import FileResponse, HttpResponseRedirect
@@ -16,8 +17,10 @@ from rest_framework.response import Response
 
 from accounts.models import Link, Notification, User
 from accounts.profiles import parse_id
+from tracker.sports import BASKETBALL, SPORTS
 
 from .models import AbuseReport, Friendship, Media, MediaTag
+from .photos import prepare_photo
 
 MAX_PHOTO_BYTES = 15 * 1024 * 1024
 MAX_VIDEO_BYTES = 100 * 1024 * 1024
@@ -180,8 +183,13 @@ def friendship(request, friendship_id):
 # Photos and videos
 
 
+# Photos in the same container as MP4 videos, named by the four letters after "ftyp": AVIF, and iPhones' HEIC.
+PHOTO_BRANDS = {b'avif', b'avis', b'heic', b'heix', b'heim', b'heis', b'hevc', b'hevx', b'mif1', b'msf1'}
+
+
 def kind_of(head):
-    """('photo' or 'video', content type) from a file's first bytes, or None if it isn't one we take."""
+    """('photo' or 'video', content type) from a file's first bytes, or None if it isn't one we take. Photos are
+    converted when they're saved (see photos.py), so theirs is what they arrived as."""
     if head.startswith(b'\xff\xd8\xff'):
         return 'photo', 'image/jpeg'
     if head.startswith(b'\x89PNG\r\n\x1a\n'):
@@ -190,6 +198,8 @@ def kind_of(head):
         return 'photo', 'image/gif'
     if head[:4] == b'RIFF' and head[8:12] == b'WEBP':
         return 'photo', 'image/webp'
+    if head[4:8] == b'ftyp' and head[8:12] in PHOTO_BRANDS:
+        return 'photo', 'image/avif' if head[8:12] in (b'avif', b'avis') else 'image/heic'
     if head[4:8] == b'ftyp':
         return 'video', 'video/quicktime' if head[8:10] == b'qt' else 'video/mp4'
     if head.startswith(b'\x1a\x45\xdf\xa3'):
@@ -197,24 +207,80 @@ def kind_of(head):
     return None
 
 
-def taggable(user):
-    """Who this user can tag: themselves, their children, youth players they coach, and their friends."""
+def childrens_coaches(user):
+    """Ids of the coaches of this user's children."""
+    children = Link.objects.filter(manager=user, role=Link.Role.PARENT, deleted=False).values_list('member_id', flat=True)
+    return set(Link.objects.filter(member__in=children, role=Link.Role.COACH, deleted=False).values_list('manager_id', flat=True))
+
+
+def own_and_friends(user):
+    """Ids of themselves, their children, youth players they coach, and their friends."""
     managed = Link.objects.filter(manager=user, deleted=False, member__type=User.Type.YOUTH).values_list('member_id', flat=True)
-    ids = {user.pk, *managed, *friend_ids(user)}
-    return User.objects.filter(pk__in=ids, is_active=True).order_by('first_name', 'last_name')
+    return {user.pk, *managed, *friend_ids(user)}
 
 
-def add_tag(media, person, tagger):
-    """Tags someone. Raises ValueError. Tags are accepted right away when the tagger answers for them, like a
-    parent tagging their own child; otherwise whoever answers for them gets a notification."""
+def only_as_coach(user):
+    """Ids of who this user can tag only because they coach the user's children. Those tags go on their coach page."""
+    return childrens_coaches(user) - own_and_friends(user)
+
+
+def taggable(user):
+    """Who this user can tag: themselves, their children, youth players they coach, their children's coaches, and
+    their friends. Only players, coaches, and youth can be tagged, so not someone who is only a parent."""
+    ids = own_and_friends(user) | childrens_coaches(user)
+    return User.objects.filter(
+        Q(is_player=True) | Q(is_coach=True) | Q(type=User.Type.YOUTH), pk__in=ids, is_active=True
+    ).order_by('first_name', 'last_name')
+
+
+def tag_roles(person, coach_only=False):
+    """Which of their pages a tag of this person can show on: player, coach, or both. None for someone who is only a
+    parent, who can't be tagged. coach_only for someone tagged because they coach the tagger's children."""
+    if coach_only:
+        return [MediaTag.Role.COACH]
+    roles = []
+    if person.is_player or person.type == User.Type.YOUTH:
+        roles.append(MediaTag.Role.PLAYER)
+    if person.is_coach:
+        roles.append(MediaTag.Role.COACH)
+    return roles
+
+
+def tag_role(person, role, coach_only=False):
+    """The page a tag shows on. Someone who is both a player and a coach is tagged as one or the other; anyone
+    else is tagged as whichever they are. Raises ValueError."""
+    roles = tag_roles(person, coach_only)
+    if coach_only and role and role not in roles:
+        raise ValueError(f"You can tag {first_name(person)} as your child's coach, not as a {role}.")
+    if len(roles) < 2:
+        if role and role not in roles:
+            raise ValueError(f"{first_name(person)} isn't a {role}.")
+        return roles[0] if roles else ''
+    if role not in roles:
+        raise ValueError(f"Choose whether you're tagging {first_name(person)} as a player or as a coach.")
+    return role
+
+
+def add_tag(media, person, tagger, role=None):
+    """Tags someone, as a player or a coach (see tag_role). Raises ValueError. Tags are accepted right away when the
+    tagger answers for them, like a parent tagging their own child; otherwise whoever answers for them gets a
+    notification."""
+    if not tag_roles(person):
+        raise ValueError(f"{first_name(person)} can't be tagged. Only players and coaches can be tagged in photos.")
     if not taggable(tagger).filter(pk=person.pk).exists():
-        raise ValueError('You can only tag yourself, your children, players you coach, and your friends.')
+        raise ValueError(
+            "You can only tag yourself, your children, players you coach, your children's coaches, and your friends."
+        )
     who = answerers(person)
     if not who:
         raise ValueError(f"{first_name(person)} can't be tagged until a parent joins EveryGameHQ to approve tags.")
+    if media.sport not in person.active_sports():
+        sport = SPORTS[media.sport]['name'].lower()
+        raise ValueError(f"{first_name(person)} isn't set up for {sport}, so they can't be tagged in {sport} photos.")
     if MediaTag.objects.filter(media=media, person=person).exists():
         raise ValueError(f'{first_name(person)} is already tagged.')
-    tag = MediaTag(media=media, person=person, tagged_by=tagger)
+    role = tag_role(person, role, person.pk in only_as_coach(tagger))
+    tag = MediaTag(media=media, person=person, tagged_by=tagger, role=role)
     if tagger in who:
         tag.status, tag.answered_by, tag.answered_at = MediaTag.Status.ACCEPTED, tagger, timezone.now()
     tag.save()
@@ -223,15 +289,32 @@ def add_tag(media, person, tagger):
     return tag
 
 
-def tag_ids_from(value):
-    """User ids from a JSON list, or a comma-separated string as sent with a file upload."""
+def tags_from(value):
+    """{user id: role or None} from a comma-separated string as sent with a file upload, or a JSON list. Each is a
+    user id, or for someone who is both a player and a coach, the id and role, like "12:coach". None if it's
+    not in that form."""
     if isinstance(value, str):
-        value = [part for part in value.split(',') if part.strip()]
-        value = [int(part) if part.strip().isdigit() else None for part in value]
+        value = [part.strip() for part in value.split(',') if part.strip()]
     if not isinstance(value, list):
         return None
-    ids = [parse_id(v) for v in value]
-    return None if None in ids else list(dict.fromkeys(ids))
+    tags = {}
+    for item in value:
+        user_id, _, role = str(item).partition(':')
+        user_id = parse_id(int(user_id)) if user_id.strip().isdigit() else None
+        if user_id is None:
+            return None
+        tags[user_id] = role.strip() or None
+    return tags
+
+
+def page_photos(person, role, limit):
+    """The photos and videos on someone's player or coach page: where they're tagged in that role and the tag was
+    accepted, in the sports they have now, newest first. Other people tagged in them aren't listed."""
+    found = Media.objects.filter(
+        tags__person=person, tags__role=role, tags__status=MediaTag.Status.ACCEPTED, deleted=False, hidden=False,
+        sport__in=person.active_sports(),
+    ).select_related('uploaded_by')
+    return [m.to_json() for m in found[:limit]]
 
 
 def media_json(media):
@@ -242,7 +325,9 @@ def media_json(media):
 @parser_classes([MultiPartParser, JSONParser])
 def media_list(request):
     """GET: {uploads}, what you uploaded, and {tagged}, what you and your children are tagged in (accepted tags).
-    POST multipart {file, caption, tags}: uploads a photo or video. tags is user ids, comma-separated."""
+    POST multipart {file, caption, sport, tags}: uploads a photo or video. sport defaults to basketball, the only one
+    people without the multi-sport beta can choose. tags is user ids, comma-separated. Photos are
+    turned upright, shrunk, and saved without their metadata (see photos.py); videos are kept as they are."""
     me = request.user
     if request.method == 'GET':
         uploads = Media.objects.filter(uploaded_by=me, deleted=False).select_related('uploaded_by')
@@ -260,25 +345,35 @@ def media_list(request):
     upload.seek(0)
     found = kind_of(head)
     if found is None:
-        return error('Upload a JPEG, PNG, GIF, or WebP photo, or an MP4, MOV, or WebM video.')
+        return error('Upload a JPEG, PNG, GIF, WebP, AVIF, or HEIC photo, or an MP4, MOV, or WebM video.')
     kind, content_type = found
     limit = MAX_PHOTO_BYTES if kind == 'photo' else MAX_VIDEO_BYTES
     if upload.size > limit:
         return error(f'That {kind} is too big. The limit is {limit // (1024 * 1024)} MB.')
-    ids = tag_ids_from(request.data.get('tags') or [])
-    if ids is None or len(ids) > MAX_TAGS:
+    sport = request.data.get('sport') or BASKETBALL
+    if sport not in (SPORTS if me.has_beta(User.BetaFeature.MULTISPORT) else [BASKETBALL]):
+        return error('Choose a sport from the list.')
+    tags = tags_from(request.data.get('tags') or [])
+    if tags is None or len(tags) > MAX_TAGS:
         return error(f'Tag up to {MAX_TAGS} people.')
-    people = {u.pk: u for u in User.objects.filter(pk__in=ids)}
-    if len(people) != len(ids):
+    people = {u.pk: u for u in User.objects.filter(pk__in=tags)}
+    if len(people) != len(tags):
         return error('Someone you tagged no longer has an account.')
+    file, size = upload, upload.size
+    if kind == 'photo':
+        try:
+            data, content_type, extension = prepare_photo(upload)
+        except ValueError as e:
+            return error(str(e))
+        file, size = ContentFile(data, name=f'photo.{extension}'), len(data)
     with transaction.atomic():
         media = Media.objects.create(
-            uploaded_by=me, kind=kind, file=upload, content_type=content_type, size=upload.size,
+            uploaded_by=me, kind=kind, file=file, content_type=content_type, size=size, sport=sport,
             caption=str(request.data.get('caption') or '').strip()[:500],
         )
         try:
-            for pk in ids:
-                add_tag(media, people[pk], me)
+            for pk, role in tags.items():
+                add_tag(media, people[pk], me, role)
         except ValueError as e:
             # Nothing is saved, so the file isn't kept either.
             transaction.set_rollback(True)
@@ -289,9 +384,17 @@ def media_list(request):
 
 @api_view(['GET'])
 def media_taggable(request):
-    """Who you can tag."""
+    """Who you can tag, which of their pages a tag can show on (with both, you choose one), and their sports: they
+    can only be tagged in photos of those."""
+    coach_only = only_as_coach(request.user)
     return Response([
-        {'id': u.id, 'name': u.full_name or 'No name', 'isYou': u == request.user}
+        {
+            'id': u.id,
+            'name': u.full_name or 'No name',
+            'isYou': u == request.user,
+            'roles': tag_roles(u, u.pk in coach_only),
+            'sports': u.active_sports(),
+        }
         for u in taggable(request.user)
     ])
 
@@ -330,7 +433,8 @@ def media_file(request, media_id):
 
 @api_view(['POST'])
 def media_tags(request, media_id):
-    """POST {userId}: the uploader tags someone else in it."""
+    """POST {userId, role}: the uploader tags someone else in it. role is player or coach, and is only needed for
+    someone who is both."""
     found = Media.objects.filter(pk=media_id, uploaded_by=request.user, deleted=False).first()
     if found is None:
         return error('No such photo or video.', status.HTTP_404_NOT_FOUND)
@@ -339,7 +443,7 @@ def media_tags(request, media_id):
         return error('No such person.', status.HTTP_404_NOT_FOUND)
     try:
         with transaction.atomic():
-            add_tag(found, person, request.user)
+            add_tag(found, person, request.user, request.data.get('role') or None)
     except ValueError as e:
         return error(str(e))
     return Response(media_json(found), status=status.HTTP_201_CREATED)
