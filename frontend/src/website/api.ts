@@ -289,6 +289,8 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // division, or withdrawn by the league.
 // team_placed, team_moved, team_unplaced: a league announced its teams, and your (or your child's) team changed.
 // team_coaching: you're running a team. team_player_joined, team_player_left: your team's roster changed.
+// team_invite: a coach asks you (or your child) to join their team. team_invite_answered: your invite was answered.
+// team_application: a team applied to your league. team_application_answered: a league answered your team.
 export type AppNotification = {
   id: number;
   kind:
@@ -312,7 +314,11 @@ export type AppNotification = {
     | 'team_unplaced'
     | 'team_coaching'
     | 'team_player_joined'
-    | 'team_player_left';
+    | 'team_player_left'
+    | 'team_invite'
+    | 'team_invite_answered'
+    | 'team_application'
+    | 'team_application_answered';
   read: boolean;
   createdAt: number;
   coachRequest: CoachRequest | null;
@@ -325,6 +331,8 @@ export type AppNotification = {
   team: TeamNotice | null;
   oldTeam: TeamNotice | null;
   player: ApiUser | null;
+  teamInvite: TeamInvite | null;
+  teamApplication: TeamApplicationNotice | null;
 };
 
 // An invite to be a youth's parent, as shown on Notifications. id is null once it can't be answered.
@@ -495,8 +503,10 @@ export type Division = {
   spots: number | null;
   // Below zero when admins let in more than the spots.
   spotsLeft: number | null;
-  // How many are waiting for a spot.
+  // How many are waiting for a spot: players on the waitlist, or teams waiting for an answer when teams apply.
   waitlisted: number;
+  // The teams playing in it, once announced or approved.
+  teams: string[];
   // What the league's admins chose: true or false, or null to follow the league.
   scoresSetting: boolean | null;
   standingsSetting: boolean | null;
@@ -602,9 +612,43 @@ export type TeamPage = {
   announced: boolean;
   // photo is each one's profile picture as a data URI, or null.
   staff: (TeamStaff & { photo: string | null })[];
-  roster: { id: number; player: ApiUser; photo: string | null; contacts?: Contact[] }[];
+  // canRemove: you can take them off (a head coach of a coach's own team), or take your own player off.
+  roster: { id: number; player: ApiUser; photo: string | null; contacts?: Contact[]; canRemove?: boolean }[];
   youRunIt: boolean;
+  // Whether you can change its name, coaches, and players: a league's admins, or a coach's own team's head coaches.
+  youManage: boolean;
+  // A coach's own team: the leagues it plays in, its invites waiting for an answer (for families, just their own),
+  // and, for its head coaches, its applications to leagues.
+  independent?: boolean;
+  playsIn?: TeamApplication[];
+  invites?: TeamInvite[];
+  applications?: TeamApplication[];
 };
+
+// A coach asking a player to join their own team. A youth's family, or an adult player, answers.
+export type TeamInvite = {
+  id: number;
+  status: 'pending' | 'accepted' | 'declined' | 'canceled';
+  player: ApiUser;
+  team: TeamNotice;
+  invitedBy: ApiUser;
+};
+
+// A coach's own team asking to play in a league's division. League admins also get the team, its coaches, and roster.
+export type TeamApplication = {
+  id: number;
+  status: 'pending' | 'approved' | 'declined' | 'withdrawn';
+  league: { slug: string; name: string };
+  season: string;
+  divisionId: number;
+  division: string;
+  notes: string;
+  createdAt: number;
+  team?: { id: number; name: string; staff: TeamStaff[]; roster: { player: ApiUser; birthDate: string | null }[] };
+};
+
+// An application as a notification shows it.
+export type TeamApplicationNotice = Pick<TeamApplication, 'id' | 'status' | 'league' | 'season' | 'division'> & { team: TeamNotice };
 
 // One of your teams: one you help run (yourRole), or one you or your child (player) play on.
 export type MyTeam = Pick<TeamPage, 'id' | 'name' | 'sport' | 'league' | 'season' | 'division'> & {
@@ -639,9 +683,13 @@ export type DivisionFields = {
   showStandings: boolean | null;
 };
 
-// Like "12 spots left", "3 team spots left", or "Full · 4 on the waitlist". Null when there's no limit.
+// Like "12 spots left", "3 team spots left", "Full · 4 on the waitlist", or "Full · 2 teams waiting". Null when
+// there's no limit.
 export function divisionSpotsLabel(teamMode: TeamMode, d: Pick<Division, 'spotsLeft' | 'waitlisted'>) {
   if (d.spotsLeft === null) return null;
+  if (d.spotsLeft <= 0 && teamMode === 'applications' && d.waitlisted) {
+    return `Full · ${d.waitlisted} ${d.waitlisted === 1 ? 'team' : 'teams'} waiting`;
+  }
   if (d.spotsLeft <= 0) return d.waitlisted ? `Full · ${d.waitlisted} on the waitlist` : 'Full';
   const kind = teamMode === 'applications' ? 'team ' : '';
   return `${d.spotsLeft} ${kind}${d.spotsLeft === 1 ? 'spot' : 'spots'} left`;
@@ -856,6 +904,20 @@ export const api = {
   setTeamPhoto: (id: number, photo: string) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, { photo }, 'PUT'),
   removeTeamPhoto: (id: number) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, undefined, 'DELETE'),
   myTeams: () => call<MyTeam[]>('/api/teams/'),
+  createTeam: (name: string, sport: Sport) => call<TeamPage>('/api/teams/', { name, sport }),
+  // The same changes as a league's, for a coach's own team, which answer with the team's page.
+  renameOwnTeam: (id: number, name: string) => call<TeamPage>(`/api/teams/${id}/`, { name }, 'PUT'),
+  addOwnTeamStaff: (teamId: number, identifier: string, role: TeamRole) => call<TeamPage>(`/api/teams/${teamId}/staff/`, { identifier, role }),
+  removeOwnTeamStaff: (id: number) => call<TeamPage>(`/api/team-staff/${id}/`, undefined, 'DELETE'),
+  invitable: (teamId: number) => call<{ id: number; name: string; player: ApiUser }[]>(`/api/teams/${teamId}/invitable/`),
+  invitePlayer: (teamId: number, who: { playerId: number } | { identifier: string }) => call<TeamPage>(`/api/teams/${teamId}/invites/`, who),
+  answerTeamInvite: (id: number, answer: 'accept' | 'decline') => call<TeamInvite>(`/api/team-invites/${id}/`, { answer }),
+  cancelTeamInvite: (id: number) => call<TeamPage>(`/api/team-invites/${id}/`, undefined, 'DELETE'),
+  removeTeamMember: (id: number) => call<void>(`/api/team-members/${id}/`, undefined, 'DELETE'),
+  applyToDivision: (teamId: number, divisionId: number, notes: string) => call<TeamPage>(`/api/teams/${teamId}/applications/`, { divisionId, notes }),
+  answerApplication: (id: number, answer: 'approve' | 'decline') => call<TeamApplication>(`/api/team-applications/${id}/`, { answer }, 'PUT'),
+  withdrawApplication: (id: number) => call<void>(`/api/team-applications/${id}/`, undefined, 'DELETE'),
+  divisionApplications: (divisionId: number) => call<TeamApplication[]>(`/api/divisions/${divisionId}/applications/`),
   events: () => call<CoachEvent[]>('/api/events/'),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
   editEvent: (id: number, fields: EventFields) => call<CoachEvent>(`/api/events/${id}/`, fields, 'PUT'),

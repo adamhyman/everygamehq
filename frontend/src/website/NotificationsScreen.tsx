@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, RELATIONSHIPS, teamPath, type ApiUser, type AppNotification, type TeamNotice } from './api';
+import { api, ApiError, fullName, leaguePath, RELATIONSHIPS, teamPath, type ApiUser, type AppNotification, type TeamNotice } from './api';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
 import { Button, Card, confirm, Message, NameLink } from './ui';
@@ -221,6 +221,81 @@ function Item({
     return <Text style={body}>{texts[n.kind]}</Text>;
   }
 
+  const inv = n.teamInvite;
+  if (inv && n.kind === 'team_invite') {
+    const who = inv.player.id === user.id ? 'you' : inv.player.firstName || fullName(inv.player);
+    return (
+      <>
+        <Text style={body}>
+          <NameLink person={inv.invitedBy} /> asked {who} to join <Bold>{inv.team.name}</Bold>.
+        </Text>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(inv.team.id))}>
+          See the team
+        </Text>
+        {inv.status === 'pending'
+          ? buttons('Say yes', 'No thanks', () => api.answerTeamInvite(inv.id, 'accept'), () => api.answerTeamInvite(inv.id, 'decline'))
+          : done(inv.status === 'accepted', inv.status === 'accepted' ? `${who === 'you' ? 'You' : who} joined.` : inv.status === 'declined' ? 'Declined.' : 'The coach took it back.')}
+      </>
+    );
+  }
+  if (inv && n.kind === 'team_invite_answered') {
+    const who = inv.player.firstName || fullName(inv.player);
+    return (
+      <Text style={body}>
+        {inv.status === 'accepted' ? (
+          <>
+            <Bold>{who}</Bold> joined <Bold>{inv.team.name}</Bold>.
+          </>
+        ) : (
+          <>
+            <Bold>{who}</Bold> won't be joining <Bold>{inv.team.name}</Bold>.
+          </>
+        )}
+      </Text>
+    );
+  }
+
+  const app = n.teamApplication;
+  if (app && n.kind === 'team_application') {
+    return (
+      <>
+        <Text style={body}>
+          <Bold>{app.team.name}</Bold> applied to play in <Bold>{app.division}</Bold> in {app.league.name} {app.season}.
+        </Text>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(`${leaguePath(app.league.slug)}/manage`)}>
+          See its roster on the league's manage page
+        </Text>
+        {app.status === 'pending'
+          ? buttons('Approve', 'Decline', () => api.answerApplication(app.id, 'approve'), () => api.answerApplication(app.id, 'decline'))
+          : done(app.status === 'approved', app.status === 'approved' ? 'Approved.' : app.status === 'declined' ? 'Declined.' : 'Withdrawn.')}
+      </>
+    );
+  }
+  if (app && n.kind === 'team_application_answered') {
+    const where = (
+      <>
+        <Bold>{app.division}</Bold> in {app.league.name} {app.season}
+      </>
+    );
+    return (
+      <Text style={body}>
+        {app.status === 'approved' ? (
+          <>
+            {app.league.name} approved <Bold>{app.team.name}</Bold> to play in {where}.
+          </>
+        ) : app.status === 'declined' ? (
+          <>
+            {app.league.name} declined <Bold>{app.team.name}</Bold>'s application to {where}.
+          </>
+        ) : (
+          <>
+            {app.league.name} took <Bold>{app.team.name}</Bold> out of {where}.
+          </>
+        )}
+      </Text>
+    );
+  }
+
   if (n.kind.startsWith('team_')) {
     const team = n.team;
     const old = n.oldTeam;
@@ -247,7 +322,7 @@ function Item({
       ),
       team_unplaced: old && (
         <>
-          {player} {is} no longer on {named(old)}. The league will let you know about a new team.
+          {player} {is} no longer on {named(old)}.{old.league ? ' The league will let you know about a new team.' : ''}
         </>
       ),
       team_coaching: team && <>You're helping run {named(team)}. Its roster is on its page.</>,

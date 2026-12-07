@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import independent, views
 
 urlpatterns = [
     path('teams/', views.my_teams),
@@ -12,4 +12,11 @@ urlpatterns = [
     path('divisions/<int:division_id>/teams/', views.division_teams),
     path('divisions/<int:division_id>/announce/', views.announce),
     path('registrations/<int:registration_id>/placement/', views.placement),
+    path('teams/<int:team_id>/invitable/', independent.invitable),
+    path('teams/<int:team_id>/invites/', independent.invites),
+    path('team-invites/<int:invite_id>/', independent.invite),
+    path('team-members/<int:member_id>/', independent.member),
+    path('teams/<int:team_id>/applications/', independent.apply),
+    path('team-applications/<int:application_id>/', independent.application),
+    path('divisions/<int:division_id>/applications/', independent.division_applications),
 ]

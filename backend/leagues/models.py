@@ -142,15 +142,31 @@ class Division(models.Model):
         return f'{self.season} {self.name}'
 
     @property
+    def teams_apply(self):
+        return self.season.league.team_mode == League.TeamMode.APPLICATIONS
+
+    @property
     def spots_left(self):
-        """How many more can join, or None with no limit. Below zero if admins let in more than it has."""
+        """How many more can join, or None with no limit. Below zero if admins let in more than it has. Spots are
+        taken by players signed up, or by approved teams when teams apply."""
         if self.spots is None:
             return None
+        if self.teams_apply:
+            return self.spots - self.applications.filter(status='approved').count()
         return self.spots - self.registrations.filter(status=Registration.Status.REGISTERED).count()
 
     @property
     def waitlisted(self):
+        """How many are waiting: players on the waitlist, or teams whose applications aren't answered yet."""
+        if self.teams_apply:
+            return self.applications.filter(status='pending').count()
         return self.registrations.filter(status=Registration.Status.WAITLISTED).count()
+
+    def team_names(self):
+        """The teams playing in it, as anyone can see them: the league's announced teams, or the teams it approved."""
+        if self.teams_apply:
+            return list(self.applications.filter(status='approved').values_list('team__name', flat=True))
+        return list(self.teams.filter(announced_at__isnull=False).values_list('name', flat=True))
 
     def fits(self, value):
         """Whether a player's age, birth year, or grade (by the league's method) is in this division's range."""

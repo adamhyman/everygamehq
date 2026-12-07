@@ -1,5 +1,6 @@
-// A league's public page, /league/<slug>: what it is, its seasons, and each season's divisions. Anyone can see it.
-// Families sign up their children there (adult players sign up themselves), and see and withdraw their sign-ups.
+// A league's public page, /league/<slug>: what it is, its seasons, and each season's divisions and teams. Anyone
+// can see it. Families sign up their children there (adult players sign up themselves), and see and withdraw their
+// sign-ups. Where teams apply instead, coaches apply with their own teams.
 // The league's admins also get a link to manage it. Also the Leagues section, listing the leagues you run.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
@@ -21,6 +22,7 @@ import {
   typeDate,
   type ApiUser,
   type League,
+  type MyTeam,
   type Registerable,
   type Registration,
   type RegistrationFields,
@@ -218,6 +220,86 @@ function SignUpForm({
   );
 }
 
+function ApplyForm({
+  league,
+  season,
+  teams,
+  onDone,
+  onCancel,
+}: {
+  league: League;
+  season: Season;
+  // Your own teams in the league's sport.
+  teams: MyTeam[];
+  onDone: (note: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTheme();
+  const [teamId, setTeamId] = useState(teams[0]?.id ?? 0);
+  const [divisionId, setDivisionId] = useState(0);
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (teams.length === 0) {
+    return (
+      <View style={{ marginTop: 12, gap: 8 }}>
+        <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>
+          To apply, make your own {SPORTS[league.sport].name.toLowerCase()} team on the Teams page first. You need a coach
+          account, and you'll be its head coach.
+        </Text>
+        <View style={{ flexDirection: 'row' }}>
+          <Button label="Close" kind="secondary" onPress={onCancel} />
+        </View>
+      </View>
+    );
+  }
+
+  const submit = async () => {
+    const division = season.divisions.find((d) => d.id === divisionId);
+    if (!division) {
+      setError('Choose a division.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.applyToDivision(teamId, division.id, notes);
+      onDone(`Applied to ${division.name}. The league's admins will let you know.`);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const label = { color: t.mutedStrong, fontWeight: '600' as const, marginBottom: 4 };
+  return (
+    <View style={{ marginTop: 12 }}>
+      <Message text={error} />
+      <Text style={label}>Team</Text>
+      <Choice options={teams.map((team) => ({ key: String(team.id), label: team.name }))} value={String(teamId)} onChange={(id) => setTeamId(Number(id))} />
+      <Text style={label}>Division</Text>
+      <Choice
+        options={season.divisions.map((d) => {
+          const spots = divisionSpotsLabel(league.teamMode, d);
+          return { key: String(d.id), label: spots ? `${d.name} (${spots.toLowerCase()})` : d.name };
+        })}
+        value={divisionId ? String(divisionId) : ''}
+        onChange={(id) => setDivisionId(Number(id))}
+      />
+      <Text style={{ color: t.muted, marginBottom: 12, lineHeight: 20 }}>
+        The league's admins see your roster and decide, in the order teams applied.
+      </Text>
+      <Field label="Anything the league should know (optional)" value={notes} onChangeText={setNotes} multiline numberOfLines={3} maxLength={2000} />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button label="Apply" onPress={submit} busy={busy} />
+        <Button label="Cancel" kind="secondary" onPress={onCancel} />
+      </View>
+    </View>
+  );
+}
+
 export function LeagueScreen({
   slug,
   user,
@@ -235,8 +317,14 @@ export function LeagueScreen({
   // The season whose sign-up form (or login, when logged out) is open.
   const [signingUp, setSigningUp] = useState<number | null>(null);
   const [note, setNote] = useState<{ seasonId: number; text: string; kind: 'error' | 'success' } | null>(null);
+  // Where teams apply: your own teams, which you can apply with.
+  const [ownTeams, setOwnTeams] = useState<MyTeam[]>([]);
 
   const load = () => api.league(slug).then(setLeague, (e) => setError(errorText(e)));
+  const teamsApply = league?.teamMode === 'applications';
+  useEffect(() => {
+    if (user && teamsApply) api.myTeams().then(setOwnTeams, () => {});
+  }, [user?.id, teamsApply]);
   // Again after logging in, for who you can sign up.
   useEffect(() => {
     load();
@@ -302,7 +390,8 @@ export function LeagueScreen({
       {league.seasons.map((season) => {
         const mine = (league.yourRegistrations ?? []).filter((r) => r.seasonId === season.id);
         const left = (league.youCanRegister ?? []).filter((p) => !mine.some((r) => r.player.id === p.id));
-        const canSignUp = season.registrationOpen && league.teamMode === 'league_teams' && season.divisions.length > 0;
+        const canSignUp = season.registrationOpen && season.divisions.length > 0;
+        const eligible = ownTeams.filter((team) => team.yourRole === 'head_coach' && !team.league && team.sport === league.sport);
         return (
           <Card key={season.id} title={season.name}>
             <Text style={{ color: t.text }}>{seasonDates(season)}</Text>
@@ -318,6 +407,7 @@ export function LeagueScreen({
                       <Text style={{ color: t.heading, fontWeight: '700', minWidth: 120 }}>{d.name}</Text>
                       <Text style={{ flex: 1, minWidth: 160, color: t.mutedStrong }}>{divisionRange(league.divisionMethod, season, d)}</Text>
                       {spots && <Text style={{ color: spots.startsWith('Full') ? '#c92a2a' : '#2b8a3e', fontWeight: '600' }}>{spots}</Text>}
+                      {d.teams.length > 0 && <Text style={{ width: '100%', color: t.muted, fontSize: 13 }}>Teams: {d.teams.join(', ')}</Text>}
                     </View>
                   );
                 })}
@@ -348,7 +438,7 @@ export function LeagueScreen({
               (signingUp !== season.id ? (
                 <View style={{ flexDirection: 'row', marginTop: 12 }}>
                   <Button
-                    label="Sign up"
+                    label={teamsApply ? 'Apply with your team' : 'Sign up'}
                     onPress={() => {
                       setNote(null);
                       setSigningUp(season.id);
@@ -357,8 +447,23 @@ export function LeagueScreen({
                 </View>
               ) : !user ? (
                 <View style={{ marginTop: 12 }}>
-                  <AuthScreen onSignedIn={onSignedIn} intro={`Log in or create an account to sign up for ${league.name}.`} />
+                  <AuthScreen
+                    onSignedIn={onSignedIn}
+                    intro={teamsApply ? `Coaches: log in to apply to ${league.name} with your team.` : `Log in or create an account to sign up for ${league.name}.`}
+                  />
                 </View>
+              ) : teamsApply ? (
+                <ApplyForm
+                  league={league}
+                  season={season}
+                  teams={eligible}
+                  onCancel={() => setSigningUp(null)}
+                  onDone={(text) => {
+                    setSigningUp(null);
+                    setNote({ seasonId: season.id, text, kind: 'success' });
+                    load();
+                  }}
+                />
               ) : (
                 <SignUpForm
                   league={league}

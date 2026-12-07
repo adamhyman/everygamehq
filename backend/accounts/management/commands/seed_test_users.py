@@ -41,10 +41,12 @@ LINKS = [
     ('ParentMS', 'YouthMS', Link.Role.PARENT, Link.Relationship.PARENT),
 ]
 FRIENDS = [('player', 'parent')]
-# Leagues, and who runs each: a basketball league, and a soccer one (a beta league) run by the multi-sport coach.
+# Leagues, and who runs each: a basketball league, a soccer one (a beta league) run by the multi-sport coach, and one
+# where coaches' own teams apply to play.
 LEAGUES = [
     {'slug': 'test-league', 'name': 'Test League', 'sport': 'basketball', 'admin': 'coach'},
     {'slug': 'test-soccer', 'name': 'Test Soccer League', 'sport': 'soccer', 'admin': 'CoachMS'},
+    {'slug': 'test-travel', 'name': 'Test Travel League', 'sport': 'basketball', 'admin': 'coach', 'team_mode': 'applications'},
 ]
 
 
@@ -79,7 +81,8 @@ class Command(BaseCommand):
                     Friendship.objects.create(from_user=a, to_user=b, status='accepted', answered_at=timezone.now())
             for spec in LEAGUES:
                 league, _ = League.objects.get_or_create(
-                    slug=spec['slug'], defaults={'name': spec['name'], 'sport': spec['sport']}
+                    slug=spec['slug'],
+                    defaults={'name': spec['name'], 'sport': spec['sport'], 'team_mode': spec.get('team_mode', 'league_teams')},
                 )
                 league.admins.add(users[spec['admin']])
         for spec in ACCOUNTS:

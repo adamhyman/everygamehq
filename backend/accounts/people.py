@@ -271,6 +271,8 @@ def waiting_for_answer():
         | Q(kind=kind.MEDIA_TAG, media_tag__status='pending')
         | Q(kind=kind.GUARDIAN_REQUEST, guardian_request__status=GuardianRequest.Status.PENDING)
         | Q(kind=kind.PARENT_INVITE, answer='', parent_invite__expires_at__gt=timezone.now())
+        | Q(kind=kind.TEAM_INVITE, team_invite__status='pending')
+        | Q(kind=kind.TEAM_APPLICATION, team_application__status='pending')
     )
 
 
@@ -286,6 +288,8 @@ def notifications(request):
         'youth', 'invited_by', 'parent_invite__youth',
         'registration__season__league', 'registration__division', 'registration__player',
         'team__league', 'team__division', 'old_team__league', 'old_team__division', 'player',
+        'team_invite__team', 'team_invite__player', 'team_invite__invited_by',
+        'team_application__team', 'team_application__division__season__league',
     )
     return Response({
         'notifications': [n.to_json() for n in mine[:100]],

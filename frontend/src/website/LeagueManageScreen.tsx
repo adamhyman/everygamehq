@@ -32,6 +32,7 @@ import {
 } from './api';
 import { registrationLabel, seasonDates } from './LeagueScreen';
 import { PlacementBoard } from './PlacementBoard';
+import { TeamApplications } from './TeamApplications';
 import { GroupPhoto } from './ProfilePhoto';
 import { Button, Card, Checkbox, Choice, confirm, Field, Message } from './ui';
 
@@ -303,7 +304,7 @@ function DivisionForm({
 }
 
 // What a sign-up was placed by, like "Age 11 on Aug 31, 2026", "Born 2015", or "Grade K".
-function placedBy(league: League, season: Season, r: Registration) {
+function placedBy(league: League, season: Season, r: Pick<Registration, 'birthDate' | 'grade'>) {
   const value = placementValue(league.divisionMethod, season, r.birthDate ?? null, r.grade ?? null);
   if (value === null) return null;
   if (league.divisionMethod === 'age') return `Age ${value} on ${mediumDate(season.ageCutoff!)}`;
@@ -522,6 +523,15 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
           {season.divisions.map((d) =>
             isEditing({ division: d.id, seasonId: season.id }) ? (
               <DivisionForm key={d.id} league={league} season={season} division={d} onSaved={() => saved('Division saved.')} onCancel={() => setEditing(null)} />
+            ) : teamsOf === d.id && league.teamMode === 'applications' ? (
+              <TeamApplications
+                key={d.id}
+                divisionId={d.id}
+                divisionName={d.name}
+                describe={(birthDate) => placedBy(league, season, { birthDate, grade: null })}
+                onChanged={onChanged}
+                onClose={() => setTeamsOf(null)}
+              />
             ) : teamsOf === d.id ? (
               <PlacementBoard key={d.id} divisionId={d.id} describe={(p) => placedBy(league, season, p)} onClose={() => setTeamsOf(null)} />
             ) : (
@@ -537,7 +547,7 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
                     {shownLabel(d)}
                   </Text>
                 </View>
-                {league.teamMode === 'league_teams' && <Button label="Teams" onPress={() => setTeamsOf(d.id)} />}
+                <Button label={league.teamMode === 'applications' && d.waitlisted ? `Teams (${d.waitlisted} waiting)` : 'Teams'} onPress={() => setTeamsOf(d.id)} />
                 <Button label="Edit" kind="secondary" onPress={() => setEditing({ division: d.id, seasonId: season.id })} />
                 <Button label="Remove" kind="secondary" onPress={() => removeDivision(d)} />
               </View>

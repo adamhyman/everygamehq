@@ -415,6 +415,14 @@ class Notification(models.Model):
         TEAM_COACHING = 'team_coaching', 'Running a team'
         TEAM_PLAYER_JOINED = 'team_player_joined', 'Player joined your team'
         TEAM_PLAYER_LEFT = 'team_player_left', 'Player left your team'
+        # To a player's family (or an adult player): a coach asked them to join their team. They accept or decline
+        # it there. To the team's head coaches: the invite was answered.
+        TEAM_INVITE = 'team_invite', 'Asked to join a team'
+        TEAM_INVITE_ANSWERED = 'team_invite_answered', 'Team invite answered'
+        # To a league's admins: a team applied to play in a division. They approve or decline it there. To the
+        # team's coaches: the league answered, or took the team out.
+        TEAM_APPLICATION = 'team_application', 'Team applied to a league'
+        TEAM_APPLICATION_ANSWERED = 'team_application_answered', 'League answered a team application'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -440,6 +448,8 @@ class Notification(models.Model):
     team = models.ForeignKey('teams.Team', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     old_team = models.ForeignKey('teams.Team', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     player = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    team_invite = models.ForeignKey('teams.TeamInvite', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    team_application = models.ForeignKey('teams.TeamApplication', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -469,6 +479,8 @@ class Notification(models.Model):
             'team': self.team.notice_json() if self.team else None,
             'oldTeam': self.old_team.notice_json() if self.old_team else None,
             'player': public_json(self.player) if self.player else None,
+            'teamInvite': self.team_invite.to_json() if self.team_invite else None,
+            'teamApplication': self.team_application.notice_json() if self.team_application else None,
         }
 
     def parent_invite_json(self):

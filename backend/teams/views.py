@@ -1,6 +1,7 @@
 """Teams: a league's admins make teams in a division, add their coaches, and place the division's sign-ups on them as
 a draft only they see. Announcing the division makes the draft real: rosters appear, and families and coaches are
-told. Team pages are for the team's coaches, players, and families, and the league's admins."""
+told. A coach's own team is run by its head coaches instead (see independent.py). Team pages are for the team's
+coaches, players, and families, and the league's admins."""
 
 from django.db import transaction
 from django.db.models import Q
@@ -15,6 +16,7 @@ from accounts.profiles import parse_id
 from leagues.models import Division, Registration
 from leagues.views import family_of, photo_uri, registration_json, runs
 from scheduling.views import text_field
+from tracker.sports import BASKETBALL, SPORTS
 
 from .models import Placement, Team, TeamMember, TeamPhoto, TeamStaff
 
@@ -48,12 +50,29 @@ def find_division(request, division_id):
     return found, None
 
 
-def find_league_team(request, team_id):
-    """(team, None) if it's a league's team and the user runs the league, or (None, an error response)."""
-    found = Team.objects.select_related('league', 'division').filter(pk=team_id, league__isnull=False).first()
-    if found is None or not runs(request.user, found.league):
+def manages(user, team):
+    """Who runs a team's roster and settings: its league's admins, or for a coach's own team, its head coaches."""
+    if team.league:
+        return runs(user, team.league)
+    return team.staff.filter(user=user, role=TeamStaff.Role.HEAD_COACH).exists()
+
+
+def find_managed_team(request, team_id):
+    """(team, None) if the user manages it (see manages), or (None, an error response)."""
+    found = Team.objects.select_related('league', 'division').filter(pk=team_id).first()
+    if found is None or not can_see(request.user, found):
         return None, error('No such team.', status.HTTP_404_NOT_FOUND)
+    if not manages(request.user, found):
+        who = "the league's admins" if found.league else 'its head coaches'
+        return None, error(f'Only {who} can change {found.name}.', status.HTTP_403_FORBIDDEN)
     return found, None
+
+
+def changed_team(request, team, code=status.HTTP_200_OK):
+    """What a change to a team answers with: a league's board for its division, or a coach's own team's page."""
+    if team.league:
+        return Response(board_json(team.division), status=code)
+    return Response(team_json(request.user, team), status=code)
 
 
 def board_json(division):
@@ -115,28 +134,33 @@ def division_teams(request, division_id):
 
 @api_view(['GET', 'PUT', 'DELETE'])
 def team(request, team_id):
-    """GET: the team's page, for its coaches, players, and families once it's announced, and always for its league's
-    admins. Coaches and admins also see each player's family and how to reach them.
-    PUT {name}, for the league's admins, renames it. DELETE removes it, once nobody is placed on it."""
+    """GET: the team's page, for its coaches, players, and families (once announced, for a league's team), and
+    always for its league's admins. Coaches and admins also see each player's family and how to reach them.
+    PUT {name} renames it, and DELETE removes it: for a league's team, its admins, once nobody is placed on it; for
+    a coach's own team, its head coaches, once it has no players and isn't in a league."""
     if request.method == 'GET':
         return team_page(request, team_id)
-    found, refused = find_league_team(request, team_id)
+    found, refused = find_managed_team(request, team_id)
     if refused:
         return refused
     if request.method == 'DELETE':
-        if Placement.objects.filter(Q(draft_team=found) | Q(team=found)).exists():
+        if found.league and Placement.objects.filter(Q(draft_team=found) | Q(team=found)).exists():
             return error(f'Players are placed on {found.name}. Move them off it first.')
+        if not found.league and found.members.filter(left_at__isnull=True).exists():
+            return error(f'{found.name} has players. Take them off it first.')
+        if found.applications.filter(status='approved').exists():
+            return error(f'{found.name} plays in a league. Withdraw it from the league first.')
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
     try:
         name = text_field(request.data, 'name', 60, required=True)
     except ValueError as e:
         return error(str(e))
-    if found.division.teams.filter(name__iexact=name).exclude(pk=found.pk).exists():
+    if found.division and found.division.teams.filter(name__iexact=name).exclude(pk=found.pk).exists():
         return error(f'{found.division.name} already has a team named {name}.')
     found.name = name
     found.save()
-    return Response(board_json(found.division))
+    return changed_team(request, found)
 
 
 def find_person(identifier):
@@ -149,11 +173,11 @@ def find_person(identifier):
 
 @api_view(['POST'])
 def team_staff(request, team_id):
-    """POST {identifier, role}: a league's admin adds someone to run the team, by their email or username: a head
-    coach, an assistant coach, or a team manager. Coaches must have coach accounts, and in a beta league (any sport
-    but basketball), the multi-sport beta. Once the team is announced, they're told right away; before that, when
-    it's announced."""
-    found, refused = find_league_team(request, team_id)
+    """POST {identifier, role}: someone who manages the team (see manages) adds someone to run it, by their email or
+    username: a head coach, an assistant coach, or a team manager. Coaches must have coach accounts, and for any sport
+    but basketball, the multi-sport beta. Once a league's team is announced, they're told right away; before that,
+    when it's announced. A coach's own team tells them right away."""
+    found, refused = find_managed_team(request, team_id)
     if refused:
         return refused
     role = request.data.get('role')
@@ -166,25 +190,31 @@ def team_staff(request, team_id):
     coaching = role != TeamStaff.Role.MANAGER
     if coaching and not person.is_coach:
         return error(f"{name} doesn't have a coach account, so they can only be the team manager.")
-    if coaching and found.league.is_beta and not person.has_beta(User.BetaFeature.MULTISPORT):
-        return error(f"Only coaches in the multi-sport beta can coach in {found.league.name}.")
+    beta = found.league.is_beta if found.league else found.sport != BASKETBALL
+    if coaching and beta and not person.has_beta(User.BetaFeature.MULTISPORT):
+        where = found.league.name if found.league else f'{SPORTS[found.sport]["name"].lower()} teams'
+        return error(f'Only coaches in the multi-sport beta can coach in {where}.')
     if found.staff.filter(user=person).exists():
         return error(f'{name} already helps run {found.name}.')
     TeamStaff.objects.create(team=found, user=person, role=role, added_by=request.user)
-    if found.announced_at:
+    if found.announced_at or not found.league:
         notify([person], Notification.Kind.TEAM_COACHING, team=found)
-    return Response(board_json(found.division), status=status.HTTP_201_CREATED)
+    return changed_team(request, found, status.HTTP_201_CREATED)
 
 
 @api_view(['DELETE'])
 def team_staff_member(request, staff_id):
-    """A league's admin takes someone off running a team."""
+    """Someone who manages the team (see manages) takes someone off running it. A coach's own team keeps at least
+    one head coach."""
     found = TeamStaff.objects.select_related('team__league', 'team__division').filter(pk=staff_id).first()
-    if found is None or found.team.league is None or not runs(request.user, found.team.league):
+    if found is None or not manages(request.user, found.team):
         return error('No such coach.', status.HTTP_404_NOT_FOUND)
-    division = found.team.division
+    team = found.team
+    heads = team.staff.filter(role=TeamStaff.Role.HEAD_COACH)
+    if not team.league and found.role == TeamStaff.Role.HEAD_COACH and heads.count() == 1:
+        return error(f'{team.name} needs a head coach. Add another before taking {found.user.first_name or "them"} off.')
     found.delete()
-    return Response(board_json(division))
+    return changed_team(request, team)
 
 
 @api_view(['PUT'])
@@ -283,17 +313,28 @@ def contact(user):
     return {'name': user.full_name or 'No name', 'email': user.email, 'phone': user.phone}
 
 
+def family_and_self(user):
+    """The user and the players they're family to."""
+    children = Link.objects.filter(manager=user, role=Link.Role.PARENT, deleted=False).values_list('member_id', flat=True)
+    return [user.pk, *children]
+
+
 def can_see(user, team):
-    """The league's admins always; once announced, its coaches and manager, its players, and their families."""
+    """The league's admins always; once announced, its coaches and manager, its players, and their families. A coach's
+    own team is also seen by families it invited, and by the admins of leagues it applied to."""
     if team.league and runs(user, team.league):
         return True
     if team.league and team.announced_at is None:
         return False
     if team.staff.filter(user=user).exists():
         return True
-    players = team.members.filter(left_at__isnull=True).values_list('player_id', flat=True)
-    return user.pk in players or Link.objects.filter(
-        manager=user, member__in=players, role=Link.Role.PARENT, deleted=False
+    mine = family_and_self(user)
+    if team.members.filter(left_at__isnull=True, player__in=mine).exists():
+        return True
+    if team.league:
+        return False
+    return team.invites.filter(status='pending', player__in=mine).exists() or team.applications.filter(
+        status__in=['pending', 'approved'], division__season__league__admins=user
     ).exists()
 
 
@@ -301,13 +342,23 @@ def team_page(request, team_id):
     found = Team.objects.select_related('league', 'division__season').filter(pk=team_id).first()
     if found is None or not can_see(request.user, found):
         return error('No such team.', status.HTTP_404_NOT_FOUND)
-    runs_it = found.staff.filter(user=request.user).exists() or (found.league and runs(request.user, found.league))
+    return Response(team_json(request.user, found))
+
+
+def team_json(user, found):
+    """The team's page as this user sees it."""
+    from .independent import independent_json
+
+    runs_it = found.staff.filter(user=user).exists() or (found.league and runs(user, found.league))
     members = list(found.members.filter(left_at__isnull=True).select_related('player'))
     staff = list(found.staff.select_related('user'))
     families = families_of([m.player for m in members]) if runs_it else {}
     # Everyone who can see the team sees its players' and coaches' profile pictures.
     people = [m.player_id for m in members] + [s.user_id for s in staff]
     photos = {p.user_id: p.data_uri() for p in ProfilePhoto.objects.filter(user__in=people)}
+    you_manage = manages(user, found)
+    # Coaches of their own teams take players off, and families take their own player off.
+    removable = set() if found.league else {m.player_id for m in members} if you_manage else set(family_and_self(user))
     roster = []
     for m in members:
         entry = {'id': m.id, 'player': public_json(m.player), 'photo': photos.get(m.player_id)}
@@ -315,9 +366,10 @@ def team_page(request, team_id):
             # How to reach each player: a youth's family, or an adult player themselves.
             people = families.get(m.player_id, []) if m.player.type == User.Type.YOUTH else [m.player]
             entry['contacts'] = [contact(u) for u in people]
+        entry['canRemove'] = m.player_id in removable
         roster.append(entry)
     division = found.division
-    return Response({
+    return {
         'id': found.id,
         'name': found.name,
         'photo': photo_uri(TeamPhoto.objects.filter(team=found).first()),
@@ -330,7 +382,9 @@ def team_page(request, team_id):
         'staff': [staff_json(s, contact=True) | {'photo': photos.get(s.user_id)} for s in staff],
         'roster': roster,
         'youRunIt': bool(runs_it),
-    })
+        # Whether you can change its name, coaches, and players.
+        'youManage': you_manage,
+    } | independent_json(user, found, members)
 
 
 @api_view(['PUT', 'DELETE'])
@@ -353,9 +407,14 @@ def team_photo(request, team_id):
     return Response({'photo': photo_uri(TeamPhoto.objects.filter(team=found).first())})
 
 
-@api_view(['GET'])
+@api_view(['GET', 'POST'])
 def my_teams(request):
-    """Teams you, or your children, play on, and teams you help run, once announced."""
+    """GET: teams you, or your children, play on, and teams you help run, once announced.
+    POST {name, sport}: a coach makes their own team, in one of the sports they coach, as its head coach."""
+    if request.method == 'POST':
+        from .independent import create_team
+
+        return create_team(request)
     me = request.user
     children = Link.objects.filter(manager=me, role=Link.Role.PARENT, deleted=False).values_list('member_id', flat=True)
     found = Team.objects.filter(

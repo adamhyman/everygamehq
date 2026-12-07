@@ -40,6 +40,8 @@ def division_json(division):
         'spotsLeft': division.spots_left,
         # How many are waiting for a spot. Only the count is public.
         'waitlisted': division.waitlisted,
+        # The teams playing in it, once announced or approved.
+        'teams': division.team_names(),
         # What admins chose: true or false, or null to use the league's setting.
         'scoresSetting': division.show_scores,
         'standingsSetting': division.show_standings,
@@ -258,6 +260,8 @@ def season(request, season_id):
     if request.method == 'DELETE':
         if found.registrations.exclude(status=Registration.Status.WITHDRAWN).exists():
             return error('Players are signed up for this season, so it can\'t be removed.')
+        if Division.objects.filter(season=found, applications__status__in=['pending', 'approved']).exists():
+            return error('Teams have applied to this season, so it can\'t be removed.')
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
     try:
@@ -332,6 +336,8 @@ def division(request, division_id):
     if request.method == 'DELETE':
         if found.registrations.exclude(status=Registration.Status.WITHDRAWN).exists():
             return error('Players are signed up for this division. Move them to another one before removing it.')
+        if found.applications.filter(status__in=['pending', 'approved']).exists():
+            return error('Teams have applied to this division. Answer or remove them before removing it.')
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
     try:
