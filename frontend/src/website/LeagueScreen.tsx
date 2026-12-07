@@ -1,4 +1,5 @@
 // A league's public page, /league/<slug>: what it is, its seasons, and each season's divisions. Anyone can see it.
+// Families sign up their children there (adult players sign up themselves), and see and withdraw their sign-ups.
 // The league's admins also get a link to manage it. Also the Leagues section, listing the leagues you run.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
@@ -10,14 +11,22 @@ import {
   ApiError,
   divisionRange,
   divisionSpotsLabel,
+  fitsDivision,
   LEAGUE_GENDERS,
   leaguePath,
   mediumDate,
+  placementValue,
+  toIsoDate,
+  typeDate,
   type ApiUser,
   type League,
+  type Registerable,
+  type Registration,
+  type RegistrationFields,
   type Season,
 } from './api';
-import { Button, Card, Message } from './ui';
+import { AuthScreen } from './AuthScreen';
+import { Button, Card, Choice, confirm, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -31,14 +40,206 @@ export function registrationLabel(season: Season) {
 
 export const seasonDates = (season: Season) => `${mediumDate(season.startDate)} – ${mediumDate(season.endDate)}`;
 
-export function LeagueScreen({ slug, goTo }: { slug: string; goTo: (path: string) => void }) {
+// Like "Registered" or "On the waitlist (#3)".
+export const registrationStatus = (r: Pick<Registration, 'status' | 'waitlistPosition'>) =>
+  r.status === 'waitlisted' ? `On the waitlist (#${r.waitlistPosition})` : 'Registered';
+
+// A grade typed as a number or K: 0 for kindergarten, or null if it isn't one.
+export function typedGrade(text: string) {
+  const value = text.trim().toLowerCase();
+  if (value === 'k') return 0;
+  return /^\d{1,2}$/.test(value) && Number(value) <= 12 ? Number(value) : null;
+}
+
+function SignUpForm({
+  league,
+  season,
+  people,
+  onDone,
+  onCancel,
+}: {
+  league: League;
+  season: Season;
+  // Who can still be signed up for this season.
+  people: Registerable[];
+  onDone: (note: string) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTheme();
+  const [playerId, setPlayerId] = useState(people[0]?.id ?? 0);
+  const [gender, setGender] = useState<'male' | 'female' | ''>('');
+  const [birthDate, setBirthDate] = useState('');
+  const [grade, setGrade] = useState('');
+  const [divisionId, setDivisionId] = useState(0);
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  if (people.length === 0) {
+    return (
+      <View style={{ marginTop: 12, gap: 8 }}>
+        <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>
+          Everyone you can sign up is already signed up. To sign up a child, add them on the Players page first.
+        </Text>
+        <View style={{ flexDirection: 'row' }}>
+          <Button label="Close" kind="secondary" onPress={onCancel} />
+        </View>
+      </View>
+    );
+  }
+
+  const player = people.find((p) => p.id === playerId) ?? people[0];
+  const name = player.isYou ? 'you' : player.name.split(' ')[0];
+  const method = league.divisionMethod;
+  // Adults without a date of birth on their account give it here. A youth's is on their profile.
+  const asksBirthDate = method !== 'grade' && !player.birthDate && player.type !== 'youth';
+  const missingYouthBirthDate = method !== 'grade' && !player.birthDate && player.type === 'youth';
+  const typedBirthDate = asksBirthDate ? toIsoDate(birthDate) : player.birthDate;
+  const value = placementValue(method, season, typedBirthDate, method === 'grade' ? typedGrade(grade) : null);
+  const fitting = value === null ? [] : season.divisions.filter((d) => fitsDivision(d, value));
+  const division = fitting.find((d) => d.id === divisionId);
+  const divisionFull = !!division && division.spotsLeft !== null && division.spotsLeft <= 0;
+  const leagueGender = LEAGUE_GENDERS.find((g) => g.key === league.gender)!.label.toLowerCase();
+  const youth = player.type === 'youth';
+
+  const choose = (id: number) => {
+    setPlayerId(id);
+    setDivisionId(0);
+  };
+
+  const submit = async () => {
+    if (league.gender !== 'coed' && !gender) {
+      setError(`Say whether ${name === 'you' ? 'you are' : `${name} is`} a ${youth ? 'boy or a girl' : 'man or a woman'}.`);
+      return;
+    }
+    if (!division) {
+      setError('Choose a division.');
+      return;
+    }
+    const fields: RegistrationFields = {
+      playerId: player.id,
+      divisionId: division.id,
+      notes,
+      ...(gender && { gender }),
+      ...(asksBirthDate && typedBirthDate && { birthDate: typedBirthDate }),
+      ...(method === 'grade' && { grade: typedGrade(grade)! }),
+    };
+    setBusy(true);
+    setError(null);
+    try {
+      const saved = await api.signUpForSeason(season.id, fields);
+      const who = player.isYou ? 'You are' : `${player.name.split(' ')[0]} is`;
+      onDone(
+        saved.status === 'waitlisted'
+          ? `${division.name} is full, so ${who.toLowerCase()} #${saved.waitlistPosition} on its waitlist. The league will let you know if a spot opens.`
+          : `${who} signed up for ${division.name}.`,
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const label = { color: t.mutedStrong, fontWeight: '600' as const, marginBottom: 4 };
+  return (
+    <View style={{ marginTop: 12 }}>
+      <Message text={error} />
+      <Text style={label}>Who's playing?</Text>
+      <Choice options={people.map((p) => ({ key: String(p.id), label: p.isYou ? `${p.name} (you)` : p.name }))} value={String(player.id)} onChange={(id) => choose(Number(id))} />
+
+      {league.gender !== 'coed' && (
+        <>
+          <Text style={label}>This league is for {leagueGender}. {name === 'you' ? 'Are you' : `Is ${name}`} a…</Text>
+          <Choice
+            options={[
+              { key: 'male' as const, label: youth ? 'Boy' : 'Man' },
+              { key: 'female' as const, label: youth ? 'Girl' : 'Woman' },
+            ]}
+            value={gender}
+            onChange={setGender}
+          />
+        </>
+      )}
+
+      {missingYouthBirthDate && <Message text={`Add ${name}'s date of birth on the Players page first, so we can find their division.`} />}
+      {asksBirthDate && (
+        <Field label="Your date of birth" value={birthDate} onChangeText={(v) => setBirthDate(typeDate(v))} placeholder="MM/DD/YYYY" inputMode="numeric" />
+      )}
+      {method === 'grade' && (
+        <Field
+          label={`What grade ${name === 'you' ? 'are you' : `is ${name}`} in?`}
+          value={grade}
+          onChangeText={setGrade}
+          placeholder="5"
+          hint="K for kindergarten."
+          maxLength={2}
+        />
+      )}
+
+      <Text style={label}>Division</Text>
+      {value === null ? (
+        <Text style={{ color: t.muted, marginBottom: 12 }}>
+          {method === 'grade' ? 'Enter the grade to see the divisions.' : 'Enter the date of birth to see the divisions.'}
+        </Text>
+      ) : fitting.length === 0 ? (
+        <Text style={{ color: t.muted, marginBottom: 12 }}>None of this season's divisions fit {name}.</Text>
+      ) : (
+        <Choice
+          options={fitting.map((d) => {
+            const spots = divisionSpotsLabel(league.teamMode, d);
+            return { key: String(d.id), label: spots ? `${d.name} (${spots.toLowerCase()})` : d.name };
+          })}
+          value={division ? String(division.id) : ''}
+          onChange={(id) => setDivisionId(Number(id))}
+        />
+      )}
+      {divisionFull && (
+        <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
+          {division!.name} is full. Signing up puts {name === 'you' ? 'you' : name} on its waitlist, and the league decides who gets the next spot.
+        </Text>
+      )}
+
+      <Field
+        label="Requests (optional)"
+        value={notes}
+        onChangeText={setNotes}
+        multiline
+        numberOfLines={3}
+        maxLength={2000}
+        hint="Like a coach or teammate you'd like. Only the league's admins see this."
+      />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button label={divisionFull ? 'Join the waitlist' : 'Sign up'} onPress={submit} busy={busy} disabled={missingYouthBirthDate} />
+        <Button label="Cancel" kind="secondary" onPress={onCancel} />
+      </View>
+    </View>
+  );
+}
+
+export function LeagueScreen({
+  slug,
+  user,
+  onSignedIn,
+  goTo,
+}: {
+  slug: string;
+  user: ApiUser | null;
+  onSignedIn: (user: ApiUser) => void;
+  goTo: (path: string) => void;
+}) {
   const { t } = useTheme();
   const [league, setLeague] = useState<League | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The season whose sign-up form (or login, when logged out) is open.
+  const [signingUp, setSigningUp] = useState<number | null>(null);
+  const [note, setNote] = useState<{ seasonId: number; text: string; kind: 'error' | 'success' } | null>(null);
 
+  const load = () => api.league(slug).then(setLeague, (e) => setError(errorText(e)));
+  // Again after logging in, for who you can sign up.
   useEffect(() => {
-    api.league(slug).then(setLeague, (e) => setError(errorText(e)));
-  }, [slug]);
+    load();
+  }, [slug, user?.id]);
 
   useEffect(() => {
     if (league && typeof document !== 'undefined') document.title = league.name;
@@ -52,8 +253,21 @@ export function LeagueScreen({ slug, goTo }: { slug: string; goTo: (path: string
     );
   }
 
+  const withdraw = async (r: Registration, season: Season) => {
+    const who = r.player.id === user?.id ? 'your' : `${r.player.firstName}'s`;
+    if (!(await confirm(`Withdraw ${who} sign-up for ${season.name}?`, 'Withdraw'))) return;
+    try {
+      await api.withdrawRegistration(r.id);
+      setNote({ seasonId: season.id, text: 'Withdrawn.', kind: 'success' });
+      load();
+    } catch (e) {
+      setNote({ seasonId: season.id, text: errorText(e), kind: 'error' });
+    }
+  };
+
   const line = { color: t.mutedStrong, marginTop: 4, lineHeight: 20 };
   const gender = LEAGUE_GENDERS.find((g) => g.key === league.gender)!.label;
+  const row = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.grid };
 
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
@@ -75,28 +289,82 @@ export function LeagueScreen({ slug, goTo }: { slug: string; goTo: (path: string
           <Text style={{ color: t.muted }}>No seasons yet.</Text>
         </Card>
       )}
-      {league.seasons.map((season) => (
-        <Card key={season.id} title={season.name}>
-          <Text style={{ color: t.text }}>{seasonDates(season)}</Text>
-          <Text style={[line, { fontWeight: '600', color: season.registrationOpen ? '#2b8a3e' : t.mutedStrong }]}>
-            {registrationLabel(season)}
-          </Text>
-          {season.divisions.length > 0 && (
-            <View style={{ marginTop: 12 }}>
-              {season.divisions.map((d) => {
-                const spots = divisionSpotsLabel(league.teamMode, d);
-                return (
-                  <View key={d.id} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.grid }}>
-                    <Text style={{ color: t.heading, fontWeight: '700', minWidth: 120 }}>{d.name}</Text>
-                    <Text style={{ flex: 1, minWidth: 160, color: t.mutedStrong }}>{divisionRange(league.divisionMethod, season, d)}</Text>
-                    {spots && <Text style={{ color: spots === 'Full' ? '#c92a2a' : '#2b8a3e', fontWeight: '600' }}>{spots}</Text>}
+      {league.seasons.map((season) => {
+        const mine = (league.yourRegistrations ?? []).filter((r) => r.seasonId === season.id);
+        const left = (league.youCanRegister ?? []).filter((p) => !mine.some((r) => r.player.id === p.id));
+        const canSignUp = season.registrationOpen && league.teamMode === 'league_teams' && season.divisions.length > 0;
+        return (
+          <Card key={season.id} title={season.name}>
+            <Text style={{ color: t.text }}>{seasonDates(season)}</Text>
+            <Text style={[line, { fontWeight: '600', color: season.registrationOpen ? '#2b8a3e' : t.mutedStrong }]}>
+              {registrationLabel(season)}
+            </Text>
+            {season.divisions.length > 0 && (
+              <View style={{ marginTop: 12 }}>
+                {season.divisions.map((d) => {
+                  const spots = divisionSpotsLabel(league.teamMode, d);
+                  return (
+                    <View key={d.id} style={row}>
+                      <Text style={{ color: t.heading, fontWeight: '700', minWidth: 120 }}>{d.name}</Text>
+                      <Text style={{ flex: 1, minWidth: 160, color: t.mutedStrong }}>{divisionRange(league.divisionMethod, season, d)}</Text>
+                      {spots && <Text style={{ color: spots.startsWith('Full') ? '#c92a2a' : '#2b8a3e', fontWeight: '600' }}>{spots}</Text>}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+
+            {mine.length > 0 && (
+              <View style={{ marginTop: 16 }}>
+                <Text style={{ fontWeight: '700', color: t.heading, marginBottom: 4 }}>Your sign-ups</Text>
+                {mine.map((r) => (
+                  <View key={r.id} style={row}>
+                    <Text style={{ flex: 1, minWidth: 200, color: t.text }}>
+                      {r.player.id === user?.id ? 'You' : r.player.firstName} · {season.divisions.find((d) => d.id === r.divisionId)?.name} ·{' '}
+                      <Text style={{ fontWeight: '600', color: r.status === 'waitlisted' ? '#8a5a00' : '#2b8a3e' }}>{registrationStatus(r)}</Text>
+                    </Text>
+                    <Button label="Withdraw" kind="secondary" onPress={() => withdraw(r, season)} />
                   </View>
-                );
-              })}
-            </View>
-          )}
-        </Card>
-      ))}
+                ))}
+              </View>
+            )}
+
+            {note?.seasonId === season.id && (
+              <View style={{ marginTop: 12 }}>
+                <Message text={note.text} kind={note.kind} />
+              </View>
+            )}
+            {canSignUp &&
+              (signingUp !== season.id ? (
+                <View style={{ flexDirection: 'row', marginTop: 12 }}>
+                  <Button
+                    label="Sign up"
+                    onPress={() => {
+                      setNote(null);
+                      setSigningUp(season.id);
+                    }}
+                  />
+                </View>
+              ) : !user ? (
+                <View style={{ marginTop: 12 }}>
+                  <AuthScreen onSignedIn={onSignedIn} intro={`Log in or create an account to sign up for ${league.name}.`} />
+                </View>
+              ) : (
+                <SignUpForm
+                  league={league}
+                  season={season}
+                  people={left}
+                  onCancel={() => setSigningUp(null)}
+                  onDone={(text) => {
+                    setSigningUp(null);
+                    setNote({ seasonId: season.id, text, kind: 'success' });
+                    load();
+                  }}
+                />
+              ))}
+          </Card>
+        );
+      })}
     </View>
   );
 }

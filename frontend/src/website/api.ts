@@ -285,6 +285,8 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // guardian_request: a player asks you to be their parent or guardian. guardian_request_answered: they answered you.
 // parent_invite: a coach or parent listed your email or phone as a youth's parent's.
 // parent_removed: another of your youth's parents or guardians removed them from their players.
+// league_*: about your (or your child's) league sign-up: signed up, on the waitlist, let in from it, moved to another
+// division, or withdrawn by the league.
 export type AppNotification = {
   id: number;
   kind:
@@ -297,7 +299,12 @@ export type AppNotification = {
     | 'guardian_request'
     | 'guardian_request_answered'
     | 'parent_invite'
-    | 'parent_removed';
+    | 'parent_removed'
+    | 'league_registered'
+    | 'league_waitlisted'
+    | 'league_let_in'
+    | 'league_moved'
+    | 'league_withdrawn';
   read: boolean;
   createdAt: number;
   coachRequest: CoachRequest | null;
@@ -306,6 +313,7 @@ export type AppNotification = {
   guardianRequest: GuardianRequest | null;
   parentInvite: ParentInviteNotice | null;
   parentRemoved: { youth: ApiUser; removedBy: ApiUser } | null;
+  registration: RegistrationNotice | null;
 };
 
 // An invite to be a youth's parent, as shown on Notifications. id is null once it can't be answered.
@@ -474,7 +482,10 @@ export type Division = {
   high: number | null;
   // How many can join: players when the league makes the teams, or teams when teams apply. Null for no limit.
   spots: number | null;
+  // Below zero when admins let in more than the spots.
   spotsLeft: number | null;
+  // How many are waiting for a spot.
+  waitlisted: number;
   // What the league's admins chose: true or false, or null to follow the league.
   scoresSetting: boolean | null;
   standingsSetting: boolean | null;
@@ -509,6 +520,48 @@ export type League = {
   showStandings: boolean;
   youRun: boolean;
   seasons: Season[];
+  // Logged in: who you can sign up (yourself if you play, and your children), and their sign-ups in this league.
+  youCanRegister?: Registerable[];
+  yourRegistrations?: Registration[];
+};
+
+export type Registerable = { id: number; name: string; type: UserType; birthDate: string | null; isYou: boolean };
+
+// A player signed up for a season. Admins also get what the player was placed by, the notes, and who signed them up.
+export type Registration = {
+  id: number;
+  seasonId: number;
+  divisionId: number;
+  player: ApiUser;
+  status: 'registered' | 'waitlisted';
+  // 1 for the first on the waitlist; null when they aren't on it.
+  waitlistPosition: number | null;
+  createdAt: number;
+  birthDate?: string | null;
+  grade?: number | null;
+  gender?: 'male' | 'female' | null;
+  notes?: string;
+  registeredBy?: { name: string; email: string | null; phone: string | null };
+};
+
+export type RegistrationFields = {
+  playerId: number;
+  divisionId: number;
+  birthDate?: string;
+  grade?: number;
+  gender?: 'male' | 'female';
+  notes: string;
+};
+
+// A registration as a notification shows it.
+export type RegistrationNotice = {
+  id: number;
+  status: 'registered' | 'waitlisted' | 'withdrawn';
+  waitlistPosition: number | null;
+  player: ApiUser;
+  league: { slug: string; name: string };
+  season: string;
+  division: string;
 };
 
 export type LeagueSettings = Partial<Pick<League, 'name' | 'description' | 'teamMode' | 'divisionMethod' | 'gender' | 'showScores' | 'showStandings'>>;
@@ -522,13 +575,25 @@ export type DivisionFields = {
   showStandings: boolean | null;
 };
 
-// Like "12 spots left", "3 team spots left", or "Full". Null when there's no limit.
-export function divisionSpotsLabel(teamMode: TeamMode, d: Pick<Division, 'spotsLeft'>) {
+// Like "12 spots left", "3 team spots left", or "Full · 4 on the waitlist". Null when there's no limit.
+export function divisionSpotsLabel(teamMode: TeamMode, d: Pick<Division, 'spotsLeft' | 'waitlisted'>) {
   if (d.spotsLeft === null) return null;
-  if (d.spotsLeft <= 0) return 'Full';
+  if (d.spotsLeft <= 0) return d.waitlisted ? `Full · ${d.waitlisted} on the waitlist` : 'Full';
   const kind = teamMode === 'applications' ? 'team ' : '';
   return `${d.spotsLeft} ${kind}${d.spotsLeft === 1 ? 'spot' : 'spots'} left`;
 }
+
+// What a player is placed by, matching the server: their age on the season's cutoff date, their birth year, or
+// their grade. Null when it isn't known yet.
+export function placementValue(method: DivisionMethod, season: Pick<Season, 'ageCutoff'>, birthDate: string | null, grade: number | null) {
+  if (method === 'grade') return grade;
+  if (!birthDate) return null;
+  if (method === 'birth_year') return Number(birthDate.slice(0, 4));
+  return season.ageCutoff ? ageOn(birthDate, new Date(`${season.ageCutoff}T12:00:00`)) : null;
+}
+
+export const fitsDivision = (d: Pick<Division, 'low' | 'high'>, value: number) =>
+  (d.low === null || value >= d.low) && (d.high === null || value <= d.high);
 
 export const leaguePath = (slug: string) => `/league/${slug}`;
 
@@ -701,6 +766,11 @@ export const api = {
   addDivision: (seasonId: number, fields: DivisionFields) => call<Division>(`/api/seasons/${seasonId}/divisions/`, fields),
   editDivision: (id: number, fields: DivisionFields) => call<Division>(`/api/divisions/${id}/`, fields, 'PUT'),
   removeDivision: (id: number) => call<void>(`/api/divisions/${id}/`, undefined, 'DELETE'),
+  signUpForSeason: (seasonId: number, fields: RegistrationFields) => call<Registration>(`/api/seasons/${seasonId}/registrations/`, fields),
+  registrations: (seasonId: number) => call<Registration[]>(`/api/seasons/${seasonId}/registrations/`),
+  updateRegistration: (id: number, fields: { divisionId?: number; status?: 'registered' }) =>
+    call<Registration>(`/api/registrations/${id}/`, fields, 'PUT'),
+  withdrawRegistration: (id: number) => call<void>(`/api/registrations/${id}/`, undefined, 'DELETE'),
   events: () => call<CoachEvent[]>('/api/events/'),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
   editEvent: (id: number, fields: EventFields) => call<CoachEvent>(`/api/events/${id}/`, fields, 'PUT'),

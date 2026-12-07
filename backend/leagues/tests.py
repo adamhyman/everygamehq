@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -127,3 +127,132 @@ class LeagueTests(TestCase):
         league.slug = ' EastSide '
         league.clean()
         self.assertEqual(league.slug, 'eastside')
+
+
+
+
+class RegistrationTests(TestCase):
+    def setUp(self):
+        from accounts.models import Link
+        from sync.models import next_version
+
+        self.admin = User.objects.create_user('admin@example.com', None, first_name='Ann', is_coach=True)
+        self.parent = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True)
+        self.grandma = User.objects.create_user('gran@example.com', None, first_name='Gran', is_parent=True)
+        self.coach = User.objects.create_user('cam@example.com', None, first_name='Cam', is_coach=True)
+        self.kid = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
+        self.kid2 = User.objects.create_user(None, None, first_name='Lee', type=User.Type.YOUTH, birth_date=date(2015, 1, 1))
+        for manager, member, role in [
+            (self.parent, self.kid, Link.Role.PARENT), (self.grandma, self.kid, Link.Role.PARENT),
+            (self.parent, self.kid2, Link.Role.PARENT), (self.coach, self.kid, Link.Role.COACH),
+        ]:
+            Link.objects.create(manager=manager, member=member, role=role, updated_at=timezone.now(), version=next_version())
+        self.league = League.objects.create(name='Westside Hoops', slug='westside')
+        self.league.admins.add(self.admin)
+        self.season = self.league.seasons.create(
+            name='Winter 2027', start_date=date(2027, 1, 9), end_date=date(2027, 3, 20), age_cutoff=date(2026, 8, 31)
+        )
+        # Kim and Lee are both 11 on the cutoff date.
+        self.u12 = self.season.divisions.create(name='U12', low=10, high=11, spots=1)
+        self.u14 = self.season.divisions.create(name='U14', low=12, high=13)
+
+    def register(self, user, player, division=None, expect=201, **fields):
+        body = {'playerId': player.id, 'divisionId': (division or self.u12).id} | fields
+        res = client_for(user).post(f'/api/seasons/{self.season.id}/registrations/', body, format='json')
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def kinds(self, user):
+        return [n['kind'] for n in client_for(user).get('/api/notifications/').data['notifications']]
+
+    def test_family_signs_up_and_a_full_division_has_a_waitlist(self):
+        first = self.register(self.parent, self.kid, notes='Please put Kim with Coach Lee')
+        self.assertEqual((first['status'], first['waitlistPosition']), ('registered', None))
+        # Every family member hears about it.
+        self.assertEqual((self.kinds(self.parent), self.kinds(self.grandma)), (['league_registered'], ['league_registered']))
+        second = self.register(self.parent, self.kid2)
+        self.assertEqual((second['status'], second['waitlistPosition']), ('waitlisted', 1))
+        division = APIClient().get('/api/leagues/westside/').data['seasons'][0]['divisions'][0]
+        self.assertEqual((division['spotsLeft'], division['waitlisted']), (0, 1))
+        # Not twice in a season.
+        self.assertIn('already signed up', self.register(self.grandma, self.kid, self.u12, expect=400)['error'])
+
+    def test_who_can_sign_up_whom(self):
+        # Coaches can't sign up the players they coach, and parents who don't play can't sign up themselves.
+        self.register(self.coach, self.kid, expect=403)
+        self.register(self.parent, self.parent, expect=403)
+        player = User.objects.create_user('pat@example.com', None, first_name='Pat', is_player=True)
+        League.objects.update(division_method='birth_year')
+        self.u14.low, self.u14.high = 1990, 2000
+        self.u14.save()
+        self.assertEqual(self.register(player, player, self.u14, expect=400)['error'], 'Enter your date of birth.')
+        self.assertEqual(self.register(player, player, self.u14, birthDate='1995-06-01')['status'], 'registered')
+        page = client_for(self.parent).get('/api/leagues/westside/').data
+        self.assertEqual([p['name'] for p in page['youCanRegister']], ['Kim', 'Lee'])
+
+    def test_only_divisions_the_player_fits(self):
+        self.assertIn("will be 11 on the cutoff date, which doesn't fit U14", self.register(self.parent, self.kid, self.u14, expect=400)['error'])
+        League.objects.update(division_method='grade')
+        self.assertIn('Enter the grade', self.register(self.parent, self.kid, expect=400)['error'])
+        self.u12.low, self.u12.high = 5, 6
+        self.u12.save()
+        self.assertIn("grade 4, which doesn't fit", self.register(self.parent, self.kid, grade=4, expect=400)['error'])
+        self.assertEqual(self.register(self.parent, self.kid, grade=5)['status'], 'registered')
+
+    def test_boys_or_girls_only_leagues(self):
+        League.objects.update(gender='female')
+        self.assertIn('boy or a girl', self.register(self.parent, self.kid, expect=400)['error'])
+        self.assertIn('is for girls or women only', self.register(self.parent, self.kid, gender='male', expect=400)['error'])
+        self.register(self.parent, self.kid, gender='female')
+
+    def test_closed_sign_ups(self):
+        self.season.registration_closes = timezone.localdate() - timedelta(days=1)
+        self.season.save()
+        self.assertIn('closed', self.register(self.parent, self.kid, expect=400)['error'])
+
+    def test_admins_see_notes_and_decide_who_comes_off_the_waitlist(self):
+        self.register(self.parent, self.kid, notes='With Coach Lee')
+        waiting = self.register(self.parent, self.kid2)
+        self.assertEqual(client_for(self.parent).get(f'/api/seasons/{self.season.id}/registrations/').status_code, 403)
+        signed_up = client_for(self.admin).get(f'/api/seasons/{self.season.id}/registrations/').data
+        self.assertEqual([(r['player']['firstName'], r['notes'], r['registeredBy']['email']) for r in signed_up][0], ('Kim', 'With Coach Lee', 'sam@example.com'))
+        # The family can't let themselves in.
+        self.assertEqual(client_for(self.parent).put(f'/api/registrations/{waiting["id"]}/', {'status': 'registered'}, format='json').status_code, 403)
+        res = client_for(self.admin).put(f'/api/registrations/{waiting["id"]}/', {'status': 'registered'}, format='json')
+        self.assertEqual((res.data['status'], res.data['waitlistPosition']), ('registered', None))
+        self.assertIn('league_let_in', self.kinds(self.parent))
+        # Admins can go past a division's spots.
+        self.assertEqual(APIClient().get('/api/leagues/westside/').data['seasons'][0]['divisions'][0]['spotsLeft'], -1)
+
+    def test_admins_move_players_between_divisions(self):
+        reg = self.register(self.parent, self.kid)
+        res = client_for(self.admin).put(f'/api/registrations/{reg["id"]}/', {'divisionId': self.u14.id}, format='json')
+        self.assertEqual(res.data['divisionId'], self.u14.id)
+        self.assertIn('league_moved', self.kinds(self.parent))
+        # Not to another season's division.
+        other = self.league.seasons.create(name='Spring', start_date=date(2027, 4, 1), end_date=date(2027, 6, 1))
+        elsewhere = other.divisions.create(name='U12')
+        self.assertEqual(client_for(self.admin).put(f'/api/registrations/{reg["id"]}/', {'divisionId': elsewhere.id}, format='json').status_code, 400)
+
+    def test_withdrawing(self):
+        reg = self.register(self.parent, self.kid)
+        # The family withdraws without being told about it; they can sign up again.
+        self.assertEqual(client_for(self.grandma).delete(f'/api/registrations/{reg["id"]}/').status_code, 204)
+        reg = self.register(self.parent, self.kid)
+        self.assertEqual(client_for(self.coach).delete(f'/api/registrations/{reg["id"]}/').status_code, 404)
+        # The league withdrawing them tells the family.
+        self.assertEqual(client_for(self.admin).delete(f'/api/registrations/{reg["id"]}/').status_code, 204)
+        self.assertIn('league_withdrawn', self.kinds(self.parent))
+
+    def test_seasons_and_divisions_with_players_stay(self):
+        self.register(self.parent, self.kid)
+        self.assertIn('Move them to another', client_for(self.admin).delete(f'/api/divisions/{self.u12.id}/').data['error'])
+        self.assertIn("can't be removed", client_for(self.admin).delete(f'/api/seasons/{self.season.id}/').data['error'])
+
+    def test_families_see_their_registrations_on_the_league_page(self):
+        self.register(self.parent, self.kid)
+        self.register(self.parent, self.kid2)
+        mine = client_for(self.grandma).get('/api/leagues/westside/').data['yourRegistrations']
+        self.assertEqual([(r['player']['firstName'], r['status']) for r in mine], [('Kim', 'registered')])
+        self.assertNotIn('notes', mine[0])
+        self.assertNotIn('yourRegistrations', APIClient().get('/api/leagues/westside/').data)

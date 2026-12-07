@@ -181,6 +181,46 @@ function Item({
     );
   }
 
+  const reg = n.registration;
+  if (reg) {
+    const player = reg.player.id === user.id ? 'You' : reg.player.firstName || fullName(reg.player);
+    const league = <Bold>{reg.league.name}</Bold>;
+    const where = (
+      <>
+        {league} {reg.season}
+      </>
+    );
+    const texts: Partial<Record<AppNotification['kind'], React.ReactNode>> = {
+      league_registered: (
+        <>
+          {player} {player === 'You' ? 'are' : 'is'} signed up for <Bold>{reg.division}</Bold> in {where}.
+        </>
+      ),
+      league_waitlisted: (
+        <>
+          <Bold>{reg.division}</Bold> in {where} is full, so {player === 'You' ? 'you are' : `${player} is`} on its waitlist.
+          {reg.status === 'waitlisted' ? ` ${player === 'You' ? 'You are' : 'They are'} #${reg.waitlistPosition} in line.` : ''}
+        </>
+      ),
+      league_let_in: (
+        <>
+          A spot opened: {player} {player === 'You' ? 'are' : 'is'} now signed up for <Bold>{reg.division}</Bold> in {where}.
+        </>
+      ),
+      league_moved: (
+        <>
+          {league} moved {player === 'You' ? 'you' : player} to <Bold>{reg.division}</Bold> for {reg.season}.
+        </>
+      ),
+      league_withdrawn: (
+        <>
+          {league} withdrew {player === 'You' ? 'your' : `${player}'s`} sign-up for {reg.season}.
+        </>
+      ),
+    };
+    return <Text style={body}>{texts[n.kind]}</Text>;
+  }
+
   const f = n.friendship;
   if (f && n.kind === 'friend_request') {
     const waiting = f.status === 'pending' && f.fromApproved;

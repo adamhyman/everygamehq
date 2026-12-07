@@ -366,6 +366,13 @@ class Notification(models.Model):
         PARENT_INVITE = 'parent_invite', 'Parent invite'
         # To a youth's other parents and guardians: one of them removed the youth from their players.
         PARENT_REMOVED = 'parent_removed', 'Parent removed a youth'
+        # To a player's family (or an adult player): about their league registration. They signed up, went on the
+        # waitlist, were let in from it, were moved to another division, or were withdrawn by the league.
+        LEAGUE_REGISTERED = 'league_registered', 'Registered for a league'
+        LEAGUE_WAITLISTED = 'league_waitlisted', 'On a league waitlist'
+        LEAGUE_LET_IN = 'league_let_in', 'Let in from a league waitlist'
+        LEAGUE_MOVED = 'league_moved', 'Moved to another division'
+        LEAGUE_WITHDRAWN = 'league_withdrawn', 'Withdrawn by the league'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -386,6 +393,7 @@ class Notification(models.Model):
     invited_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     # For a parent who removed a youth: who it was. youth is the youth they removed.
     removed_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    registration = models.ForeignKey('leagues.Registration', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -411,6 +419,7 @@ class Notification(models.Model):
                 {'youth': self.youth.to_json(full=False), 'removedBy': self.removed_by.to_json(full=False)}
                 if self.kind == self.Kind.PARENT_REMOVED else None
             ),
+            'registration': self.registration.notice_json() if self.registration else None,
         }
 
     def parent_invite_json(self):

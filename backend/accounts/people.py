@@ -284,6 +284,7 @@ def notifications(request):
         'media_tag__person', 'media_tag__tagged_by', 'media_tag__media__uploaded_by',
         'guardian_request__player', 'guardian_request__parent',
         'youth', 'invited_by', 'parent_invite__youth',
+        'registration__season__league', 'registration__division', 'registration__player',
     )
     return Response({
         'notifications': [n.to_json() for n in mine[:100]],

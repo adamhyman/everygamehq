@@ -8,4 +8,6 @@ urlpatterns = [
     path('seasons/<int:season_id>/', views.season),
     path('seasons/<int:season_id>/divisions/', views.divisions),
     path('divisions/<int:division_id>/', views.division),
+    path('seasons/<int:season_id>/registrations/', views.registrations),
+    path('registrations/<int:registration_id>/', views.registration),
 ]

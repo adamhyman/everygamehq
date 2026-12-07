@@ -199,7 +199,7 @@ export default function Website() {
         onOpenPlayers={() => show('players')}
       />
     );
-  else if (league && !league.manage) page = <LeagueScreen key={league.slug} slug={league.slug} goTo={goTo} />;
+  else if (league && !league.manage) page = <LeagueScreen key={league.slug} slug={league.slug} user={user} onSignedIn={setUser} goTo={goTo} />;
   else if (league && user) page = <LeagueManageScreen key={league.slug} slug={league.slug} goTo={goTo} />;
   else if (league) page = <AuthScreen onSignedIn={setUser} intro="Log in to manage your league." />;
   else if (eventKey !== null) page = <EventScreen key={eventKey} eventKey={eventKey} user={user} onSignedIn={setUser} />;

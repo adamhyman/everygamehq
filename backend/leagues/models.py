@@ -5,7 +5,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
 
-from accounts.models import normalize_link_name
+from accounts.models import normalize_link_name, public_json
 from tracker.sports import BASKETBALL, SPORTS
 
 # What a division's range can be, for each way of dividing players. Grade 0 is kindergarten.
@@ -110,8 +110,18 @@ class Division(models.Model):
 
     @property
     def spots_left(self):
-        """How many more can join, or None with no limit."""
-        return self.spots
+        """How many more can join, or None with no limit. Below zero if admins let in more than it has."""
+        if self.spots is None:
+            return None
+        return self.spots - self.registrations.filter(status=Registration.Status.REGISTERED).count()
+
+    @property
+    def waitlisted(self):
+        return self.registrations.filter(status=Registration.Status.WAITLISTED).count()
+
+    def fits(self, value):
+        """Whether a player's age, birth year, or grade (by the league's method) is in this division's range."""
+        return (self.low is None or value >= self.low) and (self.high is None or value <= self.high)
 
     @property
     def scores_shown(self):
@@ -120,3 +130,67 @@ class Division(models.Model):
     @property
     def standings_shown(self):
         return self.season.league.show_standings if self.show_standings is None else self.show_standings
+
+
+class Registration(models.Model):
+    """A player signed up for a season: a youth by their family, or an adult by themselves. When their division is
+    full they go on its waitlist, in sign-up order, until an admin lets them in."""
+
+    class Status(models.TextChoices):
+        REGISTERED = 'registered', 'Registered'
+        WAITLISTED = 'waitlisted', 'On the waitlist'
+        WITHDRAWN = 'withdrawn', 'Withdrawn'
+
+    class Gender(models.TextChoices):
+        MALE = 'male', 'Boy or man'
+        FEMALE = 'female', 'Girl or woman'
+
+    season = models.ForeignKey(Season, on_delete=models.CASCADE, related_name='registrations')
+    division = models.ForeignKey(Division, on_delete=models.CASCADE, related_name='registrations')
+    player = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='league_registrations')
+    registered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    # Only what the league's division method needs, as it was at sign-up: the date of birth (by age or birth year;
+    # a youth's comes from their profile), or the school grade (0 for kindergarten).
+    birth_date = models.DateField(null=True, blank=True)
+    grade = models.SmallIntegerField(null=True, blank=True)
+    # Only asked when the league isn't coed.
+    gender = models.CharField(max_length=10, choices=Gender.choices, blank=True)
+    # Requests from the family, like a coach they'd like. Only the league's admins see them.
+    notes = models.TextField(blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['season', 'player'], condition=~models.Q(status='withdrawn'), name='one_registration_per_season',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.player} in {self.division} ({self.status})'
+
+    def notice_json(self):
+        """What a notification about it shows."""
+        league = self.season.league
+        return {
+            'id': self.id,
+            'status': self.status,
+            'waitlistPosition': self.waitlist_position,
+            'player': public_json(self.player),
+            'league': {'slug': league.slug, 'name': league.name},
+            'season': self.season.name,
+            'division': self.division.name,
+        }
+
+    @property
+    def waitlist_position(self):
+        """1 for the first on the waitlist, or None when they aren't on it."""
+        if self.status != self.Status.WAITLISTED:
+            return None
+        earlier = self.division.registrations.filter(status=self.Status.WAITLISTED).filter(
+            models.Q(created_at__lt=self.created_at) | models.Q(created_at=self.created_at, id__lt=self.id)
+        )
+        return earlier.count() + 1

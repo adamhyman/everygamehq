@@ -9,10 +9,12 @@ import {
   ApiError,
   DIVISION_METHODS,
   divisionRange,
+  fullName,
   gradeLabel,
   LEAGUE_GENDERS,
   leaguePath,
   mediumDate,
+  placementValue,
   showDate,
   TEAM_MODES,
   toIsoDate,
@@ -21,6 +23,7 @@ import {
   type DivisionFields,
   type DivisionMethod,
   type League,
+  type Registration,
   type Season,
   type SeasonFields,
 } from './api';
@@ -274,6 +277,148 @@ function DivisionForm({
   );
 }
 
+// What a sign-up was placed by, like "Age 11 on Aug 31, 2026", "Born 2015", or "Grade K".
+function placedBy(league: League, season: Season, r: Registration) {
+  const value = placementValue(league.divisionMethod, season, r.birthDate ?? null, r.grade ?? null);
+  if (value === null) return null;
+  if (league.divisionMethod === 'age') return `Age ${value} on ${mediumDate(season.ageCutoff!)}`;
+  if (league.divisionMethod === 'birth_year') return `Born ${value}`;
+  return `Grade ${gradeLabel(value)}`;
+}
+
+// Everyone signed up for a season, by division, with each division's waitlist in order. Admins let people in from
+// the waitlist, move them to another division, or withdraw them; the family is told each time.
+function SeasonSignUps({ league, season, onChanged }: { league: League; season: Season; onChanged: () => void }) {
+  const { t } = useTheme();
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState<Registration[] | null>(null);
+  const [moving, setMoving] = useState<number | null>(null);
+  const [note, setNote] = useState<Note>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const load = () => api.registrations(season.id).then(setList, (e) => setNote({ text: errorText(e), kind: 'error' }));
+  useEffect(() => {
+    if (open) load();
+  }, [open, season]);
+
+  const run = async (key: string, action: () => Promise<unknown>, done: string) => {
+    setBusy(key);
+    setNote(null);
+    try {
+      await action();
+      setMoving(null);
+      setNote({ text: done, kind: 'success' });
+      onChanged();
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const withdraw = async (r: Registration) => {
+    const name = r.player.firstName || 'this player';
+    if (!(await confirm(`Withdraw ${name} from ${season.name}? Their family will be told.`, 'Withdraw'))) return;
+    run(`withdraw-${r.id}`, () => api.withdrawRegistration(r.id), `${name} withdrawn.`);
+  };
+
+  if (!open) {
+    return (
+      <View style={{ flexDirection: 'row', marginTop: 12 }}>
+        <Button label="See sign-ups" kind="secondary" onPress={() => setOpen(true)} />
+      </View>
+    );
+  }
+
+  const person = (r: Registration) => {
+    const name = r.player.firstName || 'This player';
+    const details = [placedBy(league, season, r), r.gender === 'male' ? 'Male' : r.gender === 'female' ? 'Female' : null].filter(Boolean);
+    const by = r.registeredBy;
+    return (
+      <View key={r.id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid, gap: 4 }}>
+        <Text style={{ color: t.heading, fontWeight: '700', fontSize: 16 }}>
+          {fullName(r.player)}
+          {r.status === 'waitlisted' && <Text style={{ color: '#8a5a00' }}> · #{r.waitlistPosition} on the waitlist</Text>}
+        </Text>
+        {details.length > 0 && <Text style={{ color: t.mutedStrong }}>{details.join(' · ')}</Text>}
+        {by && (
+          <Text style={{ color: t.muted, fontSize: 13 }}>
+            Signed up by {by.name}
+            {[by.email, by.phone].filter(Boolean).map((c) => ` · ${c}`).join('')}
+          </Text>
+        )}
+        {!!r.notes && (
+          <View style={{ backgroundColor: '#fff3bf', borderRadius: 8, padding: 8, marginTop: 2 }}>
+            <Text style={{ color: '#5c3c00' }}>
+              <Text style={{ fontWeight: '700' }}>Requests: </Text>
+              {r.notes}
+            </Text>
+          </View>
+        )}
+        {moving === r.id ? (
+          <View style={{ marginTop: 4 }}>
+            <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Move {name} to</Text>
+            <Choice
+              options={season.divisions.filter((d) => d.id !== r.divisionId).map((d) => ({ key: String(d.id), label: d.name }))}
+              value=""
+              onChange={(id) =>
+                run(`move-${r.id}`, () => api.updateRegistration(r.id, { divisionId: Number(id) }), `${name} moved to ${season.divisions.find((d) => String(d.id) === id)?.name}.`)
+              }
+            />
+            <View style={{ flexDirection: 'row' }}>
+              <Button label="Cancel" kind="secondary" onPress={() => setMoving(null)} />
+            </View>
+          </View>
+        ) : (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+            {r.status === 'waitlisted' && (
+              <Button label="Let in" onPress={() => run(`let-in-${r.id}`, () => api.updateRegistration(r.id, { status: 'registered' }), `${name} is in.`)} busy={busy === `let-in-${r.id}`} />
+            )}
+            {season.divisions.length > 1 && <Button label="Move" kind="secondary" onPress={() => setMoving(r.id)} />}
+            <Button label="Withdraw" kind="secondary" onPress={() => withdraw(r)} busy={busy === `withdraw-${r.id}`} />
+          </View>
+        )}
+      </View>
+    );
+  };
+
+  return (
+    <View style={{ marginTop: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={{ fontWeight: '700', color: t.heading }}>Sign-ups</Text>
+        <Button label="Hide sign-ups" kind="secondary" onPress={() => setOpen(false)} />
+      </View>
+      {note && <Message text={note.text} kind={note.kind} />}
+      {!list ? (
+        <ActivityIndicator />
+      ) : list.length === 0 ? (
+        <Text style={{ color: t.muted, marginTop: 8 }}>Nobody has signed up yet.</Text>
+      ) : (
+        season.divisions.map((d) => {
+          const registered = list.filter((r) => r.divisionId === d.id && r.status === 'registered');
+          const waiting = list
+            .filter((r) => r.divisionId === d.id && r.status === 'waitlisted')
+            .sort((a, b) => a.waitlistPosition! - b.waitlistPosition!);
+          return (
+            <View key={d.id} style={{ marginTop: 12 }}>
+              <Text style={{ color: t.heading, fontWeight: '700', fontSize: 16 }}>
+                {d.name}{' '}
+                <Text style={{ color: t.mutedStrong, fontWeight: '400', fontSize: 14 }}>
+                  {registered.length}
+                  {d.spots !== null ? ` of ${d.spots}` : ''} signed up{waiting.length ? `, ${waiting.length} on the waitlist` : ''}
+                </Text>
+              </Text>
+              {registered.map(person)}
+              {waiting.length > 0 && <Text style={{ color: '#8a5a00', fontWeight: '700', marginTop: 8 }}>Waitlist</Text>}
+              {waiting.map(person)}
+            </View>
+          );
+        })
+      )}
+    </View>
+  );
+}
+
 // What's being edited: a season ('new' to add one), or a division in a season ('new' to add one).
 type Editing = { season: number | 'new' } | { division: number | 'new'; seasonId: number } | null;
 
@@ -375,6 +520,7 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
               <Button label="Add a division" kind="secondary" onPress={() => setEditing({ division: 'new', seasonId: season.id })} />
             </View>
           )}
+          {season.divisions.length > 0 && <SeasonSignUps league={league} season={season} onChanged={onChanged} />}
         </View>
       ))}
     </Card>

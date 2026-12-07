@@ -8,9 +8,11 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from scheduling.views import parse_date, text_field
+from accounts.models import Link, Notification, User, public_json
+from accounts.profiles import parse_id
+from scheduling.views import age_on, parse_date, text_field
 
-from .models import DIVISION_LIMITS, Division, League, Season
+from .models import DIVISION_LIMITS, Division, League, Registration, Season
 
 
 # The most players or teams a division can have.
@@ -34,6 +36,8 @@ def division_json(division):
         # Players when the league makes the teams, or teams when teams apply. Null for no limit.
         'spots': division.spots,
         'spotsLeft': division.spots_left,
+        # How many are waiting for a spot. Only the count is public.
+        'waitlisted': division.waitlisted,
         # What admins chose: true or false, or null to use the league's setting.
         'scoresSetting': division.show_scores,
         'standingsSetting': division.show_standings,
@@ -62,6 +66,27 @@ def season_json(season):
 
 def league_json(league, viewer):
     seasons = league.seasons.prefetch_related('divisions__season__league')
+    mine = {}
+    if viewer.is_authenticated:
+        people = registerable(viewer)
+        mine = {
+            'youCanRegister': [
+                {
+                    'id': p.id,
+                    'name': p.full_name or 'No name',
+                    'type': p.type,
+                    'birthDate': p.birth_date.isoformat() if p.birth_date else None,
+                    'isYou': p == viewer,
+                }
+                for p in people
+            ],
+            'yourRegistrations': [
+                registration_json(r)
+                for r in Registration.objects.filter(season__league=league, player__in=people)
+                .exclude(status=Registration.Status.WITHDRAWN)
+                .select_related('player', 'division', 'season')
+            ],
+        }
     return {
         'slug': league.slug,
         'name': league.name,
@@ -74,7 +99,7 @@ def league_json(league, viewer):
         'showStandings': league.show_standings,
         'youRun': runs(viewer, league),
         'seasons': [season_json(s) for s in seasons],
-    }
+    } | mine
 
 
 def find_league(slug):
@@ -195,6 +220,8 @@ def season(request, season_id):
     if refused:
         return refused
     if request.method == 'DELETE':
+        if found.registrations.exclude(status=Registration.Status.WITHDRAWN).exists():
+            return error('Players are signed up for this season, so it can\'t be removed.')
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
     try:
@@ -267,6 +294,8 @@ def division(request, division_id):
     if not runs(request.user, found.season.league):
         return error("Only the league's admins can change it.", status.HTTP_403_FORBIDDEN)
     if request.method == 'DELETE':
+        if found.registrations.exclude(status=Registration.Status.WITHDRAWN).exists():
+            return error('Players are signed up for this division. Move them to another one before removing it.')
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
     try:
@@ -275,3 +304,188 @@ def division(request, division_id):
     except ValueError as e:
         return error(str(e))
     return Response(division_json(found))
+
+
+# Registrations
+
+
+def registerable(user):
+    """Who this user can sign up: themselves, if they're an adult player, and the players they're family to. Coaches
+    can't sign up the players they coach; that's for their families."""
+    children = User.objects.filter(
+        manager_links__manager=user, manager_links__role=Link.Role.PARENT, manager_links__deleted=False, is_active=True,
+    ).order_by('first_name', 'last_name')
+    me = [user] if user.type == User.Type.ADULT and user.is_player else []
+    return [*me, *children]
+
+
+def family_of(player):
+    """Who hears about a player's registration: a youth's family, or an adult player themselves."""
+    if player.type != User.Type.YOUTH:
+        return [player]
+    return list(User.objects.filter(
+        member_links__member=player, member_links__role=Link.Role.PARENT, member_links__deleted=False,
+    ).distinct())
+
+
+def notify_family(registration, kind):
+    Notification.objects.bulk_create([
+        Notification(user=u, kind=kind, registration=registration) for u in family_of(registration.player)
+    ])
+
+
+def registration_json(registration, for_admins=False):
+    """A registration as the family sees it, or with what only admins see: the details the player was placed by,
+    the notes, and who signed them up and how to reach them."""
+    data = {
+        'id': registration.id,
+        'seasonId': registration.season_id,
+        'divisionId': registration.division_id,
+        'player': public_json(registration.player),
+        'status': registration.status,
+        'waitlistPosition': registration.waitlist_position,
+        'createdAt': round(registration.created_at.timestamp() * 1000),
+    }
+    if for_admins:
+        by = registration.registered_by
+        data |= {
+            'birthDate': registration.birth_date.isoformat() if registration.birth_date else None,
+            'grade': registration.grade,
+            'gender': registration.gender or None,
+            'notes': registration.notes,
+            'registeredBy': {'name': by.full_name or 'No name', 'email': by.email, 'phone': by.phone},
+        }
+    return data
+
+
+def placement_value(league, season, birth_date, grade):
+    """The player's age on the cutoff date, birth year, or grade: what divisions are set by."""
+    if league.division_method == League.DivisionMethod.AGE:
+        return age_on(birth_date, season.age_cutoff)
+    if league.division_method == League.DivisionMethod.BIRTH_YEAR:
+        return birth_date.year
+    return grade
+
+
+@api_view(['GET', 'POST'])
+def registrations(request, season_id):
+    """GET, for the league's admins: everyone signed up for the season and on its waitlists, with notes and who
+    signed them up. POST {playerId, divisionId, birthDate, grade, gender, notes}: sign up yourself (an adult player)
+    or a player you're family to. birthDate is for an adult without one on their account when divisions go by age or
+    birth year; grade (0 for kindergarten) when they go by grade; gender (male or female) when the league isn't
+    coed. A full division puts them on its waitlist."""
+    found = Season.objects.select_related('league').filter(pk=season_id).first()
+    if found is None:
+        return error('No such season.', status.HTTP_404_NOT_FOUND)
+    league = found.league
+    if request.method == 'GET':
+        if not runs(request.user, league):
+            return error("Only the league's admins can see who signed up.", status.HTTP_403_FORBIDDEN)
+        signed_up = found.registrations.exclude(status=Registration.Status.WITHDRAWN).select_related(
+            'player', 'registered_by', 'division'
+        )
+        return Response([registration_json(r, for_admins=True) for r in signed_up])
+
+    data = request.data
+    player = next((p for p in registerable(request.user) if p.id == data.get('playerId')), None)
+    if player is None:
+        return error('You can sign up yourself, if you play, or your children.', status.HTTP_403_FORBIDDEN)
+    name = player.first_name or 'They'
+    today = timezone.localdate()
+    if (found.registration_opens and today < found.registration_opens) or (
+        found.registration_closes and today > found.registration_closes
+    ):
+        return error(f'Sign-ups for {found.name} are closed.')
+
+    registration = Registration(season=found, player=player, registered_by=request.user)
+    if league.gender != League.Gender.COED:
+        registration.gender = data.get('gender')
+        if registration.gender not in Registration.Gender.values:
+            return error(f'Say whether {name} is a boy or a girl.')
+        if registration.gender != league.gender:
+            return error(f'{league.name} is for {league.get_gender_display().lower()}.')
+    method = league.division_method
+    if method in (League.DivisionMethod.AGE, League.DivisionMethod.BIRTH_YEAR):
+        registration.birth_date = player.birth_date
+        if registration.birth_date is None and player.type == User.Type.YOUTH:
+            return error(f"Add {name}'s date of birth on the Players page first.")
+        if registration.birth_date is None:
+            registration.birth_date = parse_date(data.get('birthDate'))
+            if registration.birth_date is None or registration.birth_date > today:
+                return error('Enter your date of birth.')
+    else:
+        grade = data.get('grade')
+        if isinstance(grade, bool) or not isinstance(grade, int) or not 0 <= grade <= 12:
+            return error(f'Enter the grade {name} is in.')
+        registration.grade = grade
+    try:
+        registration.notes = text_field(data, 'notes', 2000)
+    except ValueError as e:
+        return error(str(e))
+
+    with transaction.atomic():
+        # Locked, so two families can't both take the last spot.
+        division = Division.objects.select_for_update().filter(pk=parse_id(data.get('divisionId')), season=found).first()
+        if division is None:
+            return error('Choose a division.')
+        value = placement_value(league, found, registration.birth_date, registration.grade)
+        if not division.fits(value):
+            reason = {
+                'age': f'{name} will be {value} on the cutoff date',
+                'birth_year': f'{name} was born in {value}',
+                'grade': f'{name} is in grade {"K" if value == 0 else value}',
+            }[method]
+            return error(f"{reason}, which doesn't fit {division.name}.")
+        if Registration.objects.filter(season=found, player=player).exclude(status=Registration.Status.WITHDRAWN).exists():
+            return error(f'{name} is already signed up for {found.name}.')
+        registration.division = division
+        full = division.spots_left is not None and division.spots_left <= 0
+        registration.status = Registration.Status.WAITLISTED if full else Registration.Status.REGISTERED
+        registration.save()
+    kind = Notification.Kind.LEAGUE_WAITLISTED if full else Notification.Kind.LEAGUE_REGISTERED
+    notify_family(registration, kind)
+    return Response(registration_json(registration), status=status.HTTP_201_CREATED)
+
+
+@api_view(['PUT', 'DELETE'])
+def registration(request, registration_id):
+    """PUT, for the league's admins: {divisionId} moves the player to another division of the season, and
+    {status: "registered"} lets them in from the waitlist. Admins decide, even past a division's spots. The family
+    is told either way. DELETE withdraws it: the family can, and so can the league's admins, who tell the family."""
+    found = Registration.objects.select_related('season__league', 'division', 'player').filter(
+        pk=registration_id
+    ).exclude(status=Registration.Status.WITHDRAWN).first()
+    is_admin = found is not None and runs(request.user, found.season.league)
+    is_family = found is not None and found.player in registerable(request.user)
+    if found is None or not (is_admin or is_family):
+        return error('No such registration.', status.HTTP_404_NOT_FOUND)
+
+    if request.method == 'DELETE':
+        found.status = Registration.Status.WITHDRAWN
+        found.withdrawn_at = timezone.now()
+        found.save()
+        if not is_family:
+            notify_family(found, Notification.Kind.LEAGUE_WITHDRAWN)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    if not is_admin:
+        return error("Only the league's admins can change a registration.", status.HTTP_403_FORBIDDEN)
+    data = request.data
+    moved = let_in = False
+    if 'divisionId' in data:
+        division = Division.objects.filter(pk=parse_id(data['divisionId']), season=found.season).first()
+        if division is None:
+            return error('Choose a division in this season.')
+        moved = division != found.division
+        found.division = division
+    if 'status' in data:
+        if data['status'] != Registration.Status.REGISTERED:
+            return error('A registration can only be let in from the waitlist.')
+        let_in = found.status == Registration.Status.WAITLISTED
+        found.status = Registration.Status.REGISTERED
+    found.save()
+    if let_in:
+        notify_family(found, Notification.Kind.LEAGUE_LET_IN)
+    elif moved:
+        notify_family(found, Notification.Kind.LEAGUE_MOVED)
+    return Response(registration_json(found, for_admins=True))
