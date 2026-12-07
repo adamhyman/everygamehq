@@ -623,7 +623,7 @@ export type RegistrationNotice = {
   division: string;
 };
 
-export type LeagueSettings = Partial<Pick<League, 'name' | 'description' | 'teamMode' | 'divisionMethod' | 'gender' | 'showScores' | 'showStandings'>>;
+export type LeagueSettings = Partial<Pick<League, 'name' | 'slug' | 'description' | 'teamMode' | 'divisionMethod' | 'gender' | 'showScores' | 'showStandings'>>;
 export type SeasonFields = Pick<Season, 'name' | 'startDate' | 'endDate' | 'registrationOpens' | 'registrationCloses' | 'ageCutoff'>;
 export type DivisionFields = {
   name: string;

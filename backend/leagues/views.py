@@ -1,6 +1,7 @@
 """A league's public page, and what its admins change on the website: the league's settings, its seasons, and each
 season's divisions. Leagues themselves are made in the Django admin."""
 
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 from rest_framework import status
@@ -126,9 +127,10 @@ def true_or_false(data, field):
 @permission_classes([AllowAny])
 def league(request, slug):
     """GET: the league's public page, with its seasons and their divisions. Anyone can see it.
-    PUT, for its admins, any of {name, description, teamMode, divisionMethod, gender, showScores, showStandings}.
-    The division method can't change once there are divisions, since their ranges are in its terms. The sport is
-    only changed in the Django admin."""
+    PUT, for its admins, any of {name, slug, description, teamMode, divisionMethod, gender, showScores,
+    showStandings}. slug is the link name in /league/<slug>, by the same rules as usernames and unique across them,
+    event links, and other leagues; the old one keeps going to the league. The division method can't change once
+    there are divisions, since their ranges are in its terms. The sport is only changed in the Django admin."""
     found = find_league(slug)
     if found is None:
         return error('No league has that link.', status.HTTP_404_NOT_FOUND)
@@ -140,6 +142,12 @@ def league(request, slug):
     try:
         if 'name' in data:
             found.name = text_field(data, 'name', 120, required=True)
+        if 'slug' in data:
+            found.slug = data['slug'] if isinstance(data['slug'], str) else ''
+            try:
+                found.clean()
+            except ValidationError as e:
+                raise ValueError(e.messages[0])
         if 'description' in data:
             found.description = text_field(data, 'description', 5000)
         if 'teamMode' in data:

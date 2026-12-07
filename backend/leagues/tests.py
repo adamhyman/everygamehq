@@ -148,6 +148,17 @@ class LeagueTests(TestCase):
         # A league keeps its own name when nothing else changes.
         self.league.clean()
 
+    def test_admins_change_the_link_name(self):
+        res = self.client.put('/api/leagues/westside/', {'slug': ' WestSide-Hoops '}, format='json')
+        self.assertEqual(res.data['slug'], 'westside-hoops')
+        # The old address still opens it.
+        self.assertEqual(APIClient().get('/api/leagues/westside/').data['slug'], 'westside-hoops')
+        User.objects.filter(pk=self.other.pk).update(username='oli')
+        self.assertEqual(self.client.put('/api/leagues/westside-hoops/', {'slug': 'oli'}, format='json').data['error'], 'That link name is taken.')
+        self.assertIn('3 to 30', self.client.put('/api/leagues/westside-hoops/', {'slug': 'has spaces'}, format='json').data['error'])
+        self.assertIn('Give the league a link name', self.client.put('/api/leagues/westside-hoops/', {'slug': ''}, format='json').data['error'])
+        self.assertEqual(client_for(self.other).put('/api/leagues/westside-hoops/', {'slug': 'mine'}, format='json').status_code, 403)
+
     def test_old_link_names_go_to_the_renamed_league(self):
         self.league.slug = 'westside-hoops'
         self.league.save()

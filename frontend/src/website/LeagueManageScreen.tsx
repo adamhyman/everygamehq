@@ -20,6 +20,8 @@ import {
   TEAM_MODES,
   toIsoDate,
   typeDate,
+  USERNAME_RULES,
+  validUsername,
   type Division,
   type DivisionFields,
   type DivisionMethod,
@@ -41,6 +43,7 @@ const label = { fontWeight: '600' as const, marginBottom: 4 };
 function Settings({ league, onSaved }: { league: League; onSaved: (league: League) => void }) {
   const { t } = useTheme();
   const [name, setName] = useState(league.name);
+  const [slug, setSlug] = useState(league.slug);
   const [description, setDescription] = useState(league.description);
   const [teamMode, setTeamMode] = useState(league.teamMode);
   const [divisionMethod, setDivisionMethod] = useState(league.divisionMethod);
@@ -54,11 +57,20 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
   const method = DIVISION_METHODS.find((m) => m.key === league.divisionMethod)!.label;
 
   const save = async () => {
+    // Link names follow the username rules.
+    if (!validUsername(slug)) {
+      setNote({ text: `Link names are ${USERNAME_RULES.toLowerCase()}`, kind: 'error' });
+      return;
+    }
     setBusy(true);
     setNote(null);
     try {
-      onSaved(await api.updateLeague(league.slug, { name, description, teamMode, divisionMethod, gender, showScores, showStandings }));
-      setNote({ text: 'Saved.', kind: 'success' });
+      const saved = await api.updateLeague(league.slug, { name, slug, description, teamMode, divisionMethod, gender, showScores, showStandings });
+      onSaved(saved);
+      setNote({
+        text: saved.slug !== league.slug ? `Saved. The league's page is now ${leaguePath(saved.slug)}, and the old address still works.` : 'Saved.',
+        kind: 'success',
+      });
     } catch (e) {
       setNote({ text: errorText(e), kind: 'error' });
     } finally {
@@ -71,6 +83,16 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
       {note && <Message text={note.text} kind={note.kind} />}
       <Text style={{ color: t.mutedStrong, marginBottom: 12 }}>Sport: {SPORTS[league.sport].name}. EveryGameHQ sets a league's sport.</Text>
       <Field label="Name" value={name} onChangeText={setName} maxLength={120} />
+      <Field
+        label="Link name"
+        value={slug}
+        // Spaces can't be typed; capitals are kept lowercase.
+        onChangeText={(text) => setSlug(text.replace(/\s/g, '').toLowerCase())}
+        autoCapitalize="none"
+        autoCorrect={false}
+        maxLength={30}
+        hint={`The league's page is ${leaguePath(slug || '…')}. If you change it, the old address keeps working. ${USERNAME_RULES}`}
+      />
       <Field label="About the league (optional)" value={description} onChangeText={setDescription} multiline numberOfLines={4} maxLength={5000} />
       <Text style={[label, { color: t.mutedStrong }]}>Teams</Text>
       <Choice options={TEAM_MODES} value={teamMode} onChange={setTeamMode} />
