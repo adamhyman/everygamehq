@@ -4,7 +4,20 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, leaguePath, RELATIONSHIPS, teamPath, type ApiUser, type AppNotification, type TeamNotice } from './api';
+import {
+  api,
+  ApiError,
+  fullName,
+  leaguePath,
+  mediumDate,
+  RELATIONSHIPS,
+  teamEventName,
+  teamPath,
+  type ApiUser,
+  type AppNotification,
+  type TeamNotice,
+} from './api';
+import { timeLabel } from './CoachScheduleScreen';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
 import { Button, Card, confirm, Message, NameLink } from './ui';
@@ -293,6 +306,78 @@ function Item({
           </>
         )}
       </Text>
+    );
+  }
+
+  const tm = n.teamMedia;
+  if (tm && n.kind === 'team_media_submitted') {
+    return (
+      <>
+        <Text style={body}>
+          <NameLink person={tm.media.uploadedBy} /> added a {tm.media.kind} to <Bold>{tm.team.name}</Bold>. It shows to the team once you
+          approve it.
+        </Text>
+        <MediaView media={tm.media} height={200} />
+        {tm.status === 'pending'
+          ? buttons('Approve', 'Decline', () => api.answerTeamMedia(tm.id, 'approve'), () => api.answerTeamMedia(tm.id, 'decline'))
+          : done(tm.status === 'approved', tm.status === 'approved' ? 'Approved.' : 'Declined.')}
+      </>
+    );
+  }
+  if (tm && n.kind === 'team_media_answered') {
+    return (
+      <>
+        <Text style={body}>
+          {tm.status === 'approved' ? (
+            <>
+              Your {tm.media.kind} is on <Bold>{tm.team.name}</Bold>'s page.
+            </>
+          ) : (
+            <>
+              A coach of <Bold>{tm.team.name}</Bold> didn't approve your {tm.media.kind} for the team's page.
+            </>
+          )}
+        </Text>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(tm.team.id))}>
+          See the team
+        </Text>
+      </>
+    );
+  }
+
+  const ev = n.teamEvent;
+  if (ev) {
+    const when = `${mediumDate(ev.date)}, ${timeLabel(ev.start)} – ${timeLabel(ev.end)}${ev.locationName ? ` at ${ev.locationName}` : ''}`;
+    const what = <Bold>{teamEventName(ev)}</Bold>;
+    const texts: Partial<Record<AppNotification['kind'], React.ReactNode>> = {
+      team_event_added:
+        ev.repeats > 1 && ev.lastDate ? (
+          <>
+            {ev.team.name} added {what} every week from {when}, through {mediumDate(ev.lastDate)}.
+          </>
+        ) : (
+          <>
+            {ev.team.name} added {what}: {when}.
+          </>
+        ),
+      team_event_changed: (
+        <>
+          {ev.team.name} changed {what}. It's now {when}.
+        </>
+      ),
+      team_event_canceled: (
+        <>
+          {ev.team.name} canceled {what} on {mediumDate(ev.date)}.
+        </>
+      ),
+    };
+    return (
+      <>
+        <Text style={body}>{texts[n.kind]}</Text>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(ev.team.id))}>
+          See the schedule
+        </Text>
+      </>
     );
   }
 

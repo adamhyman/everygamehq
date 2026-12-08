@@ -4,7 +4,6 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
@@ -348,14 +347,13 @@ def youth_create(request):
 @api_view(['GET'])
 def youth_people(request, youth_id):
     """GET: a youth player's parents and coaches, with their email and phone so they can reach each other, for
-    anyone who is one of them. Family come first. Family see everyone; a coach sees the family and only
-    themselves among the coaches."""
+    anyone who is one of them. Family come first. Family see everyone; a coach sees only the family."""
     youth = managed_youth(request.user, youth_id)
     if youth is None:
         return error('You can only see who follows your own players.', status.HTTP_404_NOT_FOUND)
     links = Link.objects.filter(member=youth, deleted=False, manager__is_active=True).select_related('manager')
     if not links.filter(manager=request.user, role=Link.Role.PARENT).exists():
-        links = links.exclude(Q(role=Link.Role.COACH) & ~Q(manager=request.user))
+        links = links.filter(role=Link.Role.PARENT)
     people = [
         {
             'user': public_json(link.manager),

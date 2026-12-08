@@ -1,0 +1,241 @@
+"""A team's schedule: practices, games, and other events. Whoever runs the team (its coaches and manager, and a
+league's admins for its teams) adds, changes, and cancels them; families answer whether their player is coming.
+The team's families, adult players, and coaches are told about new events, changes to when or where, and
+cancellations."""
+
+import uuid
+from datetime import timedelta
+
+from django.db import transaction
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from accounts.models import Notification, public_json
+from accounts.profiles import parse_id
+from leagues.views import family_of
+from scheduling.views import parse_date, text_field
+
+from .models import Team, TeamEvent, TeamEventRsvp
+from .views import can_see, error, family_and_self, manages
+
+# A repeating event is added at most this many weeks ahead.
+MAX_REPEATS = 52
+# What's sent with a team's schedule: its upcoming events, or its most recent past ones.
+MAX_LISTED = 100
+# Changing these is news for the team; changing notes isn't.
+NEWS_FIELDS = ['kind', 'title', 'date', 'start', 'end', 'arrive', 'location_name', 'address', 'opponent', 'home_away']
+
+
+def schedules(user, team):
+    """Who keeps a team's schedule: its coaches and manager, and whoever manages it (a league's admins)."""
+    return team.staff.filter(user=user).exists() or manages(user, team)
+
+
+def players_on(team):
+    return [m.player for m in team.members.filter(left_at__isnull=True).select_related('player')]
+
+
+def tell_team(team, kind, event, actor):
+    """Tells the team's families (or adult players) and coaches, except whoever made the change."""
+    people = {s.user for s in team.staff.select_related('user')}
+    for player in players_on(team):
+        people.update(family_of(player))
+    people.discard(actor)
+    Notification.objects.bulk_create([Notification(user=u, kind=kind, team_event=event) for u in people])
+
+
+def minutes(data, field, required=True):
+    value = data.get(field)
+    if value is None and not required:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 24 * 60:
+        raise ValueError('Enter the times, like 2:00 PM.')
+    return value
+
+
+def apply_event(event, data):
+    """Sets an event's fields from {kind, title, date, start, end, arrive, locationName, address, opponent,
+    homeAway, notes}. Raises ValueError."""
+    if data.get('kind') not in TeamEvent.Kind.values:
+        raise ValueError('Choose practice, game, or another event.')
+    event.kind = data['kind']
+    event.title = text_field(data, 'title', 120, required=event.kind == TeamEvent.Kind.OTHER)
+    event.date = parse_date(data.get('date'))
+    if event.date is None:
+        raise ValueError('Enter the date.')
+    event.start, event.end = minutes(data, 'start'), minutes(data, 'end')
+    if event.end <= event.start:
+        raise ValueError('It has to end after it starts.')
+    event.arrive = minutes(data, 'arrive', required=False)
+    if event.arrive is not None and event.arrive > event.start:
+        raise ValueError('The arrival time has to be at or before the start.')
+    event.location_name = text_field(data, 'locationName', 100)
+    event.address = text_field(data, 'address', 200)
+    is_game = event.kind == TeamEvent.Kind.GAME
+    event.opponent = text_field(data, 'opponent', 100) if is_game else ''
+    home_away = data.get('homeAway') or ''
+    if home_away not in ['', *TeamEvent.HomeAway.values]:
+        raise ValueError('Choose home or away.')
+    event.home_away = home_away if is_game else ''
+    event.notes = text_field(data, 'notes', 2000)
+
+
+def event_json(event, user, players, answers, keeper):
+    """An event as this user sees it. players are the team's players; answers are the event's RSVPs by player id.
+    Everyone sees how many are coming; you answer for your own family's players, and whoever keeps the schedule
+    sees every player's answer."""
+    counts = {a: 0 for a in TeamEventRsvp.Answer.values}
+    for rsvp in answers.values():
+        counts[rsvp.answer] += 1
+    mine = set(family_and_self(user))
+    data = {
+        'id': event.id,
+        'kind': event.kind,
+        'title': event.title,
+        'date': event.date.isoformat(),
+        'start': event.start,
+        'end': event.end,
+        'arrive': event.arrive,
+        'locationName': event.location_name,
+        'address': event.address,
+        'opponent': event.opponent,
+        'homeAway': event.home_away or None,
+        'notes': event.notes,
+        'canceled': event.canceled,
+        'repeating': event.series is not None,
+        'counts': counts | {'none': len(players) - sum(counts.values())},
+        # Your players on the team, and their answers, to change them.
+        'yours': [
+            {'player': public_json(p), 'answer': answers[p.id].answer if p.id in answers else None}
+            for p in players if p.id in mine
+        ],
+    }
+    if keeper:
+        data['answers'] = [
+            {'player': public_json(p), 'answer': answers[p.id].answer if p.id in answers else None} for p in players
+        ]
+    return data
+
+
+def schedule_json(team, user, past=False):
+    today = timezone.localdate()
+    events = team.events.filter(date__lt=today).order_by('-date', '-start') if past else team.events.filter(date__gte=today)
+    events = list(events[:MAX_LISTED])
+    players = players_on(team)
+    rsvps = {}
+    for rsvp in TeamEventRsvp.objects.filter(event__in=events, player__in=players):
+        rsvps.setdefault(rsvp.event_id, {})[rsvp.player_id] = rsvp
+    keeper = schedules(user, team)
+    return {
+        'youSchedule': keeper,
+        'events': [event_json(e, user, players, rsvps.get(e.id, {}), keeper) for e in events],
+    }
+
+
+def find_team(request, team_id):
+    found = Team.objects.select_related('league', 'division').filter(pk=team_id).first()
+    if found is None or not can_see(request.user, found):
+        return None, error('No such team.', status.HTTP_404_NOT_FOUND)
+    return found, None
+
+
+@api_view(['GET', 'POST'])
+def team_events(request, team_id):
+    """GET: the team's upcoming events, soonest first (?past=1: its past ones, latest first), for anyone who sees the
+    team. POST, for whoever keeps its schedule, adds one: {kind (practice, game, or other), title (needed for other),
+    date, start, end (minutes after midnight), arrive, locationName, address, opponent and homeAway (games), notes,
+    repeatUntil}. repeatUntil adds it every week through that date. The team is told."""
+    found, refused = find_team(request, team_id)
+    if refused:
+        return refused
+    if request.method == 'GET':
+        return Response(schedule_json(found, request.user, past=request.query_params.get('past') == '1'))
+    if not schedules(request.user, found):
+        return error("Only the team's coaches and manager can change its schedule.", status.HTTP_403_FORBIDDEN)
+    event = TeamEvent(team=found, created_by=request.user)
+    try:
+        apply_event(event, request.data)
+        repeat_until = request.data.get('repeatUntil')
+        dates = [event.date]
+        if repeat_until:
+            last = parse_date(repeat_until)
+            if last is None or last < event.date:
+                raise ValueError('Repeat until a date after the first one.')
+            if last > event.date + timedelta(weeks=MAX_REPEATS):
+                raise ValueError('Repeat it for a year at most.')
+            while dates[-1] + timedelta(weeks=1) <= last:
+                dates.append(dates[-1] + timedelta(weeks=1))
+    except ValueError as e:
+        return error(str(e))
+    with transaction.atomic():
+        series = uuid.uuid4() if len(dates) > 1 else None
+        made = []
+        for day in dates:
+            copy = TeamEvent(**{f.attname: getattr(event, f.attname) for f in TeamEvent._meta.concrete_fields if f.name != 'id'})
+            copy.date, copy.series = day, series
+            copy.save()
+            made.append(copy)
+    if made[-1].date >= timezone.localdate():
+        tell_team(found, Notification.Kind.TEAM_EVENT_ADDED, made[0], request.user)
+    return Response(schedule_json(found, request.user), status=status.HTTP_201_CREATED)
+
+
+def find_event(request, event_id):
+    found = TeamEvent.objects.select_related('team__league').filter(pk=event_id).first()
+    if found is None or not can_see(request.user, found.team):
+        return None, error('No such event.', status.HTTP_404_NOT_FOUND)
+    return found, None
+
+
+@api_view(['PUT', 'DELETE'])
+def team_event(request, event_id):
+    """PUT the same fields as adding one (not repeatUntil) changes this event; the team is told when its time or place
+    changes, if it's still to come. DELETE cancels it: it stays on the schedule, marked canceled, and the team is
+    told. Both for whoever keeps the team's schedule."""
+    found, refused = find_event(request, event_id)
+    if refused:
+        return refused
+    team = found.team
+    if not schedules(request.user, team):
+        return error("Only the team's coaches and manager can change its schedule.", status.HTTP_403_FORBIDDEN)
+    upcoming = found.date >= timezone.localdate()
+    if request.method == 'DELETE':
+        if found.canceled:
+            return error('It was already canceled.')
+        found.canceled = True
+        found.save()
+        if upcoming:
+            tell_team(team, Notification.Kind.TEAM_EVENT_CANCELED, found, request.user)
+        return Response(schedule_json(team, request.user))
+    if found.canceled:
+        return error('It was canceled, so it can\'t be changed. Add a new one instead.')
+    before = {f: getattr(found, f) for f in NEWS_FIELDS}
+    try:
+        apply_event(found, request.data)
+    except ValueError as e:
+        return error(str(e))
+    found.save()
+    if (upcoming or found.date >= timezone.localdate()) and any(getattr(found, f) != v for f, v in before.items()):
+        tell_team(team, Notification.Kind.TEAM_EVENT_CHANGED, found, request.user)
+    return Response(schedule_json(team, request.user))
+
+
+@api_view(['PUT'])
+def rsvp(request, event_id):
+    """PUT {playerId, answer (going, maybe, or not_going)}: a player's family, or an adult player, says whether they're
+    coming. Not for canceled or past events."""
+    found, refused = find_event(request, event_id)
+    if refused:
+        return refused
+    player = next((p for p in players_on(found.team) if p.id == parse_id(request.data.get('playerId'))), None)
+    if player is None or request.user not in family_of(player):
+        return error('You can answer for yourself, or your children on the team.', status.HTTP_403_FORBIDDEN)
+    answer = request.data.get('answer')
+    if answer not in TeamEventRsvp.Answer.values:
+        return error('Answer going, maybe, or not going.')
+    if found.canceled or found.date < timezone.localdate():
+        return error("It's canceled or already happened.")
+    TeamEventRsvp.objects.update_or_create(event=found, player=player, defaults={'answer': answer, 'answered_by': request.user})
+    return Response(schedule_json(found.team, request.user))

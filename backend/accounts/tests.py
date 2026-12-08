@@ -1287,22 +1287,22 @@ class YouthPeopleTests(TestCase):
     def people(self, user):
         return client_for(user).get(f'/api/auth/youth/{self.kid.pk}/people/')
 
-    def test_a_coach_sees_the_family_and_coaches(self):
+    def test_a_coach_sees_only_the_family(self):
         res = self.people(self.coach)
         self.assertEqual(res.status_code, 200)
         self.assertEqual(
             [(p['user']['firstName'], p['role'], p['relationship'], p['you']) for p in res.data['people']],
-            [('Pat', 'parent', 'grandparent', False), ('Cole', 'coach', None, True)],
+            [('Pat', 'parent', 'grandparent', False)],
         )
         self.assertEqual(res.data['people'][0]['email'], 'parent@example.com')
         self.assertIsNone(res.data['people'][0]['phone'])
 
-    def test_a_coach_doesnt_see_other_coaches(self):
+    def test_a_coach_doesnt_see_any_coaches(self):
         other = User.objects.create_user('coach2@example.com', PASSWORD, is_coach=True, first_name='Cy')
         Link.objects.create(manager=other, member=self.kid, role=Link.Role.COACH, updated_at=timezone.now(), version=next_version())
         names = lambda user: [p['user']['firstName'] for p in self.people(user).data['people']]
-        self.assertEqual(names(self.coach), ['Pat', 'Cole'])
-        self.assertEqual(names(other), ['Pat', 'Cy'])
+        self.assertEqual(names(self.coach), ['Pat'])
+        self.assertEqual(names(other), ['Pat'])
         # Family see every coach.
         self.assertEqual(names(self.parent), ['Pat', 'Cole', 'Cy'])
 

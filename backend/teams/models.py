@@ -184,3 +184,113 @@ class TeamApplication(models.Model):
             'season': season.name,
             'division': self.division.name,
         }
+
+
+class TeamEvent(models.Model):
+    """A practice, game, or other event on a team's schedule. Times are minutes after midnight where it happens, like
+    a printed schedule. Practices added to repeat weekly share a series. Cancelling keeps it, marked canceled."""
+
+    class Kind(models.TextChoices):
+        PRACTICE = 'practice', 'Practice'
+        GAME = 'game', 'Game'
+        OTHER = 'other', 'Event'
+
+    class HomeAway(models.TextChoices):
+        HOME = 'home', 'Home'
+        AWAY = 'away', 'Away'
+
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='events')
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    # Needed for other events; practices and games are named by their kind and opponent.
+    title = models.CharField(max_length=120, blank=True)
+    date = models.DateField()
+    start = models.PositiveSmallIntegerField()
+    end = models.PositiveSmallIntegerField()
+    # When players should be there, if earlier than the start, like before a game.
+    arrive = models.PositiveSmallIntegerField(null=True, blank=True)
+    location_name = models.CharField(max_length=100, blank=True)
+    address = models.CharField(max_length=200, blank=True)
+    # For games.
+    opponent = models.CharField(max_length=100, blank=True)
+    home_away = models.CharField(max_length=4, choices=HomeAway.choices, blank=True)
+    notes = models.TextField(blank=True)
+    canceled = models.BooleanField(default=False)
+    # Events added together to repeat weekly.
+    series = models.UUIDField(null=True, blank=True, db_index=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['date', 'start', 'id']
+
+    def __str__(self):
+        return f'{self.team} {self.get_kind_display()} on {self.date}'
+
+    def notice_json(self):
+        """What a notification about it shows."""
+        return {
+            'id': self.id,
+            'team': self.team.notice_json(),
+            'kind': self.kind,
+            'title': self.title,
+            'date': self.date.isoformat(),
+            'start': self.start,
+            'end': self.end,
+            'locationName': self.location_name,
+            'opponent': self.opponent,
+            'homeAway': self.home_away or None,
+            'canceled': self.canceled,
+            # For events added to repeat weekly: how many, and the last date.
+            'repeats': self.team.events.filter(series=self.series).count() if self.series else 1,
+            'lastDate': self.team.events.filter(series=self.series).order_by('-date').first().date.isoformat() if self.series else None,
+        }
+
+
+class TeamEventRsvp(models.Model):
+    """Whether a player is coming to a team event, answered by their family or, for an adult, themselves."""
+
+    class Answer(models.TextChoices):
+        GOING = 'going', 'Going'
+        MAYBE = 'maybe', 'Maybe'
+        NOT_GOING = 'not_going', "Can't go"
+
+    event = models.ForeignKey(TeamEvent, on_delete=models.CASCADE, related_name='rsvps')
+    player = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    answer = models.CharField(max_length=10, choices=Answer.choices)
+    answered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['event', 'player'], name='one_rsvp_per_player')]
+
+
+class TeamMedia(models.Model):
+    """A photo or video someone on a team added to its page: a player, a player's family, or one of its coaches. The
+    team's coaches and manager approve it before the rest of the team sees it; theirs show right away."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Waiting for approval'
+        APPROVED = 'approved', 'Approved'
+        DECLINED = 'declined', 'Declined'
+
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='media')
+    media = models.OneToOneField('gallery.Media', on_delete=models.CASCADE, related_name='team_post')
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    answered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        return f'{self.media} on {self.team} ({self.status})'
+
+    def to_json(self):
+        return {
+            'id': self.id,
+            'status': self.status,
+            'team': self.team.notice_json(),
+            'media': self.media.to_json(),
+        }

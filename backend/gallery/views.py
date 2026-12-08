@@ -321,6 +321,26 @@ def media_json(media):
     return media.to_json(tags=list(media.tags.select_related('person', 'tagged_by')))
 
 
+def read_upload(upload):
+    """(kind, file, content type, size) for an uploaded file, ready to save as a Media. Photos are turned upright,
+    shrunk, and saved without their metadata (see photos.py); videos are kept as they are. Raises ValueError."""
+    if upload is None:
+        raise ValueError('Choose a photo or video.')
+    head = upload.read(16)
+    upload.seek(0)
+    found = kind_of(head)
+    if found is None:
+        raise ValueError('Upload a JPEG, PNG, GIF, WebP, AVIF, or HEIC photo, or an MP4, MOV, or WebM video.')
+    kind, content_type = found
+    limit = MAX_PHOTO_BYTES if kind == 'photo' else MAX_VIDEO_BYTES
+    if upload.size > limit:
+        raise ValueError(f'That {kind} is too big. The limit is {limit // (1024 * 1024)} MB.')
+    if kind == 'video':
+        return kind, upload, content_type, upload.size
+    data, content_type, extension = prepare_photo(upload)
+    return kind, ContentFile(data, name=f'photo.{extension}'), content_type, len(data)
+
+
 @api_view(['GET', 'POST'])
 @parser_classes([MultiPartParser, JSONParser])
 def media_list(request):
@@ -338,18 +358,10 @@ def media_list(request):
         )
         return Response({'uploads': [media_json(m) for m in uploads], 'tagged': [media_json(m) for m in tagged]})
 
-    upload = request.FILES.get('file')
-    if upload is None:
-        return error('Choose a photo or video.')
-    head = upload.read(16)
-    upload.seek(0)
-    found = kind_of(head)
-    if found is None:
-        return error('Upload a JPEG, PNG, GIF, WebP, AVIF, or HEIC photo, or an MP4, MOV, or WebM video.')
-    kind, content_type = found
-    limit = MAX_PHOTO_BYTES if kind == 'photo' else MAX_VIDEO_BYTES
-    if upload.size > limit:
-        return error(f'That {kind} is too big. The limit is {limit // (1024 * 1024)} MB.')
+    try:
+        kind, file, content_type, size = read_upload(request.FILES.get('file'))
+    except ValueError as e:
+        return error(str(e))
     sport = request.data.get('sport') or BASKETBALL
     if sport not in (SPORTS if me.has_beta(User.BetaFeature.MULTISPORT) else [BASKETBALL]):
         return error('Choose a sport from the list.')
@@ -359,13 +371,6 @@ def media_list(request):
     people = {u.pk: u for u in User.objects.filter(pk__in=tags)}
     if len(people) != len(tags):
         return error('Someone you tagged no longer has an account.')
-    file, size = upload, upload.size
-    if kind == 'photo':
-        try:
-            data, content_type, extension = prepare_photo(upload)
-        except ValueError as e:
-            return error(str(e))
-        file, size = ContentFile(data, name=f'photo.{extension}'), len(data)
     with transaction.atomic():
         media = Media.objects.create(
             uploaded_by=me, kind=kind, file=file, content_type=content_type, size=size, sport=sport,

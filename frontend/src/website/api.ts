@@ -291,6 +291,8 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // team_coaching: you're running a team. team_player_joined, team_player_left: your team's roster changed.
 // team_invite: a coach asks you (or your child) to join their team. team_invite_answered: your invite was answered.
 // team_application: a team applied to your league. team_application_answered: a league answered your team.
+// team_event_added, team_event_changed, team_event_canceled: news about your team's schedule.
+// team_media_submitted: a photo was added to a team you coach, to approve. team_media_answered: yours was answered.
 export type AppNotification = {
   id: number;
   kind:
@@ -318,7 +320,12 @@ export type AppNotification = {
     | 'team_invite'
     | 'team_invite_answered'
     | 'team_application'
-    | 'team_application_answered';
+    | 'team_application_answered'
+    | 'team_event_added'
+    | 'team_event_changed'
+    | 'team_event_canceled'
+    | 'team_media_submitted'
+    | 'team_media_answered';
   read: boolean;
   createdAt: number;
   coachRequest: CoachRequest | null;
@@ -333,6 +340,8 @@ export type AppNotification = {
   player: ApiUser | null;
   teamInvite: TeamInvite | null;
   teamApplication: TeamApplicationNotice | null;
+  teamEvent: TeamEventNotice | null;
+  teamMedia: TeamMediaNotice | null;
 };
 
 // An invite to be a youth's parent, as shown on Notifications. id is null once it can't be answered.
@@ -647,6 +656,65 @@ export type TeamApplication = {
   team?: { id: number; name: string; staff: TeamStaff[]; roster: { player: ApiUser; birthDate: string | null }[] };
 };
 
+// A practice, game, or other event on a team's schedule. Times are minutes after midnight where it happens.
+export type TeamEventKind = 'practice' | 'game' | 'other';
+export type RsvpAnswer = 'going' | 'maybe' | 'not_going';
+export const RSVP_ANSWERS: { key: RsvpAnswer; label: string }[] = [
+  { key: 'going', label: 'Going' },
+  { key: 'maybe', label: 'Maybe' },
+  { key: 'not_going', label: "Can't go" },
+];
+export type TeamEvent = {
+  id: number;
+  kind: TeamEventKind;
+  title: string;
+  date: string;
+  start: number;
+  end: number;
+  // When players should be there, if before the start.
+  arrive: number | null;
+  locationName: string;
+  address: string;
+  opponent: string;
+  homeAway: 'home' | 'away' | null;
+  notes: string;
+  canceled: boolean;
+  repeating: boolean;
+  counts: Record<RsvpAnswer | 'none', number>;
+  // Your players on the team and their answers.
+  yours: { player: ApiUser; answer: RsvpAnswer | null }[];
+  // For whoever keeps the schedule: every player's answer.
+  answers?: { player: ApiUser; answer: RsvpAnswer | null }[];
+};
+export type TeamSchedule = { youSchedule: boolean; events: TeamEvent[] };
+export type TeamEventFields = Pick<
+  TeamEvent,
+  'kind' | 'title' | 'date' | 'start' | 'end' | 'arrive' | 'locationName' | 'address' | 'opponent' | 'homeAway' | 'notes'
+> & { repeatUntil?: string };
+
+// Like "Practice", "Game vs. Lincoln (away)", or an event's title.
+export function teamEventName(e: Pick<TeamEvent, 'kind' | 'title' | 'opponent' | 'homeAway'>) {
+  if (e.kind === 'game') {
+    const where = e.homeAway ? ` (${e.homeAway})` : '';
+    return e.opponent ? `Game vs. ${e.opponent}${where}` : `Game${where}`;
+  }
+  return e.title || (e.kind === 'practice' ? 'Practice' : 'Event');
+}
+
+// An event as a notification shows it. repeats and lastDate are for events added to repeat weekly.
+export type TeamEventNotice = Pick<TeamEvent, 'id' | 'kind' | 'title' | 'date' | 'start' | 'end' | 'locationName' | 'opponent' | 'homeAway' | 'canceled'> & {
+  team: TeamNotice;
+  repeats: number;
+  lastDate: string | null;
+};
+
+// A photo or video on a team's page. Ones waiting for approval are seen by the team's coaches and whoever added them.
+export type TeamMediaPost = { id: number; status: 'pending' | 'approved' | 'declined'; media: Media; postedBy: ApiUser; canRemove: boolean };
+// A team's Photos section: whether you approve its photos, and whether you can add one.
+export type TeamMediaPage = { youApprove: boolean; youCanAdd: boolean; media: TeamMediaPost[] };
+// A team photo as a notification shows it.
+export type TeamMediaNotice = { id: number; status: TeamMediaPost['status']; team: TeamNotice; media: Media };
+
 // An application as a notification shows it.
 export type TeamApplicationNotice = Pick<TeamApplication, 'id' | 'status' | 'league' | 'season' | 'division'> & { team: TeamNotice };
 
@@ -918,6 +986,15 @@ export const api = {
   answerApplication: (id: number, answer: 'approve' | 'decline') => call<TeamApplication>(`/api/team-applications/${id}/`, { answer }, 'PUT'),
   withdrawApplication: (id: number) => call<void>(`/api/team-applications/${id}/`, undefined, 'DELETE'),
   divisionApplications: (divisionId: number) => call<TeamApplication[]>(`/api/divisions/${divisionId}/applications/`),
+  teamSchedule: (teamId: number, past = false) => call<TeamSchedule>(`/api/teams/${teamId}/events/${past ? '?past=1' : ''}`),
+  addTeamEvent: (teamId: number, fields: TeamEventFields) => call<TeamSchedule>(`/api/teams/${teamId}/events/`, fields),
+  editTeamEvent: (id: number, fields: TeamEventFields) => call<TeamSchedule>(`/api/team-events/${id}/`, fields, 'PUT'),
+  cancelTeamEvent: (id: number) => call<TeamSchedule>(`/api/team-events/${id}/`, undefined, 'DELETE'),
+  teamMedia: (teamId: number) => call<TeamMediaPage>(`/api/teams/${teamId}/media/`),
+  addTeamMedia: (teamId: number, form: FormData) => call<TeamMediaPage>(`/api/teams/${teamId}/media/`, form),
+  answerTeamMedia: (id: number, answer: 'approve' | 'decline') => call<TeamMediaPage>(`/api/team-media/${id}/`, { answer }, 'PUT'),
+  removeTeamMedia: (id: number) => call<TeamMediaPage>(`/api/team-media/${id}/`, undefined, 'DELETE'),
+  rsvp: (eventId: number, playerId: number, answer: RsvpAnswer) => call<TeamSchedule>(`/api/team-events/${eventId}/rsvp/`, { playerId, answer }, 'PUT'),
   events: () => call<CoachEvent[]>('/api/events/'),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
   editEvent: (id: number, fields: EventFields) => call<CoachEvent>(`/api/events/${id}/`, fields, 'PUT'),

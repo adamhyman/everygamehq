@@ -10,11 +10,14 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
 import { Avatar, GroupPhoto } from './ProfilePhoto';
+import { TeamPhotos } from './TeamPhotos';
+import { TeamSchedule } from './TeamSchedule';
 import {
   activeSports,
   api,
   ApiError,
   fullName,
+  hasBeta,
   hasRole,
   leaguePath,
   pageRoleOf,
@@ -188,6 +191,8 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
         )}
       </Card>
 
+      {team.announced && <TeamSchedule teamId={team.id} />}
+
       <Card title="Coaches">
         {team.staff.length === 0 && <Text style={{ color: t.muted }}>No coaches yet.</Text>}
         {team.staff.map((s) => (
@@ -271,6 +276,8 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
         ))}
       </Card>
 
+      {team.announced && <TeamPhotos teamId={team.id} teamName={team.name} />}
+
       {ownTeam && (
         <Card title="Add players">
           <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 8 }}>
@@ -341,6 +348,7 @@ export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string
   const [teams, setTeams] = useState<MyTeam[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sports = activeSports(user);
+  const multiSport = hasBeta(user, 'multisport');
   const [making, setMaking] = useState(false);
   const [name, setName] = useState('');
   const [sport, setSport] = useState<Sport>(sports[0]);
@@ -408,10 +416,12 @@ export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string
             style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid, gap: 2 }}
           >
             <Text style={{ color: t.accent, fontWeight: '700', fontSize: 16 }}>{team.name}</Text>
-            <Text style={{ color: t.mutedStrong }}>
-              {SPORTS[team.sport].name}
-              {whereItPlays(team) ? ` · ${whereItPlays(team)}` : ''}
-            </Text>
+            {/* The sport only matters to people trying out more than one. */}
+            {(multiSport || !!whereItPlays(team)) && (
+              <Text style={{ color: t.mutedStrong }}>
+                {[multiSport && SPORTS[team.sport].name, whereItPlays(team)].filter(Boolean).join(' · ')}
+              </Text>
+            )}
             <Text style={{ color: t.text }}>
               {[
                 team.yourRole && `You: ${teamRoleLabel(team.yourRole)}`,

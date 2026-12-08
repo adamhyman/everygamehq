@@ -490,12 +490,10 @@ export function ManageYouth({
         </>
       )}
 
-      {/* Family see their family and coaches apart. Someone who is family and also coaches is listed as family. */}
-      <Text style={sectionTitle}>{link.role === 'parent' ? 'Parents and guardians' : 'Parents, guardians and coaches'}</Text>
-      <YouthPeople
-        people={link.role === 'parent' ? people && people.filter((p) => p.role === 'parent') : people}
-        error={peopleError}
-      />
+      {/* Family see their family and coaches apart, and coaches only see the family. Someone who is family and
+          also coaches is listed as family. */}
+      <Text style={sectionTitle}>Parents and guardians</Text>
+      <YouthPeople people={people && people.filter((p) => p.role === 'parent')} error={peopleError} />
       {link.role === 'parent' && !peopleError && (
         <>
           <Text style={sectionTitle}>Coaches</Text>

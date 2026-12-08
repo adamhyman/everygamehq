@@ -423,6 +423,15 @@ class Notification(models.Model):
         # team's coaches: the league answered, or took the team out.
         TEAM_APPLICATION = 'team_application', 'Team applied to a league'
         TEAM_APPLICATION_ANSWERED = 'team_application_answered', 'League answered a team application'
+        # To a team's families, adult players, and coaches: an event was added (or a weekly series of them), its
+        # time or place changed, or it was canceled.
+        TEAM_EVENT_ADDED = 'team_event_added', 'Team event added'
+        TEAM_EVENT_CHANGED = 'team_event_changed', 'Team event changed'
+        TEAM_EVENT_CANCELED = 'team_event_canceled', 'Team event canceled'
+        # To a team's coaches and manager: someone added a photo or video to its page. They approve or decline it
+        # there. To whoever added it: the answer.
+        TEAM_MEDIA_SUBMITTED = 'team_media_submitted', 'Team photo to approve'
+        TEAM_MEDIA_ANSWERED = 'team_media_answered', 'Team photo answered'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -450,6 +459,8 @@ class Notification(models.Model):
     player = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     team_invite = models.ForeignKey('teams.TeamInvite', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     team_application = models.ForeignKey('teams.TeamApplication', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    team_event = models.ForeignKey('teams.TeamEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    team_media = models.ForeignKey('teams.TeamMedia', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -481,6 +492,8 @@ class Notification(models.Model):
             'player': public_json(self.player) if self.player else None,
             'teamInvite': self.team_invite.to_json() if self.team_invite else None,
             'teamApplication': self.team_application.notice_json() if self.team_application else None,
+            'teamEvent': self.team_event.notice_json() if self.team_event else None,
+            'teamMedia': self.team_media.to_json() if self.team_media else None,
         }
 
     def parent_invite_json(self):
