@@ -1,7 +1,8 @@
 """Works out when (and where) a coach is available on each date."""
 
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from teams.models import TeamEvent
 
@@ -112,23 +113,64 @@ def schedule_for(coach):
     return CoachSchedule.objects.filter(coach=coach).first() or CoachSchedule(coach=coach, timezone=coaching_timezone(coach))
 
 
+def in_zone(day, minutes, zone, to_zone):
+    """The time minutes after midnight on day in zone, as (date, minutes after midnight) in to_zone."""
+    if zone == to_zone:
+        return day, minutes
+    moment = (datetime.combine(day, time(), tzinfo=ZoneInfo(zone)) + timedelta(minutes=minutes)).astimezone(ZoneInfo(to_zone))
+    return moment.date(), moment.hour * 60 + moment.minute
+
+
+def on_schedule(day, start, end, zone, coach_zone):
+    """A time from start to end on day in zone, as [(date, start, end)] in the coach's time zone: two pieces when it
+    crosses midnight there. Events are shorter than a day."""
+    first, start = in_zone(day, start, zone, coach_zone)
+    last, end = in_zone(day, end, zone, coach_zone)
+    if first == last or end == 0:
+        return [(first, start, DAY_MINUTES if first != last else end)]
+    return [(first, start, DAY_MINUTES), (last, 0, end)]
+
+
 def calendar(coach, start, days):
     """[{date, ranges, holiday, changed, events, teamEvents}] for each date from start, for this many days. changed
     says the coach set this date's hours themselves; override is the same, for phone apps from before it was renamed.
     teamEvents are the practices, games, and other events of the teams they run. Ranges are what's left after
-    events and team events; their times aren't available."""
+    events and team events; their times aren't available.
+
+    Everything is in the coach's schedule's time zone. An event somewhere else keeps its own times, and its
+    scheduleTimes {start, end} (and arrive, for a team event) are those times in the coach's time zone, on the date
+    it's listed: the date it starts there. One that runs past midnight there ends at 1440, and the rest of it takes
+    time from the next date."""
     end = start + timedelta(days=days - 1)
     schedule = schedule_for(coach)
+    coach_zone = schedule.timezone
     holidays = days_off(schedule.days_off, start, end)
     changes = {c.date: c.ranges for c in DateChange.objects.filter(coach=coach, date__range=(start, end))}
+    # A day either side, for events that move to another date in the coach's time zone.
+    around = (start - timedelta(days=1), end + timedelta(days=1))
     events = defaultdict(list)
-    for event in CoachEvent.objects.filter(coach=coach, date__range=(start, end)).select_related('location'):
-        events[event.date].append(event)
     team_events = defaultdict(list)
+    busy = defaultdict(list)
+    for event in CoachEvent.objects.filter(coach=coach, date__range=around).select_related('location'):
+        pieces = on_schedule(event.date, event.start, event.end, event.timezone or coach_zone, coach_zone)
+        day, first_start, first_end = pieces[0]
+        events[day].append(event.to_json() | {'scheduleTimes': {'start': first_start, 'end': first_end}})
+        for piece in pieces:
+            busy[piece[0]].append(piece[1:])
     for event in TeamEvent.objects.filter(
-        team__staff__user=coach, date__range=(start, end), canceled=False,
+        team__staff__user=coach, date__range=around, canceled=False,
     ).select_related('team').distinct():
-        team_events[event.date].append(event)
+        zone = event.zone()
+        day, starts, ends = on_schedule(event.date, event.start, event.end, zone, coach_zone)[0]
+        times = {'start': starts, 'end': ends, 'arrive': None}
+        if event.arrive is not None:
+            arrive_day, arrives = in_zone(event.date, event.arrive, zone, coach_zone)
+            times['arrive'] = arrives if arrive_day == day else 0
+        team_events[day].append(event.calendar_json() | {'scheduleTimes': times})
+        # A team event takes the time from when players arrive.
+        busy_from = event.arrive if event.arrive is not None else event.start
+        for piece in on_schedule(event.date, busy_from, event.end, zone, coach_zone):
+            busy[piece[0]].append(piece[1:])
     result = []
     for offset in range(days):
         day = start + timedelta(days=offset)
@@ -141,15 +183,11 @@ def calendar(coach, start, days):
             ranges = schedule.weekly.get(str(day.weekday()), [])
         result.append({
             'date': day.isoformat(),
-            # A team event takes the time from when players arrive.
-            'ranges': subtract(ranges, [
-                *[(e.start, e.end) for e in events[day]],
-                *[(e.arrive if e.arrive is not None else e.start, e.end) for e in team_events[day]],
-            ]),
+            'ranges': subtract(ranges, busy[day]),
             'holiday': holiday,
             'changed': day in changes,
             'override': day in changes,
-            'events': [e.to_json() for e in events[day]],
-            'teamEvents': [e.calendar_json() for e in team_events[day]],
+            'events': sorted(events[day], key=lambda e: e['scheduleTimes']['start']),
+            'teamEvents': sorted(team_events[day], key=lambda e: e['scheduleTimes']['start']),
         })
     return result

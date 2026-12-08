@@ -323,6 +323,37 @@ class LocationAndEventTests(TestCase):
         self.add_event(expect=400)
         self.assertEqual(event['locationId'], self.park)
 
+    def test_events_somewhere_else_are_in_the_coachs_time(self):
+        self.client.put('/api/coach-schedule/', {'timezone': 'America/Los_Angeles'}, format='json')
+        self.client.put('/api/coach-schedule/dates/2099-01-10/', {'ranges': [[480, 720]]}, format='json')
+        team = Team.objects.create(name='Westside', timezone='America/Los_Angeles', created_by=self.coach)
+        TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
+        # An away game, 10 to 11 AM in Denver: 9 to 10 AM for the coach, from 8:30 when players arrive.
+        TeamEvent.objects.create(
+            team=team, kind='game', date=date(2099, 1, 10), start=600, end=660, arrive=570, timezone='America/Denver',
+        )
+        day = self.day('2099-01-10')
+        self.assertEqual(day['ranges'], [[480, 510], [600, 720]])
+        game = day['teamEvents'][0]
+        self.assertEqual((game['start'], game['timezone']), (600, 'America/Denver'))
+        self.assertEqual(game['scheduleTimes'], {'start': 540, 'end': 600, 'arrive': 510})
+
+        # A camp from 1 to 3 AM in New York is 10 PM to midnight the night before for the coach, and one from 2 to 4
+        # AM runs past midnight: 11 PM until 1 AM.
+        self.add_event(date='2099-01-12', start=60, end=180, timezone='America/New_York')
+        self.add_event(title='Late Camp', date='2099-01-13', start=120, end=240, timezone='America/New_York')
+        for iso in ('2099-01-11', '2099-01-12', '2099-01-13'):
+            self.client.put(f'/api/coach-schedule/dates/{iso}/', {'ranges': [[0, 1440]]}, format='json')
+        days = {d['date']: d for d in self.client.get('/api/coach-schedule/calendar/?start=2099-01-11&days=3').data['days']}
+        self.assertEqual([(e['title'], e['scheduleTimes']) for e in days['2099-01-11']['events']],
+                         [('Basketball Skills Clinic', {'start': 1320, 'end': 1440})])
+        self.assertEqual([(e['title'], e['scheduleTimes']) for e in days['2099-01-12']['events']],
+                         [('Late Camp', {'start': 1380, 'end': 1440})])
+        self.assertEqual(days['2099-01-11']['ranges'], [[0, 1320]])
+        self.assertEqual(days['2099-01-12']['ranges'], [[0, 1380]])
+        # Its first hour after midnight is the next date's, though it's listed on the date it starts.
+        self.assertEqual((days['2099-01-13']['ranges'], days['2099-01-13']['events']), ([[60, 1440]], []))
+
     def test_team_events_take_time_out_of_the_hours(self):
         self.client.put('/api/coach-schedule/dates/2099-01-06/', {'ranges': [[540, 1260]]}, format='json')
         team = Team.objects.create(name='Westside', created_by=self.coach)

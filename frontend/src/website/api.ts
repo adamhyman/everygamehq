@@ -922,14 +922,16 @@ export type CoachSchedule = {
   daysOff: string[];
 };
 
-// teamEvents are the practices, games, and other events of the teams the coach runs.
+// teamEvents are the practices, games, and other events of the teams the coach runs. Each keeps its own times, and
+// scheduleTimes are those in the coach's time zone, on this date: the same unless it's somewhere else. One that runs
+// past midnight there ends at 1440.
 export type CalendarDay = {
   date: string;
   ranges: Ranges;
   holiday: string | null;
   changed: boolean;
-  events: CoachEvent[];
-  teamEvents: CalendarTeamEvent[];
+  events: (CoachEvent & { scheduleTimes: { start: number; end: number } })[];
+  teamEvents: (CalendarTeamEvent & { scheduleTimes: { start: number; end: number; arrive: number | null } })[];
 };
 
 // A team's event as a calendar shows it.

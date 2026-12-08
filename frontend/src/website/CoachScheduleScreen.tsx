@@ -662,6 +662,7 @@ function DayEditor({
   onClose,
   gridSize,
   onGridSize,
+  coachZone,
   goTo,
 }: {
   day: CalendarDay;
@@ -672,6 +673,8 @@ function DayEditor({
   onClose: () => void;
   gridSize: GridSize;
   onGridSize: (size: GridSize) => void;
+  // The coach's schedule's time zone, which the date's times are in.
+  coachZone: string;
   goTo?: (path: string) => void;
 }) {
   const { t } = useTheme();
@@ -680,13 +683,21 @@ function DayEditor({
   const [brush, setBrush] = useState<Places>([]);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  // Team events take time from when players arrive, as they do off the hours.
+  // In the coach's time zone. Team events take time from when players arrive, as they do off the hours.
+  const from = ({ start, arrive }: { start: number; arrive: number | null }) => (arrive !== null && arrive < start ? arrive : start);
   const gridEvents: GridEvent[] = [
-    ...day.events.map((e) => ({ key: `event-${e.id}`, start: e.start, end: e.end, label: e.title, color: EVENT_COLOR, path: eventPath(e) })),
+    ...day.events.map((e) => ({
+      key: `event-${e.id}`,
+      start: e.scheduleTimes.start,
+      end: e.scheduleTimes.end,
+      label: e.title,
+      color: EVENT_COLOR,
+      path: eventPath(e),
+    })),
     ...day.teamEvents.map((e) => ({
       key: `team-${e.id}`,
-      start: e.arrive !== null && e.arrive < e.start ? e.arrive : e.start,
-      end: e.end,
+      start: from(e.scheduleTimes),
+      end: e.scheduleTimes.end,
       label: `${e.team.name}: ${teamEventName(e)}`,
       color: TEAM_EVENT_COLOR,
       path: teamPath(e.team.id),
@@ -716,16 +727,18 @@ function DayEditor({
         {day.changed ? 'You changed the hours for this date.' : 'Your usual hours for this date.'}{' '}
         {day.ranges.length ? `Available ${rangesLabel(day.ranges, places.name, locations.length > 0)}.` : 'Not available.'}
       </Text>
+      {/* In the coach's time zone, then for one somewhere else, its own times there. */}
       {day.events.map((e) => (
         <Text key={e.id} style={{ color: t.text, marginBottom: 6 }}>
-          📅 {e.title}, {timeLabel(e.start)} – {timeLabel(e.end)} at {e.locationName}
+          📅 {e.title}, {timeLabel(e.scheduleTimes.start)} – {timeLabel(e.scheduleTimes.end)} at {e.locationName}
+          {e.timezone !== coachZone && ` (${timeLabel(e.start)} – ${timeLabel(e.end)} ${zoneName(e.timezone)})`}
         </Text>
       ))}
       {day.teamEvents.map((e) => (
         <Text key={`team-${e.id}`} style={{ color: t.text, marginBottom: 6 }}>
-          🏀 {e.team.name}: {teamEventName(e)}, {timeLabel(e.arrive !== null && e.arrive < e.start ? e.arrive : e.start)} –{' '}
-          {timeLabel(e.end)}
+          🏀 {e.team.name}: {teamEventName(e)}, {timeLabel(from(e.scheduleTimes))} – {timeLabel(e.scheduleTimes.end)}
           {e.locationName ? ` at ${e.locationName}` : ''}
+          {e.timezone !== coachZone && ` (${timeLabel(from(e))} – ${timeLabel(e.end)} ${zoneName(e.timezone)})`}
         </Text>
       ))}
       {day.events.length + day.teamEvents.length > 0 && (
@@ -765,11 +778,13 @@ function SpecificDates({
   version,
   locations,
   withSport,
+  coachZone,
   goTo,
 }: {
   version: number;
   locations: CoachLocation[];
   withSport: boolean;
+  coachZone: string;
   goTo?: (path: string) => void;
 }) {
   const { t } = useTheme();
@@ -886,8 +901,13 @@ function SpecificDates({
                     </Text>
                   )}
                   {[
-                    ...day.events.map((e) => ({ key: `event-${e.id}`, start: e.start, label: e.title, color: EVENT_COLOR })),
-                    ...day.teamEvents.map((e) => ({ key: `team-${e.id}`, start: e.start, label: teamEventName(e), color: TEAM_EVENT_COLOR })),
+                    ...day.events.map((e) => ({ key: `event-${e.id}`, start: e.scheduleTimes.start, label: e.title, color: EVENT_COLOR })),
+                    ...day.teamEvents.map((e) => ({
+                      key: `team-${e.id}`,
+                      start: e.scheduleTimes.start,
+                      label: teamEventName(e),
+                      color: TEAM_EVENT_COLOR,
+                    })),
                   ]
                     .sort((a, b) => a.start - b.start)
                     .slice(0, 2)
@@ -916,6 +936,7 @@ function SpecificDates({
           goTo={goTo}
           gridSize={gridSize}
           onGridSize={pickGridSize}
+          coachZone={coachZone}
           onClose={() => setSelected(null)}
           onSaved={(saved) => setDays((prev) => prev && prev.map((d) => (d.date === saved.date ? saved : d)))}
         />
@@ -1553,7 +1574,7 @@ export function CoachScheduleScreen({
       {/* Hidden rather than removed, so switching sections keeps unsaved changes. */}
       {myCalendar && <View style={{ display: section === 'mine' ? 'flex' : 'none' }}>{myCalendar}</View>}
       <View style={{ gap: 16, display: section === 'calendar' ? 'flex' : 'none' }}>
-        <SpecificDates version={version} locations={locations} withSport={activeSports(user).length > 1} goTo={goTo} />
+        <SpecificDates version={version} locations={locations} withSport={activeSports(user).length > 1} coachZone={schedule.timezone} goTo={goTo} />
         <WeeklyHours key={weeklyKey} schedule={schedule} locations={locations} withSport={activeSports(user).length > 1} onSaved={saved} />
         <DaysOff schedule={schedule} onSaved={saved} />
       </View>
