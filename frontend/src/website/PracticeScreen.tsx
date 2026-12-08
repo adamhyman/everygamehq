@@ -1,4 +1,4 @@
-// Practice on the website. Shooting: pick a player and a place, tap a spot on the court, then tap Make or Miss for
+// Practice on the website. Pick a sport, if your players play more than one, then a player. Shooting: pick a place, tap a spot on the court, then tap Make or Miss for
 // each shot; its Analytics page shows shooting results over time, as in the app's Practice Charts. Drills and
 // Conditioning: pick a drill, see how it's done, and record how many sets. Coaches and parents record for their youth
 // players; players record for themselves. Workouts are still to come.
@@ -9,10 +9,11 @@ import { DEFAULT_COLORS } from '../court/colors';
 import { type Rotation } from '../court/geometry';
 import { PracticeCourt } from '../court/PracticeCourt';
 import { formatDate, startOfDay } from '../dates';
-import { PRACTICE_SHOTS, practiceLine } from '../practice';
+import { practiceLine, practiceShots } from '../practice';
 import { PracticeChartsScreen } from '../screens/PracticeChartsScreen';
+import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, hasRole, type ApiPracticeSession, type ApiUser, type SyncData } from './api';
+import { activeSports, api, ApiError, fullName, hasBeta, hasRole, type ApiPracticeSession, type ApiUser, type SyncData } from './api';
 import { DrillsPractice } from './DrillsPractice';
 import { Button, Card, Choice, confirm, DayField, Field, Message, timeOnDay } from './ui';
 
@@ -38,6 +39,12 @@ const SHOOTING_PAGES: { key: ShootingPage; label: string }[] = [
   { key: 'analytics', label: 'Analytics' },
 ];
 
+// Shown when naming a custom shot.
+const SHOT_EXAMPLES: Record<Sport, string> = {
+  basketball: 'Left-hand floater',
+  soccer: 'Penalty kick',
+};
+
 // What the tabs that aren't built yet will hold.
 const COMING_SOON: Partial<Record<Tab, string>> = {
   workouts: 'Saved lists of shooting, drills, and conditioning to do together, which coaches can give to their players.',
@@ -52,6 +59,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
   const [tab, setTab] = useState<Tab>('shooting');
   const [shootingPage, setShootingPage] = useState<ShootingPage>('record');
   const [playerId, setPlayerId] = useState<number | null>(null);
+  const [sportKey, setSportKey] = useState<Sport | null>(null);
   const [locationId, setLocationId] = useState<number | null>(null);
   const [shot, setShot] = useState<string | null>(null);
   const [rotation, setRotation] = useState<Rotation>(180);
@@ -88,14 +96,23 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
     return [...me, ...theirs];
   }, [data, user]);
 
-  const player = players.find((p) => p.id === playerId) ?? players[0];
-  // Basketball only, until practice has a sport picker.
+  // A player's sports that you see too: only people with the multi-sport beta see anything but basketball.
+  const sportsOf = (p: ApiUser): Sport[] => {
+    const shared = activeSports(p).filter((s) => s === 'basketball' || hasBeta(user, 'multisport'));
+    return shared.length ? shared : ['basketball'];
+  };
+  // Every sport any of the players plays, then the players who play the one picked.
+  const sports = (Object.keys(SPORTS) as Sport[]).filter((s) => players.some((p) => sportsOf(p).includes(s)));
+  const sport = sportKey && sports.includes(sportKey) ? sportKey : sports[0] ?? 'basketball';
+  const inSport = players.filter((p) => sportsOf(p).includes(sport));
+  const player = inSport.find((p) => p.id === playerId) ?? inSport[0];
+  const spots = practiceShots(sport);
   const locations = (data?.practiceLocations ?? [])
-    .filter((l) => l.playerId === player?.id && l.sport === 'basketball')
+    .filter((l) => l.playerId === player?.id && l.sport === sport)
     .sort((a, b) => a.name.localeCompare(b.name));
   const location = locations.find((l) => l.id === locationId) ?? locations[0];
   const here = (data?.practiceSessions ?? []).filter((s) => s.locationId === location?.id);
-  const shotOptions = [...PRACTICE_SHOTS, ...(location?.customShots ?? [])];
+  const shotOptions = [...spots, ...(location?.customShots ?? [])];
   const current = shotOptions.find((s) => s.id === shot);
   const history = current ? here.filter((s) => s.shot === current.id).sort((a, b) => b.date - a.date) : [];
   const practiced = shotOptions.filter((s) => here.some((x) => x.shot === s.id));
@@ -107,17 +124,17 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
   // The app's charts use text ids.
   const chartLocations = useMemo(
     () => locations.map((l) => ({ id: String(l.id), name: l.name, customShots: l.customShots })),
-    [data, player?.id],
+    [data, player?.id, sport],
   );
   const chartSessions = useMemo(
     () =>
       (data?.practiceSessions ?? [])
-        .filter((s) => s.playerId === player?.id && s.sport === 'basketball')
+        .filter((s) => s.playerId === player?.id && s.sport === sport)
         .map((s) => ({ id: String(s.id), locationId: String(s.locationId), shot: s.shot, made: s.made, attempts: s.attempts, date: s.date })),
-    [data, player?.id],
+    [data, player?.id, sport],
   );
 
-  // Changing player, place, or spot would put this round's shots in the wrong place, so ask first.
+  // Changing player, sport, place, or spot would put this round's shots in the wrong place, so ask first.
   const leaveRound = async (next: () => void) => {
     if (taps.length && !(await confirm(`Throw away ${taps.length} unsaved shot${taps.length === 1 ? '' : 's'}?`, 'Throw away'))) return;
     setTaps([]);
@@ -150,7 +167,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
     const name = newLocation?.trim();
     if (!name || !player) return;
     const clientId = newClientId();
-    const saved = await save({ practiceLocations: [{ clientId, playerId: player.id, name, customShots: [], updatedAt: Date.now() }] });
+    const saved = await save({ practiceLocations: [{ clientId, playerId: player.id, sport, name, customShots: [], updatedAt: Date.now() }] });
     if (!saved) return;
     setNewLocation(null);
     setLocationId(saved.practiceLocations.find((l) => l.clientId === clientId)?.id ?? null);
@@ -229,10 +246,26 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
         <>
           <Message text={error} />
           <Message text={note} kind="success" />
+          {sports.length > 1 && (
+            <View>
+              <Text style={label}>Sport</Text>
+              <Choice
+                options={sports.map((s) => ({ key: s, label: SPORTS[s].name }))}
+                value={sport}
+                onChange={(key) =>
+                  leaveRound(() => {
+                    setSportKey(key as Sport);
+                    setLocationId(null);
+                    setShot(null);
+                  })
+                }
+              />
+            </View>
+          )}
           <View>
             <Text style={label}>Player</Text>
             <Choice
-              options={players.map((p) => ({ key: String(p.id), label: p.id === user.id ? 'You' : fullName(p) }))}
+              options={inSport.map((p) => ({ key: String(p.id), label: p.id === user.id ? 'You' : fullName(p) }))}
               value={String(player.id)}
               onChange={(key) =>
                 leaveRound(() => {
@@ -251,11 +284,12 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
             </Card>
           ) : tab === 'drills' || tab === 'conditioning' ? (
             <DrillsPractice
-              key={`${player.id}-${tab}`}
+              key={`${player.id}-${sport}-${tab}`}
               tab={tab}
+              sport={sport}
               player={player}
               you={player.id === user.id}
-              sessions={(data.drillSessions ?? []).filter((s) => s.playerId === player.id && s.sport === 'basketball')}
+              sessions={(data.drillSessions ?? []).filter((s) => s.playerId === player.id && s.sport === sport)}
               save={save}
               busy={busy}
             />
@@ -301,27 +335,31 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
               <Text style={body}>Add a location, like "Home driveway" or "School court", to get started.</Text>
             ) : (
               <>
-                <View style={{ alignItems: 'center', gap: 10 }}>
-                  <PracticeCourt
-                    colors={DEFAULT_COLORS}
-                    rotation={rotation}
-                    selected={shot}
-                    onSelect={(id) => leaveRound(() => setShot((prev) => (prev === id ? null : id)))}
-                  />
-                  <Button label="Rotate court" kind="secondary" onPress={() => setRotation((r) => ((r + 90) % 360) as Rotation)} />
-                </View>
+                {spots.length > 0 && (
+                  <View style={{ alignItems: 'center', gap: 10 }}>
+                    <PracticeCourt
+                      colors={DEFAULT_COLORS}
+                      rotation={rotation}
+                      selected={shot}
+                      onSelect={(id) => leaveRound(() => setShot((prev) => (prev === id ? null : id)))}
+                    />
+                    <Button label="Rotate court" kind="secondary" onPress={() => setRotation((r) => ((r + 90) % 360) as Rotation)} />
+                  </View>
+                )}
                 <View>
-                  <Text style={label}>Or pick a shot</Text>
-                  <Choice
-                    options={shotOptions.map((s) => ({ key: s.id, label: s.name }))}
-                    value={shot ?? ''}
-                    onChange={(id) => leaveRound(() => setShot(id))}
-                  />
+                  <Text style={label}>{spots.length ? 'Or pick a shot' : 'Shot'}</Text>
+                  {shotOptions.length > 0 && (
+                    <Choice
+                      options={shotOptions.map((s) => ({ key: s.id, label: s.name }))}
+                      value={shot ?? ''}
+                      onChange={(id) => leaveRound(() => setShot(id))}
+                    />
+                  )}
                   {newShot === null ? (
                     <Button label="+ Custom shot" kind="secondary" onPress={() => setNewShot('')} />
                   ) : (
                     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 8 }}>
-                      <Field label="Custom shot" value={newShot} onChangeText={setNewShot} placeholder="e.g. Left-hand floater" autoFocus onSubmitEditing={addCustomShot} />
+                      <Field label="Custom shot" value={newShot} onChangeText={setNewShot} placeholder={`e.g. ${SHOT_EXAMPLES[sport]}`} autoFocus onSubmitEditing={addCustomShot} />
                       <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
                         <Button label="Add" onPress={addCustomShot} busy={busy} disabled={!newShot.trim()} />
                         <Button label="Cancel" kind="secondary" onPress={() => setNewShot(null)} />
@@ -409,7 +447,13 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
                   </Card>
                 ) : (
                   <Card title={location.name}>
-                    {practiced.length === 0 && <Text style={body}>Tap a spot on the court or pick a shot to record makes and misses.</Text>}
+                    {practiced.length === 0 && (
+                      <Text style={body}>
+                        {spots.length
+                          ? 'Tap a spot on the court or pick a shot to record makes and misses.'
+                          : `Add a shot, like "${SHOT_EXAMPLES[sport]}", to record makes and misses.`}
+                      </Text>
+                    )}
                     {practiced.map((s) => (
                       <Pressable
                         key={s.id}

@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import Link, User
+from scheduling.models import CoachLocation
 from sync.models import next_version
 
 from .models import Team, TeamEvent, TeamMember, TeamStaff
@@ -57,6 +58,18 @@ class TeamEventTests(TestCase):
         self.assertEqual(self.kinds(self.adult), ['team_event_added', 'team_event_added'])
         self.assertEqual(self.kinds(self.coach), ['team_event_added'])
 
+    def test_places_to_choose_from(self):
+        CoachLocation.objects.create(coach=self.coach, name='Roxbury Park', address='471 S Roxbury Dr')
+        CoachLocation.objects.create(coach=self.coach, name='Old Gym', archived=True)
+        self.add(address='1 Main St')
+        schedule = self.add(locationName='lincoln gym', address='1 MAIN ST')
+        self.assertEqual(schedule['places'], [
+            {'name': 'Lincoln Gym', 'address': '1 Main St'},
+            {'name': 'Roxbury Park', 'address': '471 S Roxbury Dr'},
+        ])
+        # Only whoever keeps the schedule gets them.
+        self.assertNotIn('places', client_for(self.parent).get(f'/api/teams/{self.team.id}/events/').data)
+
     def test_the_rules(self):
         self.assertIn('end after it starts', self.add(expect=400, end=16 * 60)['error'])
         self.assertIn('at or before the start', self.add(expect=400, arrive=17 * 60 + 15)['error'])
@@ -104,3 +117,38 @@ class TeamEventTests(TestCase):
         upcoming = client_for(self.parent).get(f'/api/teams/{self.team.id}/events/').data['events']
         past = client_for(self.parent).get(f'/api/teams/{self.team.id}/events/?past=1').data['events']
         self.assertEqual((len(upcoming), len(past), past[0]['kind']), (1, 1, 'game'))
+
+    def test_time_zones(self):
+        self.team.timezone = 'America/Denver'
+        self.team.save()
+        # An event follows the team's time zone unless it's somewhere else.
+        schedule = self.add()
+        self.assertEqual((schedule['timezone'], schedule['events'][0]['timezone']), ('America/Denver', 'America/Denver'))
+        self.add(timezone='America/Denver')
+        self.add(timezone='America/Chicago', date=(self.day + timedelta(days=1)).isoformat())
+        self.assertEqual(list(self.team.events.values_list('timezone', flat=True)), ['', '', 'America/Chicago'])
+        self.assertIn('time zone from the list', self.add(expect=400, timezone='Mars/Olympus')['error'])
+        # Families' calendars and notifications show it too.
+        calendar = client_for(self.parent).get('/api/schedule/').data['teamEvents']
+        self.assertEqual([e['timezone'] for e in calendar], ['America/Denver', 'America/Denver', 'America/Chicago'])
+        notices = client_for(self.parent).get('/api/notifications/').data['notifications']
+        self.assertEqual([n['teamEvent']['timezone'] for n in notices], ['America/Chicago', 'America/Denver', 'America/Denver'])
+
+        # Whoever keeps the schedule moves the team; events in that time zone of their own now just follow it.
+        url = f'/api/teams/{self.team.id}/timezone/'
+        self.assertEqual(client_for(self.parent).put(url, {'timezone': 'America/Chicago'}, format='json').status_code, 403)
+        self.assertEqual(client_for(self.manager).put(url, {'timezone': 'Mars/Olympus'}, format='json').status_code, 400)
+        res = client_for(self.manager).put(url, {'timezone': 'America/Chicago'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual([e['timezone'] for e in res.data['events']], ['America/Chicago'] * 3)
+        self.assertEqual(list(self.team.events.values_list('timezone', flat=True)), ['', '', ''])
+
+    def test_new_teams_play_where_their_coach_coaches(self):
+        self.coach.timezone = 'America/Denver'
+        self.coach.save()
+        made = client_for(self.coach).post('/api/teams/', {'name': 'Hawks'}, format='json').data
+        self.assertEqual(Team.objects.get(pk=made['id']).timezone, 'America/Denver')
+        # Their schedule's time zone is where they coach, even if they live somewhere else.
+        client_for(self.coach).put('/api/coach-schedule/', {'timezone': 'America/Phoenix'}, format='json')
+        made = client_for(self.coach).post('/api/teams/', {'name': 'Eagles'}, format='json').data
+        self.assertEqual(Team.objects.get(pk=made['id']).timezone, 'America/Phoenix')

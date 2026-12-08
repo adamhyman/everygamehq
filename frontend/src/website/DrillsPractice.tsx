@@ -1,4 +1,4 @@
-// The Drills and Conditioning tabs on Practice: basketball drills, each with a drawing and how it's done. Pick a kind
+// The Drills and Conditioning tabs on Practice: one sport's drills, each with a drawing and how it's done. Pick a kind
 // of drill, then a drill, then record how many sets the player did on a day.
 import { useState } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
@@ -6,6 +6,7 @@ import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { DrillPicture } from '../components/DrillPicture';
 import { formatDate, startOfDay } from '../dates';
 import { DRILL_CATEGORIES, DRILLS, type Drill, type DrillCategory, type DrillTab } from '../drills';
+import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
 import { api, fullName, type ApiDrillSession, type ApiUser, type SyncData } from './api';
 import { Button, Card, confirm, DayField, Field, timeOnDay } from './ui';
@@ -17,6 +18,7 @@ const setsText = (sets: number) => `${sets} set${sets === 1 ? '' : 's'}`;
 
 export function DrillsPractice({
   tab,
+  sport,
   player,
   you,
   sessions,
@@ -24,9 +26,10 @@ export function DrillsPractice({
   busy,
 }: {
   tab: DrillTab;
+  sport: Sport;
   player: ApiUser;
   you: boolean;
-  // This player's basketball drill sessions.
+  // This player's drill sessions in this sport.
   sessions: ApiDrillSession[];
   save: (changes: Parameters<typeof api.save>[0], message?: string | null) => Promise<SyncData | null>;
   busy: boolean;
@@ -38,9 +41,10 @@ export function DrillsPractice({
   const [day, setDay] = useState(() => startOfDay(Date.now()));
   const [sets, setSets] = useState('');
 
-  const categories = DRILL_CATEGORIES.filter((c) => c.tab === tab);
+  const inCategory = (key: DrillCategory) => DRILLS.filter((d) => d.sport === sport && d.category === key);
+  // Only the kinds this sport has drills for.
+  const categories = DRILL_CATEGORIES.filter((c) => c.tab === tab && inCategory(c.key).length);
   const category = categories.find((c) => c.key === categoryKey);
-  const inCategory = (key: DrillCategory) => DRILLS.filter((d) => d.sport === 'basketball' && d.category === key);
   const drill = DRILLS.find((d) => d.id === drillId);
   const total = (d: Drill) => sessions.filter((s) => s.drill === d.id).reduce((sum, s) => sum + s.sets, 0);
   const setsOk = /^\d+$/.test(sets) && Number(sets) > 0 && Number(sets) <= 1000;
@@ -134,6 +138,14 @@ export function DrillsPractice({
 
   const allLabel = tab === 'drills' ? '‹ All drills' : '‹ All conditioning';
   const pad = Math.min(width, 860) - 32;
+
+  if (!categories.length) {
+    return (
+      <Card title={`${SPORTS[sport].name} ${tab}: coming soon`}>
+        <Text style={body}>We're still putting together {SPORTS[sport].name.toLowerCase()} {tab}. Shooting practice works now.</Text>
+      </Card>
+    );
+  }
 
   // First, a big button for each kind of drill: two across on a phone, more on a wider screen.
   if (!category) {

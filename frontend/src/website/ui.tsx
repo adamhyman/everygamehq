@@ -1,5 +1,5 @@
 // Small building blocks for the website's forms and cards.
-import { useState, type ReactNode } from 'react';
+import { createElement, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, Text, TextInput, View, type TextInputProps } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
@@ -8,6 +8,7 @@ import { formatDate, startOfDay } from '../dates';
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
 import { fullName, pagePath, pageRoleOf, ROLES, type ApiUser, type Role } from './api';
+import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
 
 export function Card({ children, title }: { children: ReactNode; title?: string }) {
   const { t } = useTheme();
@@ -149,6 +150,146 @@ export function Message({ text, kind = 'error' }: { text: string | null; kind?: 
     >
       {text}
     </Text>
+  );
+}
+
+// A dropdown: the browser's own on the website, or the same choices as buttons in the app, which has none.
+export function Dropdown<T extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: { key: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  label: string;
+}) {
+  const { t } = useTheme();
+  if (Platform.OS !== 'web') return <Choice options={options} value={value} onChange={onChange} />;
+  return (
+    <View style={{ marginBottom: 12 }}>
+      {createElement(
+        'select',
+        {
+          value,
+          'aria-label': label,
+          onChange: (e: { target: { value: string } }) => onChange(e.target.value as T),
+          style: {
+            fontSize: 16,
+            padding: 10,
+            borderRadius: 8,
+            border: `1px solid ${t.border}`,
+            color: t.text,
+            backgroundColor: t.background,
+            maxWidth: '100%',
+          },
+        },
+        options.map((o) => createElement('option', { key: o.key, value: o.key }, o.label)),
+      )}
+    </View>
+  );
+}
+
+// Any time zone in the world. On the website, a dropdown with the common ones first, then each region's. The app has
+// no dropdown, so there it's a search by city, starting with the common ones.
+export function TimeZoneField({ label, value, onChange }: { label: string; value: string; onChange: (zone: string) => void }) {
+  const { t, styles } = useTheme();
+  const [search, setSearch] = useState('');
+  const heading = <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>{label}</Text>;
+  if (Platform.OS === 'web') {
+    return (
+      <View style={{ marginBottom: 12 }}>
+        {heading}
+        {createElement(
+          'select',
+          {
+            value,
+            'aria-label': label,
+            onChange: (e: { target: { value: string } }) => onChange(e.target.value),
+            style: {
+              fontSize: 16,
+              padding: 10,
+              borderRadius: 8,
+              border: `1px solid ${t.border}`,
+              color: t.text,
+              backgroundColor: t.background,
+              maxWidth: '100%',
+            },
+          },
+          zoneGroups(value, deviceZone()).map((group) =>
+            createElement(
+              'optgroup',
+              { key: group.label, label: group.label },
+              group.options.map((o) => createElement('option', { key: o.key, value: o.key }, o.label)),
+            ),
+          ),
+        )}
+      </View>
+    );
+  }
+  const found = search.trim() ? searchZones(search) : zoneGroups(value, deviceZone())[0].options;
+  return (
+    <View style={{ marginBottom: 12 }}>
+      {heading}
+      <Text style={{ color: t.text, marginBottom: 6 }}>{zoneName(value)}</Text>
+      <TextInput
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search for a city, like London"
+        placeholderTextColor={t.muted}
+        autoCorrect={false}
+        style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background, marginBottom: 8 }}
+      />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {found.map((o) => (
+          <Pressable
+            key={o.key}
+            onPress={() => {
+              onChange(o.key);
+              setSearch('');
+            }}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: value === o.key }}
+            style={[styles.chip, value === o.key && styles.chipOn]}
+          >
+            <Text style={[styles.chipText, value === o.key && styles.chipTextOn]}>{o.label}</Text>
+          </Pressable>
+        ))}
+        {!found.length && <Text style={{ color: t.muted }}>No time zone has that city. Try the nearest big city.</Text>}
+      </View>
+    </View>
+  );
+}
+
+// On an event form: its times are in the usual time zone (the team's, or the coach's), unless it's somewhere else.
+export function EventZoneField({ value, usual, onChange }: { value: string; usual: string; onChange: (zone: string) => void }) {
+  const { t } = useTheme();
+  const [elsewhere, setElsewhere] = useState(value !== usual);
+  if (elsewhere) {
+    return (
+      <View>
+        <TimeZoneField label="Time zone" value={value} onChange={onChange} />
+        <Pressable
+          onPress={() => {
+            setElsewhere(false);
+            onChange(usual);
+          }}
+          accessibilityRole="button"
+          style={{ marginTop: -4, marginBottom: 12 }}
+        >
+          <Text style={{ color: t.accent }}>Use {zoneName(usual)}</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+      <Text style={{ color: t.mutedStrong }}>Times are in {zoneName(usual)}.</Text>
+      <Pressable onPress={() => setElsewhere(true)} accessibilityRole="button">
+        <Text style={{ color: t.accent }}>Different time zone</Text>
+      </Pressable>
+    </View>
   );
 }
 

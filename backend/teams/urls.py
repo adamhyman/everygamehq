@@ -20,6 +20,7 @@ urlpatterns = [
     path('team-applications/<int:application_id>/', independent.application),
     path('divisions/<int:division_id>/applications/', independent.division_applications),
     path('teams/<int:team_id>/events/', events.team_events),
+    path('teams/<int:team_id>/timezone/', events.team_timezone),
     path('team-events/<int:event_id>/', events.team_event),
     path('team-events/<int:event_id>/rsvp/', events.rsvp),
     path('teams/<int:team_id>/media/', media.team_media),

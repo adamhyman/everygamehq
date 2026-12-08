@@ -2,7 +2,7 @@
 // coming; whoever keeps the schedule (its coaches and manager) adds, changes, and cancels events and sees every
 // player's answer. The team is told about new events, changes to when or where, and cancellations.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import {
@@ -14,6 +14,7 @@ import {
   teamEventName,
   toIsoDate,
   typeDate,
+  type Place,
   type RsvpAnswer,
   type TeamEvent,
   type TeamEventFields,
@@ -21,7 +22,8 @@ import {
   type TeamSchedule as Schedule,
 } from './api';
 import { longDate, MapLinks, parseTime, timeLabel } from './CoachScheduleScreen';
-import { Button, Card, Choice, confirm, Field, Message } from './ui';
+import { zoneName, zoneNote } from './timezones';
+import { Button, Card, Choice, confirm, EventZoneField, Field, Message, TimeZoneField } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -33,24 +35,37 @@ const KINDS: { key: TeamEventKind; label: string }[] = [
 
 function EventForm({
   teamId,
+  teamZone,
   event,
+  places,
   onSaved,
   onCancel,
 }: {
   teamId: number;
+  // Where the team plays: its events' time zone, unless one is somewhere else.
+  teamZone: string;
   event?: TeamEvent;
+  places: Place[];
   onSaved: (schedule: Schedule, message: string) => void;
   onCancel: () => void;
 }) {
-  const { t } = useTheme();
+  const { t, styles } = useTheme();
   const [kind, setKind] = useState<TeamEventKind>(event?.kind ?? 'practice');
   const [title, setTitle] = useState(event?.title ?? '');
   const [date, setDate] = useState(event ? showDate(event.date) : '');
   const [start, setStart] = useState(event ? timeLabel(event.start) : '');
   const [end, setEnd] = useState(event ? timeLabel(event.end) : '');
   const [arrive, setArrive] = useState(event?.arrive !== null && event?.arrive !== undefined ? timeLabel(event.arrive) : '');
+  const [zone, setZone] = useState(event?.timezone ?? teamZone);
   const [locationName, setLocationName] = useState(event?.locationName ?? '');
   const [address, setAddress] = useState(event?.address ?? '');
+  const samePlace = (p: Place) => p.name === locationName && p.address === address;
+  // Whether it's at a saved place or a new one. An event at a place that isn't saved opens on new.
+  const [where, setWhere] = useState<'saved' | 'new'>(
+    places.length && (!event?.locationName || places.some((p) => p.name === event.locationName && p.address === event.address))
+      ? 'saved'
+      : 'new',
+  );
   const [opponent, setOpponent] = useState(event?.opponent ?? '');
   const [homeAway, setHomeAway] = useState<'home' | 'away' | ''>(event?.homeAway ?? '');
   const [notes, setNotes] = useState(event?.notes ?? '');
@@ -81,6 +96,7 @@ function EventForm({
       start: startMinutes!,
       end: endMinutes!,
       arrive: arriveMinutes,
+      timezone: zone === teamZone ? null : zone,
       locationName,
       address,
       opponent,
@@ -137,10 +153,48 @@ function EventForm({
         {time('Ends', end, setEnd)}
         {time('Arrive by (optional)', arrive, setArrive, 'If players should come early.')}
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
-        <Field label="Place (optional)" value={locationName} onChangeText={setLocationName} maxLength={100} placeholder="Lincoln Gym" />
-        <Field label="Address (optional)" value={address} onChangeText={setAddress} maxLength={200} placeholder="123 Main St" />
-      </View>
+      <EventZoneField value={zone} usual={teamZone} onChange={setZone} />
+      <Text style={label}>Place (optional)</Text>
+      {places.length > 0 && (
+        <Choice
+          options={[
+            { key: 'saved' as const, label: 'A saved place' },
+            { key: 'new' as const, label: 'A new place' },
+          ]}
+          value={where}
+          onChange={(next) => {
+            setWhere(next);
+            // Start fresh, rather than keep one picked from the other.
+            setLocationName('');
+            setAddress('');
+          }}
+        />
+      )}
+      {where === 'saved' ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+          {places.map((p) => (
+            <Pressable
+              key={`${p.name}|${p.address}`}
+              onPress={() => {
+                // Picking it again clears it, since the place is optional.
+                setLocationName(samePlace(p) ? '' : p.name);
+                setAddress(samePlace(p) ? '' : p.address);
+              }}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: samePlace(p) }}
+              accessibilityHint={p.address || undefined}
+              style={[styles.chip, samePlace(p) && styles.chipOn]}
+            >
+              <Text style={[styles.chipText, samePlace(p) && styles.chipTextOn]}>{p.name}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
+          <Field label="Place" value={locationName} onChangeText={setLocationName} maxLength={100} placeholder="Lincoln Gym" />
+          <Field label="Address" value={address} onChangeText={setAddress} maxLength={200} placeholder="123 Main St" />
+        </View>
+      )}
       <Field label="Notes (optional)" value={notes} onChangeText={setNotes} multiline numberOfLines={3} maxLength={2000} placeholder="Wear white jerseys." />
       {!event && (
         <Field
@@ -155,6 +209,58 @@ function EventForm({
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label={event ? 'Save' : 'Add to the schedule'} onPress={save} busy={busy} />
         <Button label="Cancel" kind="secondary" onPress={onCancel} />
+      </View>
+    </View>
+  );
+}
+
+// Where the team plays, for whoever keeps its schedule to change.
+function TeamZone({ teamId, zone, onSaved }: { teamId: number; zone: string; onSaved: (schedule: Schedule) => void }) {
+  const { t } = useTheme();
+  const [changing, setChanging] = useState(false);
+  const [value, setValue] = useState(zone);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      onSaved(await api.setTeamTimezone(teamId, value));
+      setChanging(false);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!changing) {
+    return (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
+        <Text style={{ color: t.mutedStrong }}>The team plays in {zoneName(zone)}.</Text>
+        <Pressable
+          onPress={() => {
+            setValue(zone);
+            setChanging(true);
+          }}
+          accessibilityRole="button"
+        >
+          <Text style={{ color: t.accent }}>Change</Text>
+        </Pressable>
+      </View>
+    );
+  }
+  return (
+    <View style={{ marginBottom: 8 }}>
+      <Message text={error} />
+      <TimeZoneField label="Where the team plays" value={value} onChange={setValue} />
+      <Text style={{ color: t.muted, fontSize: 13, marginTop: -4, marginBottom: 12 }}>
+        Its events' times are in this time zone, except ones you've put somewhere else.
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <Button label="Save" onPress={save} busy={busy} />
+        <Button label="Cancel" kind="secondary" onPress={() => setChanging(false)} />
       </View>
     </View>
   );
@@ -218,6 +324,7 @@ export function TeamSchedule({ teamId }: { teamId: number }) {
         {e.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled</Text>}
         <Text style={{ color: t.text }}>
           {longDate(e.date)}, {timeLabel(e.start)} – {timeLabel(e.end)}
+          {zoneNote(e.timezone)}
           {e.arrive !== null && e.arrive < e.start ? ` · Arrive by ${timeLabel(e.arrive)}` : ''}
         </Text>
         {!!(e.locationName || e.address) && (
@@ -259,7 +366,14 @@ export function TeamSchedule({ teamId }: { teamId: number }) {
             </Text>
           ))}
         {editing === e.id && (
-          <EventForm teamId={teamId} event={e} onSaved={saved} onCancel={() => setEditing(null)} />
+          <EventForm
+            teamId={teamId}
+            teamZone={schedule!.timezone}
+            event={e}
+            places={schedule?.places ?? []}
+            onSaved={saved}
+            onCancel={() => setEditing(null)}
+          />
         )}
       </View>
     );
@@ -279,7 +393,12 @@ export function TeamSchedule({ teamId }: { teamId: number }) {
         />
         {schedule?.youSchedule && editing !== 'new' && !past && <Button label="Add an event" onPress={() => setEditing('new')} />}
       </View>
-      {editing === 'new' && <EventForm teamId={teamId} onSaved={saved} onCancel={() => setEditing(null)} />}
+      {schedule?.youSchedule && (
+        <TeamZone teamId={teamId} zone={schedule.timezone} onSaved={(next) => saved(next, `Saved. Times are in ${zoneName(next.timezone)}.`)} />
+      )}
+      {editing === 'new' && schedule && (
+        <EventForm teamId={teamId} teamZone={schedule.timezone} places={schedule.places ?? []} onSaved={saved} onCancel={() => setEditing(null)} />
+      )}
       {!schedule ? (
         <ActivityIndicator />
       ) : schedule.events.length === 0 ? (

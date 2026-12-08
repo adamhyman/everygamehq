@@ -13,7 +13,9 @@ from sync.models import next_version
 
 # Who they are, and how they're connected: the coach coaches the youth, the parent is the youth's parent, and the
 # player and the parent are friends. Grandparent is the youth's grandparent, managing them like a parent. Parent2 is only Youth2's parent, with no coach or friends. CoachMS is a
-# coach with the multi-sport beta, and no players yet. ParentMS is YouthMS's parent, and both have the multi-sport beta. Each is named after their username, with the last name Test.
+# coach with the multi-sport beta, and no players yet. ParentMS is YouthMS's and YouthMS2's parent, and all three have the
+# multi-sport beta.
+# JuniorCoach is a youth of 16 who is a Junior Coach, with Parent as their parent. Each is named after their username, with the last name Test.
 # Their email is the key, lowercased, at the test domain.
 ACCOUNTS = [
     {'key': 'coach', 'first_name': 'Coach', 'last_name': 'Test', 'username': 'coach', 'is_coach': True},
@@ -32,6 +34,10 @@ ACCOUNTS = [
      'beta_features': [User.BetaFeature.MULTISPORT]},
     {'key': 'YouthMS', 'first_name': 'YouthMS', 'last_name': 'Test', 'username': 'youthms', 'type': User.Type.YOUTH,
      'birth_date': date(2015, 3, 14), 'beta_features': [User.BetaFeature.MULTISPORT]},
+    {'key': 'YouthMS2', 'first_name': 'YouthMS2', 'last_name': 'Test', 'username': 'youthms2', 'type': User.Type.YOUTH,
+     'birth_date': date(2017, 7, 8), 'beta_features': [User.BetaFeature.MULTISPORT]},
+    {'key': 'JuniorCoach', 'first_name': 'JuniorCoach', 'last_name': 'Test', 'username': 'juniorcoach',
+     'type': User.Type.YOUTH, 'birth_date': date(2010, 1, 15), 'is_coach': True, 'is_junior_coach': True},
 ]
 LINKS = [
     ('parent', 'kid', Link.Role.PARENT, Link.Relationship.PARENT),
@@ -39,6 +45,8 @@ LINKS = [
     ('coach', 'kid', Link.Role.COACH, ''),
     ('parent2', 'youth2', Link.Role.PARENT, Link.Relationship.PARENT),
     ('ParentMS', 'YouthMS', Link.Role.PARENT, Link.Relationship.PARENT),
+    ('ParentMS', 'YouthMS2', Link.Role.PARENT, Link.Relationship.PARENT),
+    ('parent', 'JuniorCoach', Link.Role.PARENT, Link.Relationship.PARENT),
 ]
 FRIENDS = [('player', 'parent')]
 # Leagues, and who runs each: a basketball league, a soccer one (a beta league) run by the multi-sport coach, and one

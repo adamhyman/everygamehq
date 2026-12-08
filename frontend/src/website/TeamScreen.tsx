@@ -373,7 +373,7 @@ export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Teams</Text>
-      {hasRole(user, 'coach') && (
+      {hasRole(user, 'coach') && !user.juniorCoach && (
         <Card title="Your own team">
           {making ? (
             <>

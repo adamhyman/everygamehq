@@ -5,8 +5,10 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import Link, User
+from teams.models import Team, TeamEvent, TeamMember, TeamStaff
 
 from .holidays import HOLIDAYS, days_off, easter, holiday_dates, orthodox_easter, rosh_hashana
+from .models import LOCATION_COLORS
 
 
 class HolidayDateTests(SimpleTestCase):
@@ -112,7 +114,7 @@ class CoachScheduleTests(TestCase):
         everyday = {str(d): [[540, 1020]] for d in range(7)}
         self.put(weekly=everyday, daysOff=['christmas_eve', 'christmas'], timezone='America/New_York')
         days = self.week_of()
-        self.assertEqual(days['2026-12-24'], {'date': '2026-12-24', 'ranges': [], 'holiday': 'Christmas Eve', 'changed': False, 'override': False, 'events': []})
+        self.assertEqual(days['2026-12-24'], {'date': '2026-12-24', 'ranges': [], 'holiday': 'Christmas Eve', 'changed': False, 'override': False, 'events': [], 'teamEvents': []})
         self.assertEqual(days['2026-12-25']['holiday'], 'Christmas Day')
         self.assertEqual(days['2026-12-26']['ranges'], [[540, 1020]])
         self.assertEqual(self.client.get('/api/coach-schedule/').data['timezone'], 'America/New_York')
@@ -123,7 +125,7 @@ class CoachScheduleTests(TestCase):
         self.client.put('/api/coach-schedule/dates/2026-12-22/', {'ranges': [[600, 660]]}, format='json')
         self.client.put('/api/coach-schedule/dates/2026-12-21/', {'ranges': []}, format='json')
         res = self.client.put('/api/coach-schedule/dates/2026-12-24/', {'ranges': [[540, 720]]}, format='json')
-        self.assertEqual(res.data, {'date': '2026-12-24', 'ranges': [[540, 720]], 'holiday': 'Christmas Eve', 'changed': True, 'override': True, 'events': []})
+        self.assertEqual(res.data, {'date': '2026-12-24', 'ranges': [[540, 720]], 'holiday': 'Christmas Eve', 'changed': True, 'override': True, 'events': [], 'teamEvents': []})
         days = self.week_of(days=8)
         self.assertEqual(days['2026-12-22']['ranges'], [[600, 660]])
         self.assertEqual(days['2026-12-21']['ranges'], [])
@@ -194,6 +196,21 @@ class LocationAndEventTests(TestCase):
         res = self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln HS Gym'}, format='json')
         self.assertEqual(res.data['name'], 'Lincoln HS Gym')
         self.assertEqual(self.client.post('/api/locations/', {'name': ' '}, format='json').status_code, 400)
+
+    def test_location_colors(self):
+        colors = {l['name']: l['color'] for l in self.client.get('/api/locations/').data}
+        # Each new one gets the next color nobody is using.
+        self.assertEqual(colors, {'Roxbury Park': LOCATION_COLORS[0], 'Lincoln Gym': LOCATION_COLORS[1]})
+        res = self.client.put(f'/api/locations/{self.park}/', {'name': 'Roxbury Park', 'color': '#ABCDEF'}, format='json')
+        self.assertEqual(res.data['color'], '#abcdef')
+        # Not sending it keeps it.
+        res = self.client.put(f'/api/locations/{self.park}/', {'name': 'Roxbury Park'}, format='json')
+        self.assertEqual(res.data['color'], '#abcdef')
+        self.assertEqual(self.client.post('/api/locations/', {'name': 'Gym', 'color': '#123'}, format='json').status_code, 400)
+        res = self.client.post('/api/locations/', {'name': 'Field', 'color': '#00ff00'}, format='json')
+        self.assertEqual(res.data['color'], '#00ff00')
+        # Roxbury Park no longer uses the first color, so it's free again.
+        self.assertEqual(self.client.post('/api/locations/', {'name': 'Court'}, format='json').data['color'], LOCATION_COLORS[0])
 
     def test_each_location_is_for_one_of_the_coachs_sports(self):
         # Without the multi-sport beta, every location is basketball.
@@ -268,6 +285,22 @@ class LocationAndEventTests(TestCase):
         self.assertEqual(self.client.delete(f'/api/events/{event["id"]}/').status_code, 204)
         self.assertEqual(self.client.get('/api/events/?start=2026-12-01&end=2026-12-31').data, [])
 
+    def test_future_and_past_events(self):
+        for title, day in [('Old', '2000-01-01'), ('Older', '1999-06-01'), ('Soon', '2098-01-01'), ('Far off', '2099-12-31')]:
+            self.add_event(title=title, date=day)
+        self.assertEqual([e['title'] for e in self.client.get('/api/events/').data], ['Soon', 'Far off'])
+        self.assertEqual([e['title'] for e in self.client.get('/api/events/?when=past').data], ['Old', 'Older'])
+
+    def test_an_event_can_add_a_place(self):
+        event = self.add_event(locationId=None, newLocation={'name': 'Beverly Hills High', 'address': '241 S Moreno Dr'})
+        self.assertEqual((event['locationName'], event['locationAddress']), ('Beverly Hills High', '241 S Moreno Dr'))
+        self.assertIn('Beverly Hills High', [l['name'] for l in self.client.get('/api/locations/').data])
+        self.add_event(expect=400, newLocation={'name': 'No Address'})
+        # A refused event doesn't leave its new place behind.
+        self.add_event(expect=400, title='', newLocation={'name': 'Nowhere', 'address': '1 Main St'})
+        self.add_event(expect=400, slug='x', newLocation={'name': 'Nowhere', 'address': '1 Main St'})
+        self.assertNotIn('Nowhere', [l['name'] for l in self.client.get('/api/locations/').data])
+
     def test_bad_events_are_refused(self):
         for fields in [{'title': ''}, {'date': 'tomorrow'}, {'start': 960, 'end': 840}, {'start': 845},
                        {'locationId': None}, {'locationId': 99999}, {'end': 1500}]:
@@ -289,6 +322,36 @@ class LocationAndEventTests(TestCase):
         # New events can't use it.
         self.add_event(expect=400)
         self.assertEqual(event['locationId'], self.park)
+
+    def test_team_events_take_time_out_of_the_hours(self):
+        self.client.put('/api/coach-schedule/dates/2099-01-06/', {'ranges': [[540, 1260]]}, format='json')
+        team = Team.objects.create(name='Westside', created_by=self.coach)
+        TeamStaff.objects.create(team=team, user=self.coach, role='assistant')
+        TeamEvent.objects.create(team=team, kind='game', date=date(2099, 1, 6), start=1020, end=1140, arrive=990)
+        TeamEvent.objects.create(team=team, kind='practice', date=date(2099, 1, 6), start=600, end=660, canceled=True)
+        not_theirs = Team.objects.create(name='Eastside', created_by=self.coach)
+        TeamEvent.objects.create(team=not_theirs, kind='practice', date=date(2099, 1, 6), start=720, end=780)
+        day = self.day('2099-01-06')
+        # From when players arrive; canceled ones and other teams' don't count.
+        self.assertEqual(day['ranges'], [[540, 990], [1140, 1260]])
+        self.assertEqual([(e['team']['name'], e['kind']) for e in day['teamEvents']], [('Westside', 'game')])
+
+
+    def test_time_zones(self):
+        self.coach.timezone = 'America/Denver'
+        self.coach.save()
+        # Before they save a schedule, they coach where they live.
+        self.assertEqual(self.client.get('/api/coach-schedule/').data['timezone'], 'America/Denver')
+        self.assertEqual(self.add_event()['timezone'], 'America/Denver')
+        self.add_event(timezone='America/Denver')
+        camp = self.add_event(timezone='America/New_York', date='2026-12-23')
+        self.assertEqual(camp['timezone'], 'America/New_York')
+        self.assertIn('time zone from the list', self.add_event(expect=400, timezone='Mars/Olympus')['error'])
+        # The others follow the coach's schedule.
+        self.client.put('/api/coach-schedule/', {'timezone': 'America/Chicago'}, format='json')
+        self.assertEqual([e['timezone'] for e in self.client.get('/api/events/?start=2026-12-01').data],
+                         ['America/Chicago', 'America/Chicago', 'America/New_York'])
+        self.assertEqual(self.client.get(f'/api/events/{camp["id"]}/page/').data['timezone'], 'America/New_York')
 
 
 @override_settings(WEB_APP_URL='https://web.example.com')
@@ -388,7 +451,7 @@ class EventSignupTests(TestCase):
         self.sign_up(clinic, self.kid)
         self.sign_up(clinic, self.parent)
         self.sign_up(camp, self.no_birthday)
-        mine = self.client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data
+        mine = self.client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['events']
         self.assertEqual([e['title'] for e in mine], ['Camp', 'Skills Clinic'])
         self.assertEqual([p['name'] for p in mine[1]['people']], ['Pat', 'Kim'])
         self.assertTrue(mine[1]['people'][0]['isYou'])
@@ -396,10 +459,29 @@ class EventSignupTests(TestCase):
         # Kim sees only her own.
         kim = APIClient()
         kim.force_authenticate(self.kid)
-        self.assertEqual([e['title'] for e in kim.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data], ['Skills Clinic'])
+        self.assertEqual([e['title'] for e in kim.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['events']], ['Skills Clinic'])
         # A coach of the child doesn't see it on their own schedule.
         Link.objects.create(manager=self.coach, member=self.kid, role='coach', updated_at=timezone.now(), version=0)
-        self.assertEqual(self.coach_client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data, [])
+        self.assertEqual(self.coach_client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['events'], [])
+
+    def test_my_schedule_has_my_teams_events(self):
+        team = Team.objects.create(name='Westside', created_by=self.coach)
+        TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
+        TeamMember.objects.create(team=team, player=self.kid)
+        other = Team.objects.create(name='Eastside', created_by=self.coach)
+        TeamEvent.objects.create(team=team, kind='practice', date=date(2099, 6, 2), start=1020, end=1110, location_name='Lincoln Gym')
+        TeamEvent.objects.create(team=team, kind='game', opponent='Lions', date=date(2099, 6, 9), start=600, end=720, canceled=True)
+        TeamEvent.objects.create(team=other, kind='practice', date=date(2099, 6, 3), start=1020, end=1110)
+        mine = self.client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['teamEvents']
+        self.assertEqual([(e['team']['name'], e['kind'], e['canceled']) for e in mine], [('Westside', 'practice', False), ('Westside', 'game', True)])
+        self.assertEqual([p['name'] for p in mine[0]['people']], ['Kim'])
+        self.assertFalse(mine[0]['youRun'])
+        # Its coach sees it too, as a team they run.
+        coaching = self.coach_client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['teamEvents']
+        self.assertEqual([(e['people'], e['youRun']) for e in coaching[:1]], [([], True)])
+        # Once Kim leaves the team, it's off her family's calendar.
+        TeamMember.objects.filter(player=self.kid).update(left_at=timezone.now())
+        self.assertEqual(self.client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['teamEvents'], [])
 
     def test_only_yourself_or_your_players(self):
         event = self.add_event()

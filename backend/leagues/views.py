@@ -3,6 +3,7 @@ season's divisions. Leagues themselves are made in the Django admin."""
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
@@ -29,7 +30,20 @@ def runs(user, league):
     return user.is_authenticated and league.admins.filter(pk=user.pk).exists()
 
 
-def division_json(division):
+def team_summary(team, players):
+    """A team as a league's page lists it: its name and coaches, and with players, its roster."""
+    staff = team.staff.exclude(role='manager').select_related('user')
+    data = {'id': team.id, 'name': team.name, 'coaches': [public_json(s.user) for s in staff]}
+    if players:
+        data['players'] = [public_json(m.player) for m in team.members.filter(left_at__isnull=True).select_related('player')]
+    return data
+
+
+def division_json(division, see=League.MembersSee.DIVISIONS):
+    """see is how much of its teams the viewer sees (see League.members_see)."""
+    teams = [] if see == League.MembersSee.DIVISIONS else [
+        team_summary(t, see == League.MembersSee.ROSTERS) for t in division.playing_teams()
+    ]
     return {
         'id': division.id,
         'name': division.name,
@@ -40,8 +54,8 @@ def division_json(division):
         'spotsLeft': division.spots_left,
         # How many are waiting for a spot. Only the count is public.
         'waitlisted': division.waitlisted,
-        # The teams playing in it, once announced or approved.
-        'teams': division.team_names(),
+        # The teams playing in it, once announced or approved, if the viewer sees them.
+        'teams': teams,
         # What admins chose: true or false, or null to use the league's setting.
         'scoresSetting': division.show_scores,
         'standingsSetting': division.show_standings,
@@ -51,7 +65,7 @@ def division_json(division):
     }
 
 
-def season_json(season):
+def season_json(season, see=League.MembersSee.DIVISIONS):
     today = timezone.localdate()
     opens, closes = season.registration_opens, season.registration_closes
     return {
@@ -64,7 +78,7 @@ def season_json(season):
         'ageCutoff': season.age_cutoff.isoformat() if season.age_cutoff else None,
         # Whether families can sign up today.
         'registrationOpen': (opens is None or opens <= today) and (closes is None or today <= closes),
-        'divisions': [division_json(d) for d in season.divisions.all()],
+        'divisions': [division_json(d, see) for d in season.divisions.all()],
     }
 
 
@@ -72,8 +86,35 @@ def photo_uri(photo):
     return photo.data_uri() if photo else None
 
 
+def in_league(user, league):
+    """Whether someone is in the league: they or their child signed up for it, or they play on, coach, or are family
+    to a player on one of its teams."""
+    from teams.models import Team
+    from teams.views import family_and_self
+
+    if not user.is_authenticated:
+        return False
+    mine = family_and_self(user)
+    if Registration.objects.filter(season__league=league, player__in=mine).exclude(status=Registration.Status.WITHDRAWN).exists():
+        return True
+    teams = Team.objects.filter(
+        Q(league=league, announced_at__isnull=False)
+        | Q(applications__division__season__league=league, applications__status='approved')
+    )
+    return teams.filter(Q(staff__user=user) | Q(members__player__in=mine, members__left_at__isnull=True)).exists()
+
+
+def what_they_see(user, league):
+    """How much of the league's teams someone sees: everything for its admins, its setting for people in it, and only
+    its divisions for everyone else."""
+    if runs(user, league):
+        return League.MembersSee.ROSTERS
+    return league.members_see if in_league(user, league) else League.MembersSee.DIVISIONS
+
+
 def league_json(league, viewer):
     seasons = league.seasons.prefetch_related('divisions__season__league')
+    see = what_they_see(viewer, league)
     mine = {}
     if viewer.is_authenticated:
         people = registerable(viewer)
@@ -106,8 +147,11 @@ def league_json(league, viewer):
         'gender': league.gender,
         'showScores': league.show_scores,
         'showStandings': league.show_standings,
+        'membersSee': league.members_see,
+        # How much of its teams you see: divisions, teams (and coaches), or rosters.
+        'youSee': see,
         'youRun': runs(viewer, league),
-        'seasons': [season_json(s) for s in seasons],
+        'seasons': [season_json(s, see) for s in seasons],
     } | mine
 
 
@@ -136,7 +180,8 @@ def true_or_false(data, field):
 def league(request, slug):
     """GET: the league's public page, with its seasons and their divisions. Anyone can see it.
     PUT, for its admins, any of {name, slug, description, teamMode, divisionMethod, gender, showScores,
-    showStandings}. slug is the link name in /league/<slug>, by the same rules as usernames and unique across them,
+    showStandings, membersSee}. membersSee is what people in the league see of its teams: divisions (none),
+    teams (their names and coaches), or rosters (and their players). slug is the link name in /league/<slug>, by the same rules as usernames and unique across them,
     event links, and other leagues; the old one keeps going to the league. The division method can't change once
     there are divisions, since their ranges are in its terms. The sport is only changed in the Django admin."""
     found = find_league(slug)
@@ -174,6 +219,8 @@ def league(request, slug):
             found.show_scores = true_or_false(data, 'showScores')
         if 'showStandings' in data:
             found.show_standings = true_or_false(data, 'showStandings')
+        if 'membersSee' in data:
+            found.members_see = choice(data, 'membersSee', League.MembersSee)
     except ValueError as e:
         return error(str(e))
     found.save()

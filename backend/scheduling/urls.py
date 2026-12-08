@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import feeds, views
 
 urlpatterns = [
     path('coach-schedule/', views.coach_schedule),
@@ -21,4 +21,6 @@ urlpatterns = [
     path('events/<int:event_id>/signups/', views.event_signups),
     path('events/<int:event_id>/signups/<int:signup_id>/', views.event_signup),
     path('schedule/', views.my_schedule),
+    path('calendar-feed/', feeds.calendar_feed),
+    path('calendar/<str:token>.ics', feeds.calendar_file),
 ]

@@ -1,7 +1,7 @@
 """Coaches' schedules: locations, weekly hours, holidays off, changes for single dates, and events."""
 
+import re
 from datetime import date, timedelta
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
@@ -10,7 +10,8 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts.models import Link, User, link_name_taken, normalize_link_name
+from accounts.models import Link, User, check_timezone, link_name_taken, normalize_link_name
+from teams.models import TeamEvent, TeamMember, TeamStaff
 
 from .coach_schedule import (
     check_times,
@@ -23,7 +24,7 @@ from .coach_schedule import (
     without_location,
 )
 from .holidays import HOLIDAYS, PART_OF, holiday_dates
-from .models import CoachEvent, CoachLocation, DateChange, EventSignup
+from .models import CoachEvent, CoachLocation, DateChange, EventSignup, coaching_timezone
 
 MAX_CALENDAR_DAYS = 93
 MAX_SCHEDULE_DAYS = 400
@@ -70,14 +71,10 @@ def coach_schedule(request):
                 schedule.weekly = normalize_weekly(data['weekly'], location_ids(request.user))
             if 'daysOff' in data:
                 schedule.days_off = normalize_days_off(data['daysOff'])
+            if 'timezone' in data:
+                schedule.timezone = check_timezone(data['timezone'])
         except ValueError as e:
             return error(str(e))
-        if 'timezone' in data:
-            try:
-                ZoneInfo(str(data['timezone']))
-            except (ZoneInfoNotFoundError, ValueError):
-                return error('Unknown time zone.')
-            schedule.timezone = data['timezone']
         schedule.save()
     return Response(schedule_json(schedule))
 
@@ -159,19 +156,31 @@ def location_sport(data, coach, current=None):
     return sport
 
 
+def location_color(data, current=None):
+    """A location's color, like #2a78d6. Unchanged (or None, to be picked) when it isn't sent. Raises ValueError."""
+    color = data.get('color')
+    if not color:
+        return current
+    if not isinstance(color, str) or not re.fullmatch(r'#[0-9a-fA-F]{6}', color):
+        raise ValueError('Choose a color.')
+    return color.lower()
+
+
 @api_view(['GET', 'POST'])
 @coaches_only
 def locations(request):
-    """GET the coach's locations (?all=1 includes removed ones). POST {name, address, sport} adds one; sport is
-    one of the coach's sports, and defaults to their first."""
+    """GET the coach's locations (?all=1 includes removed ones). POST {name, address, sport, color} adds one; sport is
+    one of the coach's sports, and defaults to their first. color is like #2a78d6; without it, one they aren't using
+    is picked."""
     if request.method == 'POST':
         try:
             name = text_field(request.data, 'name', 100, required=True)
             address = text_field(request.data, 'address', 200)
             sport = location_sport(request.data, request.user)
+            color = location_color(request.data) or CoachLocation.next_color(request.user)
         except ValueError as e:
             return error(str(e))
-        location = CoachLocation.objects.create(coach=request.user, name=name, address=address, sport=sport)
+        location = CoachLocation.objects.create(coach=request.user, name=name, address=address, sport=sport, color=color)
         return Response(location.to_json(), status=status.HTTP_201_CREATED)
     found = CoachLocation.objects.filter(coach=request.user).order_by('name')
     if request.query_params.get('all') != '1':
@@ -182,8 +191,8 @@ def locations(request):
 @api_view(['PUT', 'DELETE'])
 @coaches_only
 def location(request, location_id):
-    """PUT {name, address, sport} changes a location; sport is kept when it isn't sent. DELETE removes it: events there keep it, but hours there
-    are taken off the coach's schedule."""
+    """PUT {name, address, sport, color} changes a location; sport and color are kept when they aren't sent. DELETE
+    removes it: events there keep it, but hours there are taken off the coach's schedule."""
     found = CoachLocation.objects.filter(coach=request.user, pk=location_id, archived=False).first()
     if found is None:
         return error('No such location.', status.HTTP_404_NOT_FOUND)
@@ -192,6 +201,7 @@ def location(request, location_id):
             found.name = text_field(request.data, 'name', 100, required=True)
             found.address = text_field(request.data, 'address', 200)
             found.sport = location_sport(request.data, request.user, found.sport)
+            found.color = location_color(request.data, found.color)
         except ValueError as e:
             return error(str(e))
         found.save()
@@ -231,19 +241,37 @@ def event_fields(request, data, event=None):
     if not is_int(start) or not is_int(end):
         raise ValueError('Enter a start and end time.')
     check_times(start, end)
-    location_id = data.get('locationId')
-    found = CoachLocation.objects.filter(coach=request.user, pk=location_id if is_int(location_id) else 0, archived=False).first()
-    if found is None:
-        raise ValueError('Choose one of your locations.')
+    new_place = data.get('newLocation')
+    if new_place is not None:
+        # A place that isn't one of their locations yet. It's added to them when the event is saved.
+        if not isinstance(new_place, dict):
+            raise ValueError("Enter the place's name and address.")
+        name = text_field(new_place, 'name', 100)
+        address = text_field(new_place, 'address', 200)
+        if not name or not address:
+            raise ValueError("Enter the place's name and address.")
+        found = CoachLocation(
+            coach=request.user, name=name, address=address, sport=location_sport({}, request.user),
+            color=CoachLocation.next_color(request.user),
+        )
+    else:
+        location_id = data.get('locationId')
+        found = CoachLocation.objects.filter(coach=request.user, pk=location_id if is_int(location_id) else 0, archived=False).first()
+        if found is None:
+            raise ValueError('Choose one of your locations, or add a place.')
     capacity = optional_count(data, 'capacity', 'The number of people')
     reserved = optional_count(data, 'reserved', 'Reserved spots') or 0
     if capacity is not None and reserved > capacity:
         raise ValueError("Reserved spots can't be more than the number of people.")
+    # Blank, or the coach's own time zone, means the event follows the coach's.
+    zone = check_timezone(data['timezone']) if data.get('timezone') else ''
+    if zone == coaching_timezone(request.user):
+        zone = ''
     min_age = optional_count(data, 'minAge', 'The youngest age')
     max_age = optional_count(data, 'maxAge', 'The oldest age')
     if min_age is not None and max_age is not None and min_age > max_age:
         raise ValueError('The youngest age has to be at or below the oldest age.')
-    return fields | {'title': title, 'description': description, 'date': day, 'start': start, 'end': end, 'location': found,
+    return fields | {'title': title, 'description': description, 'date': day, 'start': start, 'end': end, 'timezone': zone, 'location': found,
                      'capacity': capacity, 'reserved': reserved, 'min_age': min_age, 'max_age': max_age}
 
 
@@ -279,8 +307,10 @@ def coach_event_json(event):
 @api_view(['GET', 'POST'])
 @coaches_only
 def events(request):
-    """GET ?start=YYYY-MM-DD&end=YYYY-MM-DD (default: the next year). POST {title, description, date, start,
-    end, locationId} adds an event; start and end are minutes after midnight."""
+    """GET ?start=YYYY-MM-DD&end=YYYY-MM-DD (default: every event from today on), or ?when=past for the ones before
+    today, newest first. POST {title, description, date, start, end, timezone, locationId} adds an event; start and
+    end are minutes after midnight, in timezone if it's somewhere else (left off: the coach's own). Instead of
+    locationId, newLocation {name, address} adds a place to the coach's locations for it."""
     if request.method == 'POST':
         try:
             fields = event_fields(request, request.data)
@@ -288,13 +318,20 @@ def events(request):
             return error(str(e))
         try:
             with transaction.atomic():
+                if fields['location'].pk is None:
+                    fields['location'].save()
                 event = CoachEvent.objects.create(coach=request.user, **fields)
         except IntegrityError:  # someone took the link name a moment ago
             return error('That link name is taken. Try adding the year or your name.')
         return Response(coach_event_json(event), status=status.HTTP_201_CREATED)
-    start = parse_date(request.query_params.get('start')) or date.today()
-    end = parse_date(request.query_params.get('end')) or start + timedelta(days=366)
-    found = CoachEvent.objects.filter(coach=request.user, date__range=(start, end)).select_related('location')
+    found = CoachEvent.objects.filter(coach=request.user).select_related('location')
+    if request.query_params.get('when') == 'past':
+        found = found.filter(date__lt=date.today()).order_by('-date', '-start')
+    else:
+        found = found.filter(date__gte=parse_date(request.query_params.get('start')) or date.today())
+        end = parse_date(request.query_params.get('end'))
+        if end:
+            found = found.filter(date__lte=end)
     return Response([coach_event_json(event) for event in found])
 
 
@@ -315,6 +352,8 @@ def event(request, event_id):
         setattr(found, name, value)
     try:
         with transaction.atomic():
+            if found.location.pk is None:
+                found.location.save()
             found.save()
     except IntegrityError:
         return error('That link name is taken. Try adding the year or your name.')
@@ -335,7 +374,6 @@ def event_page_json(event, user):
     signups = {s.person_id: s.id for s in event.signups.all()}
     data = event.to_json(taken=len(signups)) | {
         'coachName': event.coach.full_name or 'Your coach',
-        'timezone': schedule_for(event.coach).timezone,
         'past': event.date < date.today(),
     }
     if user.is_authenticated:
@@ -404,22 +442,24 @@ def event_signups(request, event_id):
 
 @api_view(['GET'])
 def my_schedule(request):
-    """GET ?start=YYYY-MM-DD&end=YYYY-MM-DD (default: the next year): the events you, and the youth players
-    you're a parent of, are signed up for. people says who's going."""
+    """GET ?start=YYYY-MM-DD&end=YYYY-MM-DD (default: the next year): {events, teamEvents}. events are the ones you,
+    and the youth players you're a parent of, are signed up for; people says who's going. teamEvents are the
+    practices, games, and other events of the teams you're all on or run, canceled ones included; people says who
+    on the team is yours."""
     start = parse_date(request.query_params.get('start')) or date.today()
     end = parse_date(request.query_params.get('end')) or start + timedelta(days=366)
     if not start <= end <= start + timedelta(days=MAX_SCHEDULE_DAYS):
         return error(f'Send a start and end at most {MAX_SCHEDULE_DAYS} days apart.')
+    people = family(request.user)
     signups = EventSignup.objects.filter(
-        person__in=family(request.user), event__date__range=(start, end)
+        person__in=people, event__date__range=(start, end)
     ).select_related('person', 'event__location', 'event__coach')
     going = {}
     for signup in signups:
         going.setdefault(signup.event, []).append(signup)
-    return Response([
+    events = [
         event.to_json() | {
             'coachName': event.coach.full_name or 'Your coach',
-            'timezone': schedule_for(event.coach).timezone,
             'people': [
                 {
                     'id': s.person_id,
@@ -431,7 +471,33 @@ def my_schedule(request):
             ],
         }
         for event, found in sorted(going.items(), key=lambda item: (item[0].date, item[0].start))
-    ])
+    ]
+    return Response({'events': events, 'teamEvents': family_team_events(request.user, people, start, end)})
+
+
+def family_team_event_list(user, people, start, end):
+    """The events of the teams these people play on, or the user runs, from start to end, as (event, these people on
+    its team with the user first, whether the user runs the team)."""
+    on_team = {}
+    for member in TeamMember.objects.filter(player__in=people, left_at__isnull=True).select_related('player'):
+        on_team.setdefault(member.team_id, []).append(member.player)
+    run = set(TeamStaff.objects.filter(user=user).values_list('team_id', flat=True))
+    found = TeamEvent.objects.filter(team_id__in=set(on_team) | run, date__range=(start, end)).select_related('team')
+    return [
+        (event, sorted(on_team.get(event.team_id, []), key=lambda p: p.id != user.id), event.team_id in run)
+        for event in found
+    ]
+
+
+def family_team_events(user, people, start, end):
+    """The same, as the calendar shows them."""
+    return [
+        event.calendar_json() | {
+            'people': [{'id': p.id, 'name': p.full_name or 'No name', 'isYou': p.id == user.id} for p in players],
+            'youRun': runs,
+        }
+        for event, players, runs in family_team_event_list(user, people, start, end)
+    ]
 
 
 @api_view(['DELETE'])

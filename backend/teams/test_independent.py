@@ -128,8 +128,9 @@ class ApplicationTests(TestCase):
         self.assertEqual(res.status_code, expect, res.data)
         return res.data
 
-    def division(self):
-        return next(d for d in APIClient().get('/api/leagues/valley/').data['seasons'][0]['divisions'] if d['name'] == 'U12')
+    def division(self, viewer=None):
+        client = client_for(viewer or self.admin)
+        return next(d for d in client.get('/api/leagues/valley/').data['seasons'][0]['divisions'] if d['name'] == 'U12')
 
     def test_teams_apply_and_admins_decide(self):
         blue = self.apply(self.teams[0], notes='We have 9 players')['applications'][0]
@@ -140,7 +141,7 @@ class ApplicationTests(TestCase):
         self.assertEqual(client_for(self.coach).put(f'/api/team-applications/{blue["id"]}/', {'answer': 'approve'}, format='json').status_code, 403)
         client_for(self.admin).put(f'/api/team-applications/{blue["id"]}/', {'answer': 'approve'}, format='json')
         division = self.division()
-        self.assertEqual((division['spotsLeft'], division['waitlisted'], division['teams']), (0, 1, ['Blue']))
+        self.assertEqual((division['spotsLeft'], division['waitlisted'], [t['name'] for t in division['teams']]), (0, 1, ['Blue']))
         self.assertEqual([n['kind'] for n in client_for(self.coach).get('/api/notifications/').data['notifications']][0], 'team_application_answered')
         page = client_for(self.coach).get(f'/api/teams/{self.teams[0]}/').data
         self.assertEqual([p['league']['name'] for p in page['playsIn']], ['Valley League'])

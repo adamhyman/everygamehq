@@ -10,6 +10,7 @@ import { agesLabel, api, ApiError, eventPath, fullName, sportsLabel, yourLinkTex
 import { AuthScreen } from './AuthScreen';
 import { longDate, StatusBadge, timeLabel } from './CoachScheduleScreen';
 import { MediaView } from './PhotosScreen';
+import { zoneNote } from './timezones';
 import { Button, Card, confirm, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -105,7 +106,7 @@ export function PersonScreen({
       <Card>
         <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{name}</Text>
         <Text style={line}>
-          {role === 'coach' ? 'Coach' : 'Player'} · @{person.username}
+          {role === 'coach' ? (person.juniorCoach ? 'Junior Coach' : 'Coach') : 'Player'} · @{person.username}
         </Text>
         {/* Only worth saying for someone who plays more than one. */}
         {(person.sports?.length ?? 0) > 1 && (
@@ -149,6 +150,7 @@ export function PersonScreen({
                       <Text style={{ color: t.accent, fontWeight: '700', fontSize: 16 }}>{e.title}</Text>
                       <Text style={line}>
                         {longDate(e.date)}, {timeLabel(e.start)} – {timeLabel(e.end)}
+                        {zoneNote(e.timezone)}
                       </Text>
                       <Text style={line}>
                         {e.locationName}

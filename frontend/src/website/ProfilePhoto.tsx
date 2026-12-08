@@ -62,6 +62,8 @@ export function ProfilePhoto({ user, managed = false, canChange = true }: { user
   const [photo, setPhoto] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A youth's own new picture waits for a parent to approve it.
+  const [waiting, setWaiting] = useState(!managed && !!user.photoWaiting);
   // Someone else's photo is asked for by id; your own isn't.
   const userId = managed ? user.id : undefined;
 
@@ -69,12 +71,13 @@ export function ProfilePhoto({ user, managed = false, canChange = true }: { user
     api.photo(userId).then((res) => setPhoto(res.photo), () => setPhoto(null));
   }, [userId]);
 
-  const run = async (action: () => Promise<{ photo: string | null } | null>) => {
+  const run = async (action: () => Promise<{ photo: string | null; waiting?: boolean } | null>) => {
     setError(null);
     setBusy(true);
     try {
       const res = await action();
       if (res) setPhoto(res.photo);
+      if (res?.waiting) setWaiting(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong.');
     } finally {
@@ -96,6 +99,7 @@ export function ProfilePhoto({ user, managed = false, canChange = true }: { user
   return (
     <View style={{ marginBottom: 12 }}>
       <Message text={error} />
+      {waiting && <Message kind="info" text="Your new picture is waiting for a parent to approve it. They've been asked." />}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
         <Avatar
           user={user}

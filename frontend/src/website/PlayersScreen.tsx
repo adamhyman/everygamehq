@@ -80,7 +80,8 @@ export function PlayersScreen({ user }: { user: ApiUser }) {
   const records = useMemo(() => data && basketballRecords(data.stats), [data]);
 
   const current = entries.find((e) => e.user.id === selected) ?? (wide ? entries[0] : undefined);
-  const canAdd = hasRole(user, 'coach') || hasRole(user, 'parent');
+  // Junior Coaches coach the players parents ask them to, but don't add players.
+  const canAdd = (hasRole(user, 'coach') || hasRole(user, 'parent')) && !user.juniorCoach;
 
   const select = (id: number) => {
     setSelected(id);

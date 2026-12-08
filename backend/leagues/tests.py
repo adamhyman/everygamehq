@@ -313,3 +313,52 @@ class RegistrationTests(TestCase):
         self.assertEqual([(r['player']['firstName'], r['status']) for r in mine], [('Kim', 'registered')])
         self.assertNotIn('notes', mine[0])
         self.assertNotIn('yourRegistrations', APIClient().get('/api/leagues/westside/').data)
+
+
+class MembersSeeTests(TestCase):
+    """What a league's page shows of its teams: its admins see everything, people in the league what the league
+    chose, and everyone else only its divisions."""
+
+    def setUp(self):
+        from accounts.models import Link
+        from sync.models import next_version
+        from teams.models import Team, TeamMember, TeamStaff
+
+        self.admin = User.objects.create_user('admin@example.com', None, first_name='Ann', is_coach=True)
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Lee', is_coach=True)
+        self.parent = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True)
+        self.outsider = User.objects.create_user('out@example.com', None, first_name='Oz', is_parent=True)
+        kid = User.objects.create_user(None, None, first_name='Kim', last_name='Park', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
+        Link.objects.create(manager=self.parent, member=kid, role='parent', updated_at=timezone.now(), version=next_version())
+        self.league = League.objects.create(name='Westside Hoops', slug='westside')
+        self.league.admins.add(self.admin)
+        season = self.league.seasons.create(name='Winter', start_date=date(2027, 1, 9), end_date=date(2027, 3, 20), age_cutoff=date(2026, 8, 31))
+        division = season.divisions.create(name='U12')
+        team = Team.objects.create(name='Blue', league=self.league, division=division, announced_at=timezone.now())
+        TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
+        TeamMember.objects.create(team=team, player=kid)
+
+    def teams(self, user=None):
+        client = client_for(user) if user else APIClient()
+        return client.get('/api/leagues/westside/').data['seasons'][0]['divisions'][0]['teams']
+
+    def test_each_setting(self):
+        # By default, only division names.
+        self.assertEqual(self.teams(self.parent), [])
+        client_for(self.admin).put('/api/leagues/westside/', {'membersSee': 'teams'}, format='json')
+        blue = self.teams(self.parent)[0]
+        self.assertEqual((blue['name'], [c['lastName'] for c in blue['coaches']]), ('Blue', ['Lee']))
+        self.assertNotIn('players', blue)
+        client_for(self.admin).put('/api/leagues/westside/', {'membersSee': 'rosters'}, format='json')
+        # A youth's last name is only an initial.
+        self.assertEqual([(p['firstName'], p['lastName']) for p in self.teams(self.coach)[0]['players']], [('Kim', 'P.')])
+        res = client_for(self.admin).put('/api/leagues/westside/', {'membersSee': 'everything'}, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    def test_people_outside_the_league_only_see_divisions(self):
+        League.objects.update(members_see='rosters')
+        self.assertEqual((self.teams(), self.teams(self.outsider)), ([], []))
+        # Its admins see everything, whatever the setting.
+        League.objects.update(members_see='divisions')
+        self.assertEqual([t['name'] for t in self.teams(self.admin)], ['Blue'])
+        self.assertIn('players', self.teams(self.admin)[0])

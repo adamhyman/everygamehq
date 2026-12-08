@@ -111,6 +111,18 @@ class RegisterAndLoginTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['user']['phone'], '+15551234567')
 
+    def test_logging_in_says_where_they_live_the_first_time(self):
+        self.register()
+        login = lambda zone: self.client.post(
+            '/api/auth/code/verify/', {'identifier': '555-123-4567', 'code': texted_code(self.send_text), 'timezone': zone},
+            format='json',
+        )
+        self.assertEqual(login('America/Denver').data['user']['timezone'], 'America/Denver')
+        # After that it only changes when they change it.
+        VerificationCode.objects.all().delete()
+        self.client.post('/api/auth/code/', {'identifier': '555-123-4567'}, format='json')
+        self.assertEqual(login('America/New_York').data['user']['timezone'], 'America/Denver')
+
     def test_wrong_code(self):
         self.register()
         code = texted_code(self.send_text)
@@ -229,7 +241,7 @@ class SeedTestUsersTests(TestCase):
         from django.core.management import call_command
         call_command('seed_test_users', stdout=io.StringIO())
         call_command('seed_test_users', stdout=io.StringIO())  # running again adds nothing
-        self.assertEqual(User.objects.filter(email__endswith='@everygamehq.test').count(), 10)
+        self.assertEqual(User.objects.filter(email__endswith='@everygamehq.test').count(), 12)
         # The multi-sport coach runs the soccer league.
         from leagues.models import League
         self.assertEqual(list(League.objects.get(slug='test-soccer').admins.values_list('first_name', flat=True)), ['CoachMS'])
@@ -461,6 +473,11 @@ class YouthAndParentInviteTests(TestCase):
 
     def accept(self, user, token):
         return client_for(user).post('/api/auth/parent-invites/accept/', {'token': token}, format='json')
+
+    def test_youth_live_where_whoever_added_them_does(self):
+        self.coach.timezone = 'America/Denver'
+        self.coach.save()
+        self.assertEqual(User.objects.get(pk=self.add_youth()).timezone, 'America/Denver')
 
     def test_parent_or_guardian_says_how_they_are_related(self):
         grandma = User.objects.create_user('gran@example.com', None, is_parent=True)
@@ -879,11 +896,21 @@ def years_ago(years, days=0):
     return (today.replace(year=today.year - years) - timedelta(days=days)).isoformat()
 
 
+class TimezoneTests(TestCase):
+    def test_people_say_where_they_live(self):
+        user = User.objects.create_user('pat@example.com', None, is_parent=True)
+        client = client_for(user)
+        self.assertIsNone(client.get('/api/auth/me/').data['timezone'])
+        self.assertEqual(client.put('/api/auth/me/', {'timezone': 'Mars/Olympus'}, format='json').status_code, 400)
+        self.assertEqual(client.put('/api/auth/me/', {'timezone': 'America/Denver'}, format='json').data['timezone'], 'America/Denver')
+        self.assertEqual(client.get('/api/auth/me/').data['timezone'], 'America/Denver')
+
+
 class AccountTypeTests(TestCase):
     def setUp(self):
         self.parent = User.objects.create_user('parent@example.com', PASSWORD, is_parent=True)
         res = client_for(self.parent).post('/api/auth/youth/', {
-            'firstName': 'Kid', 'birthDate': years_ago(14), 'email': 'kid@example.com',
+            'firstName': 'Kid', 'birthDate': years_ago(18), 'email': 'kid@example.com',
         }, format='json')
         self.kid = User.objects.get(pk=res.data['user']['id'])
         client_for(self.parent).post('/api/auth/parent-invites/', {'youthId': self.kid.pk, 'email': 'p@example.com'}, format='json')
@@ -900,7 +927,7 @@ class AccountTypeTests(TestCase):
         self.assertEqual(self.switch(self.parent, roles=['youth']).status_code, 400)
         self.assertEqual(self.switch(self.parent, roles=['referee']).status_code, 400)
 
-    def test_youth_switches_at_14_with_a_verified_email(self):
+    def test_youth_switches_at_18_with_a_verified_email(self):
         User.objects.filter(pk=self.kid.pk).update(email_verified=True)
         self.kid.refresh_from_db()
         res = self.switch(self.kid, roles=['player'])
@@ -921,12 +948,13 @@ class AccountTypeTests(TestCase):
         self.kid.refresh_from_db()
         self.assertEqual(self.switch(self.kid, roles=['coach']).status_code, 200)
 
-    def test_youth_under_14_cant_switch(self):
-        User.objects.filter(pk=self.kid.pk).update(email_verified=True, birth_date=years_ago(14, days=-1))
+    def test_youth_under_18_cant_switch(self):
+        User.objects.filter(pk=self.kid.pk).update(email_verified=True, birth_date=years_ago(18, days=-1))
         self.kid.refresh_from_db()
-        self.assertEqual(self.kid.age, 13)
+        self.assertEqual(self.kid.age, 17)
         res = self.switch(self.kid, roles=['player'])
         self.assertEqual(res.status_code, 403)
+        self.assertIn('18', res.data['error'])
         self.assertEqual(User.objects.get(pk=self.kid.pk).type, 'youth')
 
 

@@ -12,6 +12,7 @@ from accounts.models import Link, Notification, User, public_json
 from accounts.profiles import parse_id
 from leagues.models import Division, League
 from leagues.views import family_of, runs
+from scheduling.models import coaching_timezone
 from scheduling.views import text_field
 from tracker.sports import SPORTS
 
@@ -31,6 +32,8 @@ def create_team(request):
     me = request.user
     if not me.is_coach:
         return error('Only coaches can make a team.', status.HTTP_403_FORBIDDEN)
+    if me.is_junior_coach:
+        return error("Junior Coaches can't make teams, but a team's coach can add you as an assistant coach.", status.HTTP_403_FORBIDDEN)
     try:
         name = text_field(request.data, 'name', 60, required=True)
     except ValueError as e:
@@ -39,7 +42,7 @@ def create_team(request):
     if sport not in me.active_sports():
         return error('Choose one of the sports you coach.')
     with transaction.atomic():
-        team = Team.objects.create(name=name, sport=sport, created_by=me)
+        team = Team.objects.create(name=name, sport=sport, timezone=coaching_timezone(me), created_by=me)
         TeamStaff.objects.create(team=team, user=me, role=TeamStaff.Role.HEAD_COACH, added_by=me)
     return Response(team_json(me, team), status=status.HTTP_201_CREATED)
 

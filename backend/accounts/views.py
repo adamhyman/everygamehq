@@ -17,12 +17,26 @@ from rest_framework.response import Response
 from . import sms
 from .backends import TEST_LOGIN_CODE, is_test_account
 from . import invites
+from .approvals import ask_for_photo
 from .codes import send_code, use_code
+from scheduling.models import CalendarFeed
 from sync.models import next_version
 
 from .login_links import create_link, use_link
 from .photos import MAX_PROFILE_PHOTO_BYTES, read_photo
-from .models import Link, Notification, ParentInvite, ProfilePhoto, User, VerificationCode, family_decides, normalize_email, normalize_phone, public_json
+from .models import (
+    Link,
+    Notification,
+    ParentInvite,
+    ProfilePhoto,
+    User,
+    VerificationCode,
+    check_timezone,
+    family_decides,
+    normalize_email,
+    normalize_phone,
+    public_json,
+)
 from .profiles import ADULT_ACCOUNT_AGE, OWN_ACCOUNT_AGE, apply_profile, parse_birth_date, parse_id
 
 
@@ -33,7 +47,15 @@ def error(message, code=status.HTTP_400_BAD_REQUEST):
     return Response({'error': message}, status=code)
 
 
-def logged_in(user, code=status.HTTP_200_OK):
+def logged_in(user, code=status.HTTP_200_OK, timezone=None):
+    """The login: its token and the account. timezone is the device's, which becomes where they live if that isn't
+    known yet."""
+    if timezone and not user.timezone:
+        try:
+            user.timezone = check_timezone(timezone)
+            user.save(update_fields=['timezone'])
+        except ValueError:
+            pass
     token, _ = Token.objects.get_or_create(user=user)
     return Response({'token': token.key, 'user': user.own_json()}, status=code)
 
@@ -146,8 +168,8 @@ def login_code_start(request):
 @api_view(['POST'])
 @permission_classes([AllowAny])
 def login_code_verify(request):
-    """Logs in with {identifier, code}. The code arrived, so that email or phone is verified, and the person
-    runs the account from now on."""
+    """Logs in with {identifier, code, timezone}. The code arrived, so that email or phone is verified, and the person
+    runs the account from now on. timezone is the device's (see logged_in)."""
     wrong = error('That code is wrong or has expired.', status.HTTP_401_UNAUTHORIZED)
     try:
         via, contact = contact_from(request.data.get('identifier'))
@@ -161,7 +183,7 @@ def login_code_verify(request):
     # coach, so the parent can still edit them.
     if is_test_account(user) and code == TEST_LOGIN_CODE:
         if user.type == User.Type.YOUTH:
-            return logged_in(user)
+            return logged_in(user, timezone=request.data.get('timezone'))
         used = 'email'
     else:
         with transaction.atomic():
@@ -174,7 +196,7 @@ def login_code_verify(request):
         user.phone_verified = True
     user.claimed = True
     user.save()
-    return logged_in(user)
+    return logged_in(user, timezone=request.data.get('timezone'))
 
 
 @api_view(['POST'])
@@ -184,8 +206,16 @@ def logout(request):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-@api_view(['GET'])
+@api_view(['GET', 'PUT'])
 def me(request):
+    """GET your account. PUT {timezone} says where you live, like America/Denver. The website and app send it from
+    the device when it isn't set yet."""
+    if request.method == 'PUT':
+        try:
+            request.user.timezone = check_timezone(request.data.get('timezone'))
+        except ValueError as e:
+            return error(str(e))
+        request.user.save(update_fields=['timezone'])
     return Response(request.user.own_json())
 
 
@@ -218,6 +248,10 @@ def change_account_type(request):
         user.claimed = True
         # Their coaches and parents stay linked, but can't invite more parents now that they run their own account.
         ParentInvite.objects.filter(youth=user).delete()
+        # As an adult, they're a coach only if they choose Coach.
+        user.is_junior_coach = False
+        # Their parents may have their calendar link, so it's replaced; they get the new one themselves.
+        CalendarFeed.reset(user)
     user.type = User.Type.ADULT
     user.set_roles(roles)
     user.updated_at = timezone.now()
@@ -282,7 +316,7 @@ def login_link_use(request):
         user = use_link(request.data.get('token'))
     if user is None:
         return error('This login link is wrong, already used, or expired. Ask your parent for a new one.')
-    return logged_in(user)
+    return logged_in(user, timezone=request.data.get('timezone'))
 
 
 def managed_youth(user, youth_id):
@@ -300,6 +334,8 @@ def youth_create(request):
     be family too, which adds Parent to their account. A parent or guardian can say how they're related
     (relationship, default parent)."""
     user = request.user
+    if user.is_junior_coach:
+        return error("Junior Coaches can't add players. A parent can ask you to coach their child from your coach page.", status.HTTP_403_FORBIDDEN)
     mine = [role for role in (Link.Role.PARENT, Link.Role.COACH) if getattr(user, f'is_{role}')]
     if not mine:
         return error('Only coaches and parents can add youth players.', status.HTTP_403_FORBIDDEN)
@@ -319,7 +355,8 @@ def youth_create(request):
         relationship = request.data.get('relationship') or Link.Relationship.PARENT
         if relationship not in Link.Relationship.values:
             return error('Choose how you are related to them.')
-    youth = User(type=User.Type.YOUTH, created_by=user)
+    # They most likely live where the adult adding them does.
+    youth = User(type=User.Type.YOUTH, created_by=user, timezone=user.timezone)
     # They log in with a login link from a parent, or with a code to their own email or phone.
     youth.set_unusable_password()
     try:
@@ -520,8 +557,9 @@ def parent_invite_page(request, token):
 @api_view(['GET', 'PUT', 'DELETE'])
 def photo(request):
     """GET {photo}: your profile picture as a data URI, or null. PUT {photo} sets it from a JPEG or PNG data
-    URI or plain base64. DELETE removes it. ?userId= does the same for a youth player you coach or parent; once
-    they have a parent or guardian, only family can change it."""
+    URI or plain base64; a youth's own new picture waits for a parent to approve it instead, and the answer has
+    {waiting: true}. DELETE removes it. ?userId= does the same for a youth player you coach or parent; once they have
+    a parent or guardian, only family can change it."""
     user = request.user
     user_id = request.query_params.get('userId')
     if user_id is not None:
@@ -540,6 +578,10 @@ def photo(request):
     if request.method == 'PUT':
         try:
             fields = read_photo(request.data.get('photo'), MAX_PROFILE_PHOTO_BYTES)
+            if user == request.user and user.type == User.Type.YOUTH:
+                ask_for_photo(user, fields)
+                found = ProfilePhoto.objects.filter(user=user).first()
+                return Response({'photo': found.data_uri() if found else None, 'waiting': True})
         except ValueError as e:
             return error(str(e))
         ProfilePhoto.objects.update_or_create(user=user, defaults=fields)

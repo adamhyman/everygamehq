@@ -4,7 +4,7 @@ as a draft only its admins see until they announce the division's teams."""
 from django.conf import settings
 from django.db import models
 
-from accounts.models import public_json
+from accounts.models import DEFAULT_TIMEZONE, public_json
 from accounts.photos import Photo
 
 from tracker.sports import BASKETBALL
@@ -17,6 +17,8 @@ class Team(models.Model):
 
     name = models.CharField(max_length=60)
     sport = models.CharField(max_length=20, default=BASKETBALL)
+    # Where it plays, like America/Denver: the time zone of its events, unless one is somewhere else.
+    timezone = models.CharField(max_length=64, default=DEFAULT_TIMEZONE)
     # The league that made it, and the division it plays in.
     league = models.ForeignKey('leagues.League', on_delete=models.CASCADE, null=True, blank=True, related_name='teams')
     division = models.ForeignKey('leagues.Division', on_delete=models.CASCADE, null=True, blank=True, related_name='teams')
@@ -188,7 +190,8 @@ class TeamApplication(models.Model):
 
 class TeamEvent(models.Model):
     """A practice, game, or other event on a team's schedule. Times are minutes after midnight where it happens, like
-    a printed schedule. Practices added to repeat weekly share a series. Cancelling keeps it, marked canceled."""
+    a printed schedule: in the team's time zone, or the event's own. Practices added to repeat weekly share a series.
+    Cancelling keeps it, marked canceled."""
 
     class Kind(models.TextChoices):
         PRACTICE = 'practice', 'Practice'
@@ -206,6 +209,8 @@ class TeamEvent(models.Model):
     date = models.DateField()
     start = models.PositiveSmallIntegerField()
     end = models.PositiveSmallIntegerField()
+    # Only for an event somewhere else, like an away tournament in another state. Blank means the team's.
+    timezone = models.CharField(max_length=64, blank=True)
     # When players should be there, if earlier than the start, like before a game.
     arrive = models.PositiveSmallIntegerField(null=True, blank=True)
     location_name = models.CharField(max_length=100, blank=True)
@@ -227,6 +232,36 @@ class TeamEvent(models.Model):
     def __str__(self):
         return f'{self.team} {self.get_kind_display()} on {self.date}'
 
+    def zone(self):
+        """The time zone its times are in."""
+        return self.timezone or self.team.timezone
+
+    def name(self):
+        """Like "Practice", "Game vs. Lincoln (away)", or its title, as the website's teamEventName."""
+        if self.kind == self.Kind.GAME:
+            where = f' ({self.home_away})' if self.home_away else ''
+            return f'Game vs. {self.opponent}{where}' if self.opponent else f'Game{where}'
+        return self.title or ('Practice' if self.kind == self.Kind.PRACTICE else 'Event')
+
+    def calendar_json(self):
+        """What a calendar shows: a coach's, or a family's."""
+        return {
+            'id': self.id,
+            'team': {'id': self.team_id, 'name': self.team.name},
+            'kind': self.kind,
+            'title': self.title,
+            'date': self.date.isoformat(),
+            'start': self.start,
+            'end': self.end,
+            'timezone': self.zone(),
+            'arrive': self.arrive,
+            'locationName': self.location_name,
+            'address': self.address,
+            'opponent': self.opponent,
+            'homeAway': self.home_away or None,
+            'canceled': self.canceled,
+        }
+
     def notice_json(self):
         """What a notification about it shows."""
         return {
@@ -237,6 +272,7 @@ class TeamEvent(models.Model):
             'date': self.date.isoformat(),
             'start': self.start,
             'end': self.end,
+            'timezone': self.zone(),
             'locationName': self.location_name,
             'opponent': self.opponent,
             'homeAway': self.home_away or None,

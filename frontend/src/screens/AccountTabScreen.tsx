@@ -61,7 +61,7 @@ export function AccountTabScreen({
     { key: 'account', label: 'Account' },
     { key: 'players', label: 'Players' },
     // As on the website: coaches' hours and events, and players' and parents' own calendars.
-    ...(user && hasSchedule(user) ? [{ key: 'schedule' as const, label: 'Schedule' }] : []),
+    ...(user && hasSchedule(user) ? [{ key: 'schedule' as const, label: 'Calendar' }] : []),
   ];
   const shown = sections.some((s) => s.key === section) ? section : 'account';
 

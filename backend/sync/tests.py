@@ -1,10 +1,12 @@
 import time
+from datetime import date
 
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.invites import accept, create_invite, find_invite
+from accounts.tests import years_ago
 from accounts.models import Link, Notification, User
 from tracker.models import PracticeLocation, PracticeSession, Stat
 
@@ -182,6 +184,41 @@ class SyncTests(TestCase):
         Link.objects.create(manager=parent, member_id=kid, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
         link_id = Link.objects.get(manager=self.coach).pk
         self.sync(self.coach, {'links': [{'id': link_id, 'updatedAt': T + 1, 'deleted': True}]})
+        self.assertFalse(Notification.objects.exists())
+
+    def test_a_player_of_18_can_remove_a_parent(self):
+        mom = User.objects.create_user('mom@example.com', 'pw-12345678', is_parent=True)
+        dad = User.objects.create_user('dad@example.com', 'pw-12345678', is_parent=True)
+        player = User.objects.create_user('p@example.com', 'pw-12345678', is_player=True, birth_date=date.fromisoformat(years_ago(18)))
+        for parent in [mom, dad]:
+            Link.objects.create(manager=parent, member=player, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+        link_id = Link.objects.get(manager=mom).pk
+        res = self.sync(player, {'links': [{'id': link_id, 'updatedAt': T + 1, 'deleted': True}]})
+        self.assertEqual(res['rejected'], [])
+        self.assertTrue(Link.objects.get(pk=link_id).deleted)
+        # The parent they removed is told, but their other parent isn't told a parent removed a youth.
+        self.assertEqual(list(Notification.objects.values_list('user', 'kind', 'player')), [(mom.pk, 'removed_by_player', player.pk)])
+        self.sync(player, {'links': [{'id': link_id, 'updatedAt': T + 2, 'deleted': True}]})
+        self.assertEqual(Notification.objects.count(), 1)
+        # They can't change how a parent is related to them.
+        dad_link = Link.objects.get(manager=dad).pk
+        res = self.sync(player, {'links': [{'id': dad_link, 'relationship': 'grandparent', 'updatedAt': T + 1}]})
+        self.assertEqual(len(res['rejected']), 1)
+
+    def test_a_player_under_18_cant_remove_a_parent_or_a_coach(self):
+        mom = User.objects.create_user('mom@example.com', 'pw-12345678', is_parent=True)
+        player = User.objects.create_user('p@example.com', 'pw-12345678', is_player=True, birth_date=date.fromisoformat(years_ago(18, days=-1)))
+        link = Link.objects.create(manager=mom, member=player, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+        coach_link = Link.objects.create(
+            manager=self.coach, member=player, role=Link.Role.COACH, updated_at=timezone.now(), version=next_version()
+        )
+        res = self.sync(player, {'links': [{'id': link.pk, 'updatedAt': T + 1, 'deleted': True}]})
+        self.assertEqual(len(res['rejected']), 1)
+        User.objects.filter(pk=player.pk).update(birth_date=years_ago(18))
+        player.refresh_from_db()
+        res = self.sync(player, {'links': [{'id': coach_link.pk, 'updatedAt': T + 1, 'deleted': True}]})
+        self.assertEqual(len(res['rejected']), 1)
+        self.assertFalse(Link.objects.filter(deleted=True).exists())
         self.assertFalse(Notification.objects.exists())
 
     def test_links_can_only_be_deleted_by_syncing(self):

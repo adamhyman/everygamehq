@@ -46,7 +46,8 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
 from accounts.models import Link, Notification, User, family_decides
-from accounts.profiles import apply_profile, parse_id
+from accounts.profiles import ADULT_ACCOUNT_AGE, apply_profile, parse_id
+from scheduling.models import CalendarFeed
 from tracker.models import DrillSession, PracticeLocation, PracticeSession, Stat
 from tracker.sports import BASKETBALL, SPORTS
 
@@ -267,10 +268,12 @@ class Links(Entity):
         return Link.objects.filter(Q(manager=ctx.user) | Q(member=ctx.user))
 
     def can_change(self, obj, ctx):
-        return obj.manager_id == ctx.user.pk
+        return obj.manager_id == ctx.user.pk or can_remove_parent(ctx.user, obj)
 
     def fields(self, rec, ctx, obj):
         # Only family can change how they're related to the player; nothing else about a link changes by syncing.
+        if obj.manager_id != ctx.user.pk:
+            raise Reject('You can remove a parent or guardian, but not change how they\'re related to you.')
         if set(rec) - {'id', 'updatedAt', 'deleted', 'relationship'} or 'relationship' not in rec:
             raise Reject('Links can only be deleted, or have their relationship changed, by syncing.')
         if obj.role != Link.Role.PARENT:
@@ -284,15 +287,30 @@ class Links(Entity):
         was_family = pk is not None and Link.objects.filter(pk=pk, role=Link.Role.PARENT, deleted=False).exists()
         newer = super().apply(rec, ctx)
         if was_family and newer is None and rec.get('deleted') is True:
-            tell_family_of_removal(Link.objects.get(pk=pk))
+            link = Link.objects.get(pk=pk)
+            # They may have had the player's calendar link.
+            CalendarFeed.reset(link.member)
+            if link.manager_id == ctx.user.pk:
+                tell_family_of_removal(link)
+            else:
+                Notification.objects.create(user=link.manager, kind=Notification.Kind.REMOVED_BY_PLAYER, player=link.member)
         return newer
 
     def after_save(self, obj, ctx):
-        if obj.deleted:
+        if obj.deleted and obj.manager_id == ctx.user.pk:
             ctx.players.discard(obj.member_id)
 
     def to_json(self, obj):
         return obj.to_json()
+
+
+def can_remove_parent(user, link):
+    """Whether this link is one of the user's own parents or guardians, and they're old enough to remove them: 18,
+    with their own adult account."""
+    return (
+        link.member_id == user.pk and link.role == Link.Role.PARENT and user.type == User.Type.ADULT and user.age is not None
+        and user.age >= ADULT_ACCOUNT_AGE
+    )
 
 
 def tell_family_of_removal(link):

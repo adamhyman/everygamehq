@@ -26,8 +26,9 @@ def _text(data, field, max_length=150):
     return value.strip()[:max_length]
 
 
-# A youth this old may switch to a Player, Coach, or Parent account.
-ADULT_ACCOUNT_AGE = 14
+# A youth this old may switch to a Player, Coach, or Parent account, and a player this old may remove their parents
+# and guardians.
+ADULT_ACCOUNT_AGE = 18
 # Anyone younger can't sign up themselves: a parent or guardian signs up first and adds them.
 OWN_ACCOUNT_AGE = 15
 
@@ -59,7 +60,22 @@ def apply_profile(user, data, editor):
     """Sets the user's name, email and phone from data in the API's field names. Doesn't save. Raises ValidationError.
     People can change their own phone number but not remove it.
     A youth's date of birth is also set this way (birthDate) by their coach or parent, and is required for a new youth.
+    A youth can't change their own name, username, email, phone, sports, or date of birth.
     The username and sports are only changed when they're sent, since only some screens show them."""
+    # A youth's profile is set by their parent or coach, so a youth's own edits can't change it.
+    own_youth = user.type == User.Type.YOUTH and user.pk is not None and editor.pk == user.pk
+    if own_youth:
+        if (_text(data, 'firstName'), _text(data, 'lastName')) != (user.first_name, user.last_name):
+            raise ValidationError('Ask a parent to change your name.')
+        if 'username' in data and normalize_username(_text(data, 'username', 100)) != user.username:
+            raise ValidationError('Ask a parent to change your username.')
+        if 'email' in data and normalize_email(_text(data, 'email', 254)) != user.email:
+            raise ValidationError('Ask a parent to change your email.')
+        if 'phone' in data and normalize_phone(_text(data, 'phone', 30)) != user.phone:
+            raise ValidationError('Ask a parent to change your phone number.')
+        if 'sports' in data and parse_sports(data['sports']) != user.sports:
+            raise ValidationError('Ask a parent to change your sports.')
+        return
     if 'sports' in data:
         user.sports = parse_sports(data['sports'])
     if 'username' in data:
@@ -79,9 +95,6 @@ def apply_profile(user, data, editor):
         user.phone, user.phone_verified = phone, False
 
     if user.type != User.Type.YOUTH:
-        return
-    if user.pk is not None and editor.pk == user.pk:
-        # Only the youth's coach or parent sets this; a youth's own edits leave it alone.
         return
     if user.pk is None or 'birthDate' in data:
         user.birth_date = parse_birth_date(data.get('birthDate'))

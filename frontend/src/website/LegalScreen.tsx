@@ -178,7 +178,7 @@ function TermsOfService() {
       <Li>Give accurate information, and keep your email and phone number up to date.</Li>
       <Li>
         Youth accounts are created by a parent or coach, who is responsible for the youth's use of {APP_NAME} and for
-        having permission to add them. At 14, a youth can switch to their own account.
+        having permission to add them. At 18, a youth can switch to their own account.
       </Li>
       <Li>Coaches and parents may only add and record for players they actually coach or parent.</Li>
 

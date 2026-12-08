@@ -3,8 +3,10 @@
 from collections import defaultdict
 from datetime import timedelta
 
+from teams.models import TeamEvent
+
 from .holidays import HOLIDAYS, PART_OF, days_off
-from .models import CoachEvent, CoachSchedule, DateChange
+from .models import CoachEvent, CoachSchedule, DateChange, coaching_timezone
 
 DAY_MINUTES = 24 * 60
 STEP = 15  # times are on quarter hours
@@ -105,14 +107,16 @@ def subtract(ranges, busy):
 
 
 def schedule_for(coach):
-    """The coach's weekly hours and holidays off, or an unsaved empty schedule if they haven't set any."""
-    return CoachSchedule.objects.filter(coach=coach).first() or CoachSchedule(coach=coach)
+    """The coach's weekly hours and holidays off, or an unsaved empty schedule if they haven't set any, in the time
+    zone where they live."""
+    return CoachSchedule.objects.filter(coach=coach).first() or CoachSchedule(coach=coach, timezone=coaching_timezone(coach))
 
 
 def calendar(coach, start, days):
-    """[{date, ranges, holiday, changed, events}] for each date from start, for this many days. changed says the
-    coach set this date's hours themselves; override is the same, for phone apps from before it was renamed.
-    Ranges are what's left after events; an event's time isn't available."""
+    """[{date, ranges, holiday, changed, events, teamEvents}] for each date from start, for this many days. changed
+    says the coach set this date's hours themselves; override is the same, for phone apps from before it was renamed.
+    teamEvents are the practices, games, and other events of the teams they run. Ranges are what's left after
+    events and team events; their times aren't available."""
     end = start + timedelta(days=days - 1)
     schedule = schedule_for(coach)
     holidays = days_off(schedule.days_off, start, end)
@@ -120,6 +124,11 @@ def calendar(coach, start, days):
     events = defaultdict(list)
     for event in CoachEvent.objects.filter(coach=coach, date__range=(start, end)).select_related('location'):
         events[event.date].append(event)
+    team_events = defaultdict(list)
+    for event in TeamEvent.objects.filter(
+        team__staff__user=coach, date__range=(start, end), canceled=False,
+    ).select_related('team').distinct():
+        team_events[event.date].append(event)
     result = []
     for offset in range(days):
         day = start + timedelta(days=offset)
@@ -132,10 +141,15 @@ def calendar(coach, start, days):
             ranges = schedule.weekly.get(str(day.weekday()), [])
         result.append({
             'date': day.isoformat(),
-            'ranges': subtract(ranges, [(e.start, e.end) for e in events[day]]),
+            # A team event takes the time from when players arrive.
+            'ranges': subtract(ranges, [
+                *[(e.start, e.end) for e in events[day]],
+                *[(e.arrive if e.arrive is not None else e.start, e.end) for e in team_events[day]],
+            ]),
             'holiday': holiday,
             'changed': day in changes,
             'override': day in changes,
             'events': [e.to_json() for e in events[day]],
+            'teamEvents': [e.calendar_json() for e in team_events[day]],
         })
     return result

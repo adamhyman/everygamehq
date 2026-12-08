@@ -43,7 +43,7 @@ Locally, with no `DATABASE_URL` the backend uses SQLite, and with no `RESEND_API
 
 ### Accounts and permissions (`backend/accounts`)
 
-- `User.type` is `adult` or `youth`. Adults have any of the roles `is_player`, `is_coach`, `is_parent`. A youth is a player that a coach or parent added (`POST /api/auth/youth/`); nobody registers as one. At 14, with a verified email or phone, a youth can switch to an adult account.
+- `User.type` is `adult` or `youth`. Adults have any of the roles `is_player`, `is_coach`, `is_parent`. A youth is a player that a coach or parent added (`POST /api/auth/youth/`); nobody registers as one. At 18, with a verified email or phone, a youth can switch to an adult account, and then remove their parents and guardians (by deleting the link).
 - Login is by emailed or texted one-time code (`accounts/codes.py`), not passwords. Passwords exist only for the Django admin. `claimed` means the person runs the account themselves, not the coach or parent who added them.
 - `Link(manager, member, role)` is the core permission: a coach or parent (manager) can see and record for the member. Most access checks are "is there a non-deleted Link from request.user to this user", sometimes narrowed by `role` (e.g. only parents make login links or sign children up for events).
 - Profile fields are applied in one place, `accounts/profiles.py:apply_profile`, used both by `youth_create` and by syncing a `users` record. Fields newer than older app versions (like `username`) are only changed when the key is sent.
@@ -66,9 +66,13 @@ Friend requests, uploads, tags, and abuse reports. A youth's parents answer for 
 
 Coaches' locations, schedules (`CoachSchedule`: weekly hours in minutes after midnight in the coach's time zone, keyed by weekday `"0"` = Monday, and holidays off), per-date changes (`DateChange`), holidays (`holidays.py`), and events with sign-ups. Event pages are public (`/events/<id>` or `/event/<slug>` on the website).
 
+Event times are minutes after midnight where the event happens. A team event is in its team's `timezone` and a coach event in the coach's (`coaching_timezone`: their schedule's, else where they live), unless the event's own `timezone` is set for somewhere else; `zone()` gives the one that applies, and every event's JSON includes it. `User.timezone` (where they live, set from the device at login) is only a default for what they set up.
+
+Calendar feeds (`scheduling/feeds.py`): each person's secret `CalendarFeed` link serves `/api/calendar/<token>.ics` with no login, for Google, Apple, and Outlook Calendar to subscribe to. It's built from the same data as `/api/schedule/` plus a coach's own events. `CalendarFeed.reset(user)` stops a link working; it's called when a youth switches to an adult account or a parent link is removed, since the parent may have the youth's link.
+
 ### Website (`frontend/src/website`)
 
-`Website.tsx` picks the page from the URL: the header's sections (`/` Home, `/players`, `/practice`, `/photos`, `/schedule`, `/notifications`, `/account`; any other address shows Home), legal pages, `/events/<id>`, `/event/<slug>`, `/player/<u>`, `/coach/<u>`, and `/invite?token=`. In-site links use `history.pushState`. `api.ts` holds every API call and type. Shared form pieces are in `ui.tsx` (`Card`, `Field`, `Button`, `Choice`, `Message`, `confirm`). The website reuses the phone app's screens and court drawing (`src/screens`, `src/court`) for stats, heat maps, and practice charts; server ids are numbers, so they're converted to the app's text ids first.
+`Website.tsx` picks the page from the URL: the header's sections (`/` Home, `/players`, `/practice`, `/photos`, `/calendar`, `/notifications`, `/account`; any other address shows Home), legal pages, `/events/<id>`, `/event/<slug>`, `/player/<u>`, `/coach/<u>`, and `/invite?token=`. In-site links use `history.pushState`. `api.ts` holds every API call and type. Shared form pieces are in `ui.tsx` (`Card`, `Field`, `Button`, `Choice`, `Message`, `confirm`). The website reuses the phone app's screens and court drawing (`src/screens`, `src/court`) for stats, heat maps, and practice charts; server ids are numbers, so they're converted to the app's text ids first.
 
 ## Conventions
 

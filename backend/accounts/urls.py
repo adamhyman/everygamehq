@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import views
+from . import approvals, views
 
 urlpatterns = [
     path('register/', views.register),
@@ -9,6 +9,9 @@ urlpatterns = [
     path('logout/', views.logout),
     path('me/', views.me),
     path('photo/', views.photo),
+    path('photo-requests/<int:request_id>/', approvals.photo_request),
+    path('junior-coach/', approvals.junior_coach),
+    path('junior-coach-requests/<int:request_id>/', approvals.junior_coach_request),
     path('account-type/', views.change_account_type),
     path('verify-email/start/', views.verify_email_start),
     path('verify-email/confirm/', views.verify_email_confirm),

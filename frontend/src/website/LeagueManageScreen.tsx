@@ -13,6 +13,7 @@ import {
   gradeLabel,
   LEAGUE_GENDERS,
   leaguePath,
+  MEMBERS_SEE,
   mediumDate,
   placementValue,
   showCurrentLeagueAddress,
@@ -34,7 +35,7 @@ import { registrationLabel, seasonDates } from './LeagueScreen';
 import { PlacementBoard } from './PlacementBoard';
 import { TeamApplications } from './TeamApplications';
 import { GroupPhoto } from './ProfilePhoto';
-import { Button, Card, Checkbox, Choice, confirm, Field, Message } from './ui';
+import { Button, Card, Checkbox, Choice, confirm, Dropdown, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -52,6 +53,7 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
   const [gender, setGender] = useState(league.gender);
   const [showScores, setShowScores] = useState(league.showScores);
   const [showStandings, setShowStandings] = useState(league.showStandings);
+  const [membersSee, setMembersSee] = useState(league.membersSee);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
   // Division ranges are in the method's terms, so it's fixed once there are any.
@@ -67,7 +69,7 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
     setBusy(true);
     setNote(null);
     try {
-      const saved = await api.updateLeague(league.slug, { name, slug, description, teamMode, divisionMethod, gender, showScores, showStandings });
+      const saved = await api.updateLeague(league.slug, { name, slug, description, teamMode, divisionMethod, gender, showScores, showStandings, membersSee });
       onSaved(saved);
       setNote({
         text: saved.slug !== league.slug ? `Saved. The league's page is now ${leaguePath(saved.slug)}, and the old address still works.` : 'Saved.',
@@ -106,6 +108,12 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
       ) : (
         <Choice options={DIVISION_METHODS} value={divisionMethod} onChange={setDivisionMethod} />
       )}
+      <Text style={[label, { color: t.mutedStrong }]}>What people in the league see</Text>
+      <Dropdown options={MEMBERS_SEE} value={membersSee} onChange={setMembersSee} label="What people in the league see" />
+      <Text style={{ color: t.muted, fontSize: 13, marginTop: -8, marginBottom: 12, lineHeight: 18 }}>
+        People in the league are families who signed up, and its teams' players, families, and coaches. Anyone else
+        sees only the divisions; admins see everything.
+      </Text>
       <Text style={[label, { color: t.mutedStrong }]}>Who can play</Text>
       <Choice options={LEAGUE_GENDERS} value={gender} onChange={setGender} />
       <Checkbox checked={showScores} label="Show game scores" detail="Each division can decide otherwise." onPress={() => setShowScores((v) => !v)} />

@@ -1,17 +1,25 @@
 from django.conf import settings
 from django.db import models
 
+from accounts.models import DEFAULT_TIMEZONE
 from tracker.sports import BASKETBALL
 
 # Schedule times are minutes after midnight, in the coach's own time zone: [[540, 720]] is 9 AM to noon.
 # A range can name locations as a third item: [540, 720, [3, 5]] is 9 AM to noon at location 3 or 5.
 
 
+def coaching_timezone(coach):
+    """Where a coach coaches: their schedule's time zone, or before they've saved one, where they live. The default
+    for their events and new teams."""
+    saved = CoachSchedule.objects.filter(coach=coach).values_list('timezone', flat=True).first()
+    return saved or coach.timezone or DEFAULT_TIMEZONE
+
+
 class CoachSchedule(models.Model):
     """A coach's weekly hours, which repeat every week, and the holidays they take off."""
 
     coach = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='coach_schedule')
-    timezone = models.CharField(max_length=64, default='America/Los_Angeles')
+    timezone = models.CharField(max_length=64, default=DEFAULT_TIMEZONE)
     # {"0": [[540, 720]], ...}: Monday is "0" and Sunday is "6".
     weekly = models.JSONField(default=dict)
     # Keys from scheduling.holidays.HOLIDAYS.
@@ -36,6 +44,10 @@ class DateChange(models.Model):
         return f'{self.coach} on {self.date}'
 
 
+# The colors locations are given, in this order. Greens come last, since "any location" is green.
+LOCATION_COLORS = ['#2a78d6', '#eb6834', '#eda100', '#e87ba4', '#6250d6', '#e34948', '#1baf7a', '#008300']
+
+
 class CoachLocation(models.Model):
     """A place a coach works. Removing one archives it, so events there keep their location."""
 
@@ -44,6 +56,8 @@ class CoachLocation(models.Model):
     address = models.CharField(max_length=200, blank=True)
     # The sport they coach there, from tracker/sports.py: one of the coach's sports.
     sport = models.CharField(max_length=20, default=BASKETBALL)
+    # How its times show on the coach's hours, like #2a78d6. The coach can change it.
+    color = models.CharField(max_length=7, blank=True)
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -51,7 +65,18 @@ class CoachLocation(models.Model):
         return self.name
 
     def to_json(self):
-        return {'id': self.id, 'name': self.name, 'address': self.address, 'sport': self.sport, 'archived': self.archived}
+        return {
+            'id': self.id, 'name': self.name, 'address': self.address, 'sport': self.sport, 'color': self.color,
+            'archived': self.archived,
+        }
+
+    @staticmethod
+    def next_color(coach):
+        """The first color none of the coach's locations use, or after all of them, the next in turn."""
+        found = CoachLocation.objects.filter(coach=coach, archived=False)
+        used = set(found.values_list('color', flat=True))
+        unused = [c for c in LOCATION_COLORS if c not in used]
+        return unused[0] if unused else LOCATION_COLORS[found.count() % len(LOCATION_COLORS)]
 
 
 class CoachEvent(models.Model):
@@ -65,10 +90,12 @@ class CoachEvent(models.Model):
     slug = models.CharField(max_length=30, unique=True, null=True, blank=True)
     description = models.TextField(blank=True)
     date = models.DateField()
-    # Minutes after midnight in the coach's time zone.
+    # Minutes after midnight where it happens: in its own time zone, or the coach's.
     start = models.PositiveSmallIntegerField()
     end = models.PositiveSmallIntegerField()
     location = models.ForeignKey(CoachLocation, on_delete=models.PROTECT, related_name='events')
+    # Only for an event somewhere else, like a camp in another state. Blank means the coach's own time zone.
+    timezone = models.CharField(max_length=64, blank=True)
     # How many people can come. None means no limit.
     capacity = models.PositiveSmallIntegerField(null=True, blank=True)
     # Spots held for people who aren't on EveryGameHQ.
@@ -104,6 +131,10 @@ class CoachEvent(models.Model):
         """Spots left with this many signups, or None when there's no limit."""
         return None if self.capacity is None else max(0, self.capacity - self.reserved - taken)
 
+    def zone(self):
+        """The time zone its times are in."""
+        return self.timezone or coaching_timezone(self.coach)
+
     def to_json(self, taken=None):
         if taken is None:
             taken = self.signups.count()
@@ -116,6 +147,7 @@ class CoachEvent(models.Model):
             'date': self.date.isoformat(),
             'start': self.start,
             'end': self.end,
+            'timezone': self.zone(),
             'locationId': self.location_id,
             'locationName': self.location.name,
             'locationAddress': self.location.address,
@@ -152,3 +184,22 @@ class EventSignup(models.Model):
             'name': self.person.full_name or 'No name',
             'signedUpBy': self.signed_up_by.full_name or 'No name',
         }
+
+
+class CalendarFeed(models.Model):
+    """A person's calendar feed: a secret link that calendar apps like Google and Apple Calendar subscribe to. It
+    can't log in, so anyone with the link sees the schedule. Making a new one stops the old link working."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='calendar_feed')
+    token = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    # When a calendar app last fetched it, so people can tell it's working.
+    last_fetched_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f'Calendar feed for {self.user}'
+
+    @classmethod
+    def reset(cls, user):
+        """Stops the person's feed link from working. Asking for it again makes a new one."""
+        cls.objects.filter(user=user).delete()

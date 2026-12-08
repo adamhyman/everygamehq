@@ -12,9 +12,10 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from accounts.models import Notification, public_json
+from accounts.models import Notification, check_timezone, public_json
 from accounts.profiles import parse_id
 from leagues.views import family_of
+from scheduling.models import CoachLocation
 from scheduling.views import parse_date, text_field
 
 from .models import Team, TeamEvent, TeamEventRsvp
@@ -24,8 +25,10 @@ from .views import can_see, error, family_and_self, manages
 MAX_REPEATS = 52
 # What's sent with a team's schedule: its upcoming events, or its most recent past ones.
 MAX_LISTED = 100
+# Saved places offered when adding an event.
+MAX_PLACES = 50
 # Changing these is news for the team; changing notes isn't.
-NEWS_FIELDS = ['kind', 'title', 'date', 'start', 'end', 'arrive', 'location_name', 'address', 'opponent', 'home_away']
+NEWS_FIELDS = ['kind', 'title', 'date', 'start', 'end', 'timezone', 'arrive', 'location_name', 'address', 'opponent', 'home_away']
 
 
 def schedules(user, team):
@@ -56,8 +59,9 @@ def minutes(data, field, required=True):
 
 
 def apply_event(event, data):
-    """Sets an event's fields from {kind, title, date, start, end, arrive, locationName, address, opponent,
-    homeAway, notes}. Raises ValueError."""
+    """Sets an event's fields from {kind, title, date, start, end, timezone, arrive, locationName, address, opponent,
+    homeAway, notes}. Raises ValueError. timezone is only for an event somewhere else; left off, or the team's own,
+    it follows the team's."""
     if data.get('kind') not in TeamEvent.Kind.values:
         raise ValueError('Choose practice, game, or another event.')
     event.kind = data['kind']
@@ -68,6 +72,8 @@ def apply_event(event, data):
     event.start, event.end = minutes(data, 'start'), minutes(data, 'end')
     if event.end <= event.start:
         raise ValueError('It has to end after it starts.')
+    zone = check_timezone(data['timezone']) if data.get('timezone') else ''
+    event.timezone = '' if zone == event.team.timezone else zone
     event.arrive = minutes(data, 'arrive', required=False)
     if event.arrive is not None and event.arrive > event.start:
         raise ValueError('The arrival time has to be at or before the start.')
@@ -97,6 +103,7 @@ def event_json(event, user, players, answers, keeper):
         'date': event.date.isoformat(),
         'start': event.start,
         'end': event.end,
+        'timezone': event.zone(),
         'arrive': event.arrive,
         'locationName': event.location_name,
         'address': event.address,
@@ -128,10 +135,27 @@ def schedule_json(team, user, past=False):
     for rsvp in TeamEventRsvp.objects.filter(event__in=events, player__in=players):
         rsvps.setdefault(rsvp.event_id, {})[rsvp.player_id] = rsvp
     keeper = schedules(user, team)
-    return {
+    data = {
         'youSchedule': keeper,
+        # Where the team plays: its events' time zone, unless one says otherwise.
+        'timezone': team.timezone,
         'events': [event_json(e, user, players, rsvps.get(e.id, {}), keeper) for e in events],
     }
+    if keeper:
+        data['places'] = saved_places(team, user)
+    return data
+
+
+def saved_places(team, user):
+    """Places to choose from when adding an event: the user's own coaching locations, and places already on the
+    team's schedule."""
+    found = {}
+    for name, address in [
+        *CoachLocation.objects.filter(coach=user, archived=False).values_list('name', 'address'),
+        *team.events.exclude(location_name='').values_list('location_name', 'address').distinct(),
+    ]:
+        found.setdefault((name.lower(), address.lower()), {'name': name, 'address': address})
+    return sorted(found.values(), key=lambda p: p['name'].lower())[:MAX_PLACES]
 
 
 def find_team(request, team_id):
@@ -220,6 +244,25 @@ def team_event(request, event_id):
     if (upcoming or found.date >= timezone.localdate()) and any(getattr(found, f) != v for f, v in before.items()):
         tell_team(team, Notification.Kind.TEAM_EVENT_CHANGED, found, request.user)
     return Response(schedule_json(team, request.user))
+
+
+@api_view(['PUT'])
+def team_timezone(request, team_id):
+    """PUT {timezone}: whoever keeps the team's schedule says where it plays. Its events follow, except ones given a
+    time zone of their own."""
+    found, refused = find_team(request, team_id)
+    if refused:
+        return refused
+    if not schedules(request.user, found):
+        return error("Only the team's coaches and manager can change its schedule.", status.HTTP_403_FORBIDDEN)
+    try:
+        found.timezone = check_timezone(request.data.get('timezone'))
+    except ValueError as e:
+        return error(str(e))
+    found.save()
+    # Events that had been given this time zone of their own now just follow the team's.
+    found.events.filter(timezone=found.timezone).update(timezone='')
+    return Response(schedule_json(found, request.user))
 
 
 @api_view(['PUT'])

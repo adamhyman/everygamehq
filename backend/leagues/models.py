@@ -44,6 +44,15 @@ class League(models.Model):
     # Whether games' scores and the standings are shown publicly. Each division can decide otherwise.
     show_scores = models.BooleanField(default=True)
     show_standings = models.BooleanField(default=True)
+
+    class MembersSee(models.TextChoices):
+        DIVISIONS = 'divisions', 'Only the names of divisions'
+        TEAMS = 'teams', 'Names of teams and coaches in all divisions'
+        ROSTERS = 'rosters', 'Names of teams, coaches, and players in all divisions'
+
+    # What people in the league (families signed up, and its teams' players, families, and coaches) see on its page.
+    # Everyone else sees only its divisions, and its admins see everything.
+    members_see = models.CharField(max_length=10, choices=MembersSee.choices, default=MembersSee.DIVISIONS)
     admins = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='leagues_run', blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -162,11 +171,13 @@ class Division(models.Model):
             return self.applications.filter(status='pending').count()
         return self.registrations.filter(status=Registration.Status.WAITLISTED).count()
 
-    def team_names(self):
-        """The teams playing in it, as anyone can see them: the league's announced teams, or the teams it approved."""
+    def playing_teams(self):
+        """The teams playing in it: the league's announced teams, or the teams it approved."""
+        from teams.models import Team
+
         if self.teams_apply:
-            return list(self.applications.filter(status='approved').values_list('team__name', flat=True))
-        return list(self.teams.filter(announced_at__isnull=False).values_list('name', flat=True))
+            return Team.objects.filter(applications__division=self, applications__status='approved')
+        return self.teams.filter(announced_at__isnull=False)
 
     def fits(self, value):
         """Whether a player's age, birth year, or grade (by the league's method) is in this division's range."""

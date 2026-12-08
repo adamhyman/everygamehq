@@ -1,5 +1,6 @@
 import { type PracticeSession } from './model';
 import { RIM_X } from './court/geometry';
+import { type Sport } from './sports';
 
 type PracticeSpot = 'shortCorner' | 'corner' | 'elbow' | 'freeThrow' | 'topOfKey' | 'wing' | 'slot' | 'block';
 
@@ -32,6 +33,9 @@ export const PRACTICE_SHOTS: { id: string; name: string }[] = PRACTICE_SPOTS.fla
         { id: practiceShotId(key, 'right'), name: `Right ${label}` },
       ],
 );
+
+// The spots a sport has marked on its field. Other sports' practice is only the shots a player names themselves.
+export const practiceShots = (sport: Sport) => (sport === 'basketball' ? PRACTICE_SHOTS : []);
 
 export const practiceLine = (list: Pick<PracticeSession, 'made' | 'attempts'>[]) => {
   const made = list.reduce((sum, s) => sum + s.made, 0);

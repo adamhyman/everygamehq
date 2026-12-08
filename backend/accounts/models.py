@@ -1,4 +1,5 @@
 import re
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.core.exceptions import ValidationError
@@ -10,6 +11,18 @@ from sync.models import SyncedModel, next_version
 from tracker.sports import BASKETBALL
 
 from .photos import Photo
+
+# For anyone whose time zone isn't known yet.
+DEFAULT_TIMEZONE = 'America/Los_Angeles'
+
+
+def check_timezone(value):
+    """The time zone's name, like America/Denver. Raises ValueError with a message for people."""
+    try:
+        ZoneInfo(str(value))
+    except (ZoneInfoNotFoundError, ValueError):
+        raise ValueError('Choose a time zone from the list.')
+    return str(value)
 
 
 def normalize_email(value):
@@ -121,9 +134,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     is_player = models.BooleanField(default=False)
     is_coach = models.BooleanField(default=False)
     is_parent = models.BooleanField(default=False)
+    # A youth of 16 or older whose parent let them coach (is_coach is set too). They coach the players parents ask
+    # them to, and can be assistant coaches, but can't add youth players, be a head coach, or make their own teams.
+    is_junior_coach = models.BooleanField(default=False)
     email_verified = models.BooleanField(default=False)
     phone_verified = models.BooleanField(default=False)
-    # Required for youth, and set by their coach or parent. At 14 a youth may switch to an adult account.
+    # Required for youth, and set by their coach or parent. At 18 a youth may switch to an adult account.
     birth_date = models.DateField(null=True, blank=True)
     created_by = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     # True once the person runs the account themselves: they signed up, or logged in with a code. Until then,
@@ -139,6 +155,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     date_joined = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
     version = models.BigIntegerField(default=0, db_index=True)
+    # Where they live, like America/Denver, set from their phone or computer. Blank until then. Events keep their
+    # own time zones; this is the default for what they set up, like a team. It comes after the fields that use
+    # django.utils.timezone, which this name hides from the rest of the class body.
+    timezone = models.CharField(max_length=64, blank=True)
 
     objects = UserManager()
 
@@ -194,6 +214,7 @@ class User(AbstractBaseUser, PermissionsMixin):
             'lastName': self.last_name,
             'type': self.type,
             'roles': self.roles,
+            'juniorCoach': self.is_junior_coach,
             'username': self.username,
             # Only accounts trying out more than one sport show which they play.
             'sports': self.sports if self.has_beta(User.BetaFeature.MULTISPORT) else [],
@@ -221,8 +242,12 @@ class User(AbstractBaseUser, PermissionsMixin):
         """The account as its owner sees it, with what only they need, like their beta features and the leagues
         they run."""
         return self.to_json() | {
+            'timezone': self.timezone or None,
             'betaFeatures': self.beta_features,
             'leaguesRun': [{'slug': l.slug, 'name': l.name} for l in self.leagues_run.all()],
+            # For a youth: a new profile picture or Junior Coach request waiting for a parent.
+            'photoWaiting': self.pending_photos.filter(status='pending').exists(),
+            'juniorCoachWaiting': self.junior_coach_requests.filter(status='pending').exists(),
         }
 
     def has_beta(self, feature):
@@ -398,6 +423,8 @@ class Notification(models.Model):
         PARENT_INVITE = 'parent_invite', 'Parent invite'
         # To a youth's other parents and guardians: one of them removed the youth from their players.
         PARENT_REMOVED = 'parent_removed', 'Parent removed a youth'
+        # To a parent or guardian: the player, now 18 with their own account, removed them. player is who.
+        REMOVED_BY_PLAYER = 'removed_by_player', 'Player removed their parent'
         # To a player's family (or an adult player): about their league registration. They signed up, went on the
         # waitlist, were let in from it, were moved to another division, or were withdrawn by the league.
         LEAGUE_REGISTERED = 'league_registered', 'Registered for a league'
@@ -432,6 +459,12 @@ class Notification(models.Model):
         # there. To whoever added it: the answer.
         TEAM_MEDIA_SUBMITTED = 'team_media_submitted', 'Team photo to approve'
         TEAM_MEDIA_ANSWERED = 'team_media_answered', 'Team photo answered'
+        # To a youth's parents: their child chose a new profile picture, or asked to be a Junior Coach. They approve
+        # or decline it there. To the youth: the answer.
+        PROFILE_PHOTO_REQUEST = 'profile_photo_request', 'Profile picture to approve'
+        PROFILE_PHOTO_ANSWERED = 'profile_photo_answered', 'Profile picture answered'
+        JUNIOR_COACH_REQUEST = 'junior_coach_request', 'Junior Coach request'
+        JUNIOR_COACH_ANSWERED = 'junior_coach_answered', 'Junior Coach request answered'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -461,6 +494,8 @@ class Notification(models.Model):
     team_application = models.ForeignKey('teams.TeamApplication', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     team_event = models.ForeignKey('teams.TeamEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     team_media = models.ForeignKey('teams.TeamMedia', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    pending_photo = models.ForeignKey('PendingProfilePhoto', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    junior_coach_request = models.ForeignKey('JuniorCoachRequest', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -494,6 +529,8 @@ class Notification(models.Model):
             'teamApplication': self.team_application.notice_json() if self.team_application else None,
             'teamEvent': self.team_event.notice_json() if self.team_event else None,
             'teamMedia': self.team_media.to_json() if self.team_media else None,
+            'pendingPhoto': self.pending_photo.to_json() if self.pending_photo else None,
+            'juniorCoachRequest': self.junior_coach_request.to_json() if self.junior_coach_request else None,
         }
 
     def parent_invite_json(self):
@@ -567,6 +604,53 @@ class ProfilePhoto(Photo):
 
     def __str__(self):
         return f'Photo of {self.user}'
+
+
+class PendingProfilePhoto(Photo):
+    """A profile picture a youth chose for themselves, which one of their parents approves before it's used.
+    Choosing another while one waits replaces it."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Waiting for a parent'
+        APPROVED = 'approved', 'Approved'
+        DECLINED = 'declined', 'Declined'
+        REPLACED = 'replaced', 'Replaced by a newer one'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='pending_photos')
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    answered_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'Photo of {self.user} ({self.status})'
+
+    def to_json(self):
+        return {'id': self.id, 'status': self.status, 'youth': public_json(self.user), 'photo': self.data_uri()}
+
+
+class JuniorCoachRequest(models.Model):
+    """A youth of 16 or older asking their parents to let them be a Junior Coach."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Waiting for a parent'
+        APPROVED = 'approved', 'Approved'
+        DECLINED = 'declined', 'Declined'
+        CANCELED = 'canceled', 'Canceled'
+
+    youth = models.ForeignKey(User, on_delete=models.CASCADE, related_name='junior_coach_requests')
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    answered_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+
+    def __str__(self):
+        return f'{self.youth} asking to be a Junior Coach ({self.status})'
+
+    def to_json(self):
+        return {'id': self.id, 'status': self.status, 'youth': public_json(self.youth)}
 
 
 class SentEmail(models.Model):

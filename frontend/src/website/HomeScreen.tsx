@@ -24,8 +24,10 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
       ? [
           {
             key: 'schedule' as const,
-            label: 'Schedule',
-            about: coach ? 'Your hours, days off, locations, and events.' : 'The events you signed up for.',
+            label: 'Calendar',
+            about: coach
+              ? 'Your hours, days off, locations, and events.'
+              : 'Your team practices and games, and the events you signed up for.',
           },
         ]
       : []),

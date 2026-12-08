@@ -25,6 +25,7 @@ import {
   type SyncData,
   type YouthPerson,
 } from './api';
+import { CalendarFeedLinks } from './CalendarFeed';
 import { ProfilePhoto } from './ProfilePhoto';
 import { Button, Card, Checkbox, Choice, confirm, copy, Field, Message, NameLink, SportCheckboxes } from './ui';
 
@@ -147,7 +148,7 @@ export function YouthForm({
           onChangeText={(text) => setBirthDate(typeDate(text))}
           placeholder="MM/DD/YYYY"
           inputMode="numeric"
-          hint="At 14 they can switch to their own adult account."
+          hint="At 18 they can switch to their own adult account."
         />
       </View>
       <Field
@@ -422,6 +423,14 @@ export function ManageYouth({
     }
   };
 
+  const stopJuniorCoach = async () => {
+    if (!(await confirm(`Turn off Junior Coach for ${kid}? They'll stop coaching the players they coach now.`, 'Turn off'))) return;
+    run('junior', async () => {
+      await api.stopJuniorCoach(youth.id);
+      onChanged((await api.load()).changes, `${kid} isn't a Junior Coach anymore.`);
+    });
+  };
+
   const makeLoginLink = () =>
     run('login', async () => {
       setLoginUrl((await api.loginLink(youth.id)).url);
@@ -479,7 +488,13 @@ export function ManageYouth({
             {[youth.email, youth.phone].filter(Boolean).join(' · ') || 'No email or phone.'}
             {youth.birthDate && `\nBorn ${showDate(youth.birthDate)} (age ${ageOn(youth.birthDate)})`}
             {(youth.sports?.length ?? 0) > 1 && `\nPlays ${sportsLabel(youth.sports)}`}
+            {youth.juniorCoach && `\n${kid} is a Junior Coach.`}
           </Text>
+          {youth.juniorCoach && link.role === 'parent' && (
+            <View style={{ flexDirection: 'row', marginBottom: 12 }}>
+              <Button label="Turn off Junior Coach" kind="secondary" onPress={stopJuniorCoach} busy={busy === 'junior'} />
+            </View>
+          )}
           {youth.claimed ? (
             <Text style={body}>{kid} has set up their own account, so only they can change their profile.</Text>
           ) : familyDecides ? (
@@ -535,6 +550,17 @@ export function ManageYouth({
               </View>
             </>
           )}
+        </>
+      )}
+
+      {link.role === 'parent' && (
+        <>
+          <Text style={sectionTitle}>A calendar link just for {kid}</Text>
+          <Text style={body}>
+            Your own calendar link, on the Calendar page, already has {kid}'s schedule. This one has only theirs, for {kid}'s phone or
+            another family member.
+          </Text>
+          <CalendarFeedLinks child={youth} />
         </>
       )}
 

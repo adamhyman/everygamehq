@@ -274,6 +274,8 @@ def waiting_for_answer():
         | Q(kind=kind.TEAM_INVITE, team_invite__status='pending')
         | Q(kind=kind.TEAM_APPLICATION, team_application__status='pending')
         | Q(kind=kind.TEAM_MEDIA_SUBMITTED, team_media__status='pending')
+        | Q(kind=kind.PROFILE_PHOTO_REQUEST, pending_photo__status='pending')
+        | Q(kind=kind.JUNIOR_COACH_REQUEST, junior_coach_request__status='pending')
     )
 
 
@@ -293,6 +295,7 @@ def notifications(request):
         'team_application__team', 'team_application__division__season__league',
         'team_event__team__league', 'team_event__team__division',
         'team_media__team__league', 'team_media__team__division', 'team_media__media__uploaded_by',
+        'pending_photo__user', 'junior_coach_request__youth',
     )
     return Response({
         'notifications': [n.to_json() for n in mine[:100]],

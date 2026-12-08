@@ -15,6 +15,7 @@ from accounts.photos import MAX_GROUP_PHOTO_BYTES, read_photo
 from accounts.profiles import parse_id
 from leagues.models import Division, Registration
 from leagues.views import family_of, photo_uri, registration_json, runs
+from scheduling.models import coaching_timezone
 from scheduling.views import text_field
 from tracker.sports import BASKETBALL, SPORTS
 
@@ -128,7 +129,9 @@ def division_teams(request, division_id):
     if found.teams.filter(name__iexact=name).exists():
         return error(f'{found.name} already has a team named {name}.')
     league = found.season.league
-    Team.objects.create(name=name, sport=league.sport, league=league, division=found, created_by=request.user)
+    # Where the league's other teams play, or for its first team, where the admin coaches or lives.
+    zone = league.teams.values_list('timezone', flat=True).first() or coaching_timezone(request.user)
+    Team.objects.create(name=name, sport=league.sport, timezone=zone, league=league, division=found, created_by=request.user)
     return Response(board_json(found), status=status.HTTP_201_CREATED)
 
 
@@ -184,9 +187,12 @@ def team_staff(request, team_id):
     if role not in TeamStaff.Role.values:
         return error('Choose head coach, assistant coach, or team manager.')
     person = find_person(request.data.get('identifier'))
-    if person is None or person.type == User.Type.YOUTH:
+    # Youth can't run teams, except Junior Coaches as assistant coaches.
+    if person is None or (person.type == User.Type.YOUTH and not person.is_junior_coach):
         return error('Nobody on EveryGameHQ has that email or username.')
     name = person.first_name or 'They'
+    if person.is_junior_coach and role != TeamStaff.Role.ASSISTANT:
+        return error(f'{name} is a Junior Coach, so they can only be an assistant coach.')
     coaching = role != TeamStaff.Role.MANAGER
     if coaching and not person.is_coach:
         return error(f"{name} doesn't have a coach account, so they can only be the team manager.")

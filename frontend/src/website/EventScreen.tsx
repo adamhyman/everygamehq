@@ -6,6 +6,7 @@ import { useTheme } from '../theme';
 import { agesLabel, api, ApiError, type ApiUser, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
 import { longDate, StatusBadge, timeLabel } from './CoachScheduleScreen';
+import { zoneName } from './timezones';
 import { Button, Card, confirm, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -84,7 +85,7 @@ export function EventScreen({
         </View>
         <Text style={line}>With {event.coachName}</Text>
         <Text style={line}>
-          {longDate(event.date)}, {timeLabel(event.start)} – {timeLabel(event.end)} ({event.timezone.replace(/_/g, ' ')} time)
+          {longDate(event.date)}, {timeLabel(event.start)} – {timeLabel(event.end)} ({zoneName(event.timezone)})
         </Text>
         <Text style={line}>
           {event.locationName}

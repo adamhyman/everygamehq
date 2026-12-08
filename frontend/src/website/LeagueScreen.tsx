@@ -13,6 +13,7 @@ import {
   divisionRange,
   divisionSpotsLabel,
   fitsDivision,
+  fullName,
   LEAGUE_GENDERS,
   leaguePath,
   mediumDate,
@@ -407,7 +408,21 @@ export function LeagueScreen({
                       <Text style={{ color: t.heading, fontWeight: '700', minWidth: 120 }}>{d.name}</Text>
                       <Text style={{ flex: 1, minWidth: 160, color: t.mutedStrong }}>{divisionRange(league.divisionMethod, season, d)}</Text>
                       {spots && <Text style={{ color: spots.startsWith('Full') ? '#c92a2a' : '#2b8a3e', fontWeight: '600' }}>{spots}</Text>}
-                      {d.teams.length > 0 && <Text style={{ width: '100%', color: t.muted, fontSize: 13 }}>Teams: {d.teams.join(', ')}</Text>}
+                      {d.teams.map((team) => (
+                        <View key={team.id} style={{ width: '100%', paddingLeft: 12, marginTop: 2 }}>
+                          <Text style={{ color: t.text, fontWeight: '600' }}>{team.name}</Text>
+                          {team.coaches.length > 0 && (
+                            <Text style={{ color: t.mutedStrong, fontSize: 13 }}>
+                              {team.coaches.length === 1 ? 'Coach' : 'Coaches'}: {team.coaches.map(fullName).join(', ')}
+                            </Text>
+                          )}
+                          {team.players && (
+                            <Text style={{ color: t.muted, fontSize: 13 }}>
+                              {team.players.length ? `Players: ${team.players.map(fullName).join(', ')}` : 'No players yet.'}
+                            </Text>
+                          )}
+                        </View>
+                      ))}
                     </View>
                   );
                 })}

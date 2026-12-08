@@ -1,7 +1,7 @@
 // Your notifications: things to answer, like a parent asking you to coach their child, a player asking you to be
 // their parent or guardian, an invite to follow a youth you were listed as the parent of, a friend request, or a tag in a photo, and news about what you asked or about your child, like another parent removing them. A youth's parent gets and answers the youth's.
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Linking, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import {
@@ -20,6 +20,7 @@ import {
 import { timeLabel } from './CoachScheduleScreen';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
+import { zoneNote } from './timezones';
 import { Button, Card, confirm, Message, NameLink } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -194,6 +195,15 @@ function Item({
     );
   }
 
+  if (n.player && n.kind === 'removed_by_player') {
+    return (
+      <Text style={body}>
+        <Bold>{fullName(n.player)}</Bold> removed you as their parent or guardian, so you no longer see or manage their
+        account.
+      </Text>
+    );
+  }
+
   const reg = n.registration;
   if (reg) {
     const player = reg.player.id === user.id ? 'You' : reg.player.firstName || fullName(reg.player);
@@ -232,6 +242,54 @@ function Item({
       ),
     };
     return <Text style={body}>{texts[n.kind]}</Text>;
+  }
+
+  const pic = n.pendingPhoto;
+  if (pic && n.kind === 'profile_photo_request') {
+    const kid = pic.youth.firstName || fullName(pic.youth);
+    return (
+      <>
+        <Text style={body}>
+          Your child <Bold>{kid}</Bold> chose a new profile picture. It's used once you approve it.
+        </Text>
+        <Image source={{ uri: pic.photo }} style={{ width: 96, height: 96, borderRadius: 48 }} accessibilityLabel={`${kid}'s new profile picture`} />
+        {pic.status === 'pending'
+          ? buttons('Approve', 'Decline', () => api.answerPhotoRequest(pic.id, 'approve'), () => api.answerPhotoRequest(pic.id, 'decline'))
+          : done(pic.status === 'approved', { approved: 'Approved.', declined: 'Declined.', replaced: `${kid} chose another one since.` }[pic.status] ?? '')}
+      </>
+    );
+  }
+  if (pic && n.kind === 'profile_photo_answered') {
+    return (
+      <Text style={body}>
+        {pic.status === 'approved' ? 'Your parent approved your new profile picture.' : "Your parent didn't approve your new profile picture."}
+      </Text>
+    );
+  }
+
+  const junior = n.juniorCoachRequest;
+  if (junior && n.kind === 'junior_coach_request') {
+    const kid = junior.youth.firstName || fullName(junior.youth);
+    return (
+      <>
+        <Text style={body}>
+          Your child <Bold>{kid}</Bold> asked to be a Junior Coach. They could coach younger players whose parents ask them
+          to, and help coach teams. They can't add players. You can turn it off any time.
+        </Text>
+        {junior.status === 'pending'
+          ? buttons('Approve', 'Decline', () => api.answerJuniorCoachRequest(junior.id, 'approve'), () => api.answerJuniorCoachRequest(junior.id, 'decline'))
+          : done(junior.status === 'approved', { approved: 'Approved.', declined: 'Declined.', canceled: `${kid} took it back.` }[junior.status] ?? '')}
+      </>
+    );
+  }
+  if (junior && n.kind === 'junior_coach_answered') {
+    return (
+      <Text style={body}>
+        {junior.status === 'approved'
+          ? "Your parent approved: you're a Junior Coach. Parents can now ask you to coach their children."
+          : "Your parent didn't approve you being a Junior Coach for now."}
+      </Text>
+    );
   }
 
   const inv = n.teamInvite;
@@ -347,7 +405,7 @@ function Item({
 
   const ev = n.teamEvent;
   if (ev) {
-    const when = `${mediumDate(ev.date)}, ${timeLabel(ev.start)} – ${timeLabel(ev.end)}${ev.locationName ? ` at ${ev.locationName}` : ''}`;
+    const when = `${mediumDate(ev.date)}, ${timeLabel(ev.start)} – ${timeLabel(ev.end)}${zoneNote(ev.timezone)}${ev.locationName ? ` at ${ev.locationName}` : ''}`;
     const what = <Bold>{teamEventName(ev)}</Bold>;
     const texts: Partial<Record<AppNotification['kind'], React.ReactNode>> = {
       team_event_added:

@@ -30,7 +30,7 @@ const SECTION_PATHS: Record<Section, string> = {
   teams: '/teams',
   practice: '/practice',
   photos: '/photos',
-  schedule: '/schedule',
+  schedule: '/calendar',
   leagues: '/leagues',
   notifications: '/notifications',
   account: '/account',
@@ -42,7 +42,7 @@ const SECTION_TITLES: Record<Section, string | null> = {
   teams: 'Teams',
   practice: 'Practice',
   photos: 'Photos',
-  schedule: 'Schedule',
+  schedule: 'Calendar',
   leagues: 'Leagues',
   notifications: 'Notifications',
   account: 'My account',
@@ -52,6 +52,8 @@ const SECTION_TITLES: Record<Section, string | null> = {
 function sectionFromUrl(): Section {
   if (typeof window === 'undefined') return 'home';
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  // The calendar's address before it was renamed.
+  if (path === '/schedule') return 'schedule';
   return (Object.keys(SECTION_PATHS) as Section[]).find((key) => SECTION_PATHS[key] === path) ?? 'home';
 }
 
@@ -234,7 +236,7 @@ export default function Website() {
   else if (view === 'notifications') page = <NotificationsScreen user={user} onUnreadChanged={onUnreadChanged} />;
   else if (view === 'photos') page = <PhotosScreen user={user} />;
   else if (view === 'practice') page = <PracticeScreen key={user.id} user={user} />;
-  else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} />;
+  else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} goTo={goTo} />;
   else if (view === 'players') page = <PlayersScreen key={user.id} user={user} />;
   else if (teamId !== null) page = <TeamScreen key={teamId} id={teamId} goTo={goTo} />;
   else if (view === 'teams') page = <TeamsScreen user={user} goTo={goTo} />;
@@ -317,7 +319,7 @@ export default function Website() {
                   {navLink('teams', 'Teams')}
                   {navLink('practice', 'Practice')}
                   {navLink('photos', 'Photos')}
-                  {hasSchedule(user) && navLink('schedule', 'Schedule')}
+                  {hasSchedule(user) && navLink('schedule', 'Calendar')}
                   {!!user.leaguesRun?.length && navLink('leagues', 'Leagues')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
                   {navLink('account', 'My account')}
