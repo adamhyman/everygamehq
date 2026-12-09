@@ -1,21 +1,23 @@
 // The Calendar page: a coach's schedule, and a player's or parent's own calendar of their teams' practices and games
 // and the events they, and the youth players they're a parent of, signed up for.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import {
   addDays,
+  CalendarHeader,
+  type CalendarItem,
   CoachScheduleScreen,
+  dayBoxHeight,
+  DayEvents,
+  EVENT_COLOR,
   longDate,
-  MapLinks,
-  MONTHS,
-  isoDate,
   TEAM_EVENT_COLOR,
-  timeLabel,
   todayIso,
+  useCalendarPage,
+  useMonthSize,
   WEEKDAYS,
-  weekdayOf,
 } from './CoachScheduleScreen';
 import {
   api,
@@ -23,116 +25,37 @@ import {
   hasOwnCalendar,
   hasRole,
   teamEventName,
-  WEB_URL,
   type ApiUser,
-  type MyEvent,
   type MySchedule,
-  type MyTeamEvent,
 } from './api';
 import { CalendarFeedCard } from './CalendarFeed';
-import { zoneNote } from './timezones';
+import { CoachComingUp, EventDetails, MyComingUp, TeamEventDetails } from './ComingUp';
 import { Button, Card, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
-// "You and Kim", "Kim and Lee".
-function whoLabel(event: { people: { name: string; isYou: boolean }[] }) {
-  const names = event.people.map((p) => (p.isYou ? 'You' : p.name));
-  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-}
-
-function EventDetails({ event }: { event: MyEvent }) {
-  const { t } = useTheme();
-  return (
-    <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 2 }}>
-      <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading }}>{event.title}</Text>
-      <Text style={{ color: t.text }}>
-        {longDate(event.date)} · {timeLabel(event.start)} to {timeLabel(event.end)}
-        {zoneNote(event.timezone)}
-      </Text>
-      <Text style={{ color: t.mutedStrong }}>
-        {whoLabel(event)} {event.people.length > 1 || event.people[0]?.isYou ? 'are' : 'is'} going · Coach {event.coachName}
-      </Text>
-      <Text style={{ color: t.text, marginTop: 4 }}>{event.locationName}</Text>
-      {!!event.locationAddress && (
-        <>
-          <Text style={{ color: t.muted }}>{event.locationAddress}</Text>
-          <MapLinks address={event.locationAddress} />
-        </>
-      )}
-      {!!event.description && <Text style={{ color: t.mutedStrong, marginTop: 4, lineHeight: 20 }}>{event.description}</Text>}
-      {event.signupUrl && (
-        <Pressable onPress={() => Linking.openURL(event.signupUrl!)} accessibilityRole="link" style={{ marginTop: 6 }}>
-          <Text style={{ color: t.accent }}>Event page (to cancel or sign up someone else)</Text>
-        </Pressable>
-      )}
-    </View>
-  );
-}
-
-function TeamEventDetails({ event, goTo }: { event: MyTeamEvent; goTo?: (path: string) => void }) {
-  const { t } = useTheme();
-  const teamPath = `/team/${event.team.id}`;
-  const who = event.people.length
-    ? `${whoLabel(event)} ${event.people.length > 1 || event.people[0]?.isYou ? 'are' : 'is'} on the team`
-    : null;
-  return (
-    <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 2, opacity: event.canceled ? 0.6 : 1 }}>
-      <Text
-        style={{ fontSize: 16, fontWeight: '700', color: t.heading, textDecorationLine: event.canceled ? 'line-through' : 'none' }}
-      >
-        {event.team.name}: {teamEventName(event)}
-      </Text>
-      {event.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled</Text>}
-      <Text style={{ color: t.text }}>
-        {longDate(event.date)} · {timeLabel(event.start)} to {timeLabel(event.end)}
-        {zoneNote(event.timezone)}
-        {event.arrive !== null && event.arrive < event.start ? ` · Arrive by ${timeLabel(event.arrive)}` : ''}
-      </Text>
-      {(who || event.youRun) && (
-        <Text style={{ color: t.mutedStrong }}>{[who, event.youRun ? 'You run this team' : null].filter(Boolean).join(' · ')}</Text>
-      )}
-      {!!event.locationName && <Text style={{ color: t.text, marginTop: 4 }}>{event.locationName}</Text>}
-      {!!event.address && (
-        <>
-          <Text style={{ color: t.muted }}>{event.address}</Text>
-          <MapLinks address={event.address} />
-        </>
-      )}
-      <Pressable
-        onPress={() => (goTo ? goTo(teamPath) : Linking.openURL(WEB_URL + teamPath))}
-        accessibilityRole="link"
-        style={{ marginTop: 6 }}
-      >
-        <Text style={{ color: t.accent }}>Team page (to say who's coming)</Text>
-      </Pressable>
-    </View>
-  );
-}
-
 // One thing on a date: an event someone signed up for, or a team event.
-type Entry = { key: string; date: string; start: number; label: string; color: string; canceled: boolean; node: React.ReactNode };
+type Entry = CalendarItem & { date: string; node: React.ReactNode };
 
 export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
   const { t } = useTheme();
   const today = todayIso();
-  const [month, setMonth] = useState(() => today.slice(0, 7)); // YYYY-MM
   const [events, setEvents] = useState<MySchedule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
-
-  // Six weeks, starting on the Monday on or before the 1st.
-  const gridStart = useMemo(() => addDays(`${month}-01`, -weekdayOf(`${month}-01`)), [month]);
-  const gridDays = useMemo(() => Array.from({ length: 42 }, (_, i) => addDays(gridStart, i)), [gridStart]);
+  const monthSize = useMonthSize();
+  const page = useCalendarPage(selected);
+  const { view, month, start: gridStart, length } = page;
+  const gridDays = useMemo(() => Array.from({ length }, (_, i) => addDays(gridStart, i)), [gridStart, length]);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      setEvents(await api.mySchedule(gridStart, addDays(gridStart, 41)));
+      setEvents(await api.mySchedule(gridStart, addDays(gridStart, length - 1)));
     } catch (e) {
       setError(errorText(e));
     }
-  }, [gridStart]);
+  }, [gridStart, length]);
 
   useEffect(() => {
     setEvents(null);
@@ -147,7 +70,7 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
         date: e.date,
         start: e.start,
         label: e.title,
-        color: '#1971c2',
+        color: EVENT_COLOR,
         canceled: false,
         node: <EventDetails key={`event-${e.id}`} event={e} />,
       })),
@@ -169,17 +92,12 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
     return map;
   }, [entries]);
 
-  const moveMonth = (by: number) => {
-    const [y, m] = month.split('-').map(Number);
-    setMonth(isoDate(new Date(Date.UTC(y, m - 1 + by, 1))).slice(0, 7));
+  const move = (by: number) => {
+    page.move(by);
     setSelected(null);
   };
 
-  const [year, monthNumber] = month.split('-').map(Number);
-  // A picked date's events, or else what's coming up this month.
-  const listed = selected
-    ? byDate.get(selected) ?? []
-    : entries.filter((e) => e.date >= today && e.date.startsWith(month));
+  const picked = selected ? byDate.get(selected) ?? [] : [];
 
   return (
     <Card title="My calendar">
@@ -187,17 +105,8 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
         Your teams' practices and games, and the events you and your children signed up for. Pick a date to see what's
         on.
       </Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-        <Pressable onPress={() => moveMonth(-1)} accessibilityRole="button" accessibilityLabel="Previous month" style={{ padding: 8 }}>
-          <Text style={{ color: t.accent, fontSize: 18 }}>‹</Text>
-        </Pressable>
-        <Text style={{ fontSize: 17, fontWeight: '700', color: t.heading }}>
-          {MONTHS[monthNumber - 1]} {year}
-        </Text>
-        <Pressable onPress={() => moveMonth(1)} accessibilityRole="button" accessibilityLabel="Next month" style={{ padding: 8 }}>
-          <Text style={{ color: t.accent, fontSize: 18 }}>›</Text>
-        </Pressable>
-      </View>
+      {page.toggle}
+      <CalendarHeader page={{ ...page, move }} />
       <Message text={error} />
       <View style={{ flexDirection: 'row' }}>
         {WEEKDAYS.map((d) => (
@@ -215,7 +124,7 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
           {gridDays.map((date) => {
-            const inMonth = date.startsWith(month);
+            const inMonth = view === 'week' || date.startsWith(month);
             const past = date < today;
             const on = date === selected;
             const dayEvents = byDate.get(date) ?? [];
@@ -229,7 +138,7 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
               >
                 <View
                   style={{
-                    minHeight: 64,
+                    minHeight: dayBoxHeight(view, monthSize.height),
                     borderRadius: 8,
                     padding: 4,
                     borderWidth: on ? 2 : 1,
@@ -239,69 +148,44 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
                   }}
                 >
                   <Text style={{ fontWeight: date === today ? '800' : '600', color: t.text }}>{Number(date.slice(8))}</Text>
-                  {dayEvents.slice(0, 2).map((e) => (
-                    <Text
-                      key={e.key}
-                      numberOfLines={1}
-                      style={{
-                        fontSize: 10,
-                        marginTop: 2,
-                        color: '#fff',
-                        backgroundColor: e.color,
-                        borderRadius: 3,
-                        paddingHorizontal: 3,
-                        opacity: e.canceled ? 0.5 : 1,
-                        textDecorationLine: e.canceled ? 'line-through' : 'none',
-                      }}
-                    >
-                      {e.label}
-                    </Text>
-                  ))}
-                  {dayEvents.length > 2 && <Text style={{ fontSize: 10, color: t.muted }}>+{dayEvents.length - 2}</Text>}
+                  <DayEvents events={dayEvents} view={view} limit={monthSize.events} />
                 </View>
               </Pressable>
             );
           })}
         </View>
       )}
-      {events && (
+      {view === 'month' && monthSize.picker}
+      {/* A picked date's events, or else the next two weeks, whichever month or week the grid shows. */}
+      {selected && events && (
         <View style={{ marginTop: 16 }}>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 4 }}>
-            {selected ? longDate(selected) : 'Coming up this month'}
-          </Text>
-          {listed.length ? (
-            listed.map((e) => e.node)
-          ) : (
-            <Text style={{ color: t.muted }}>{selected ? 'Nothing that day.' : 'Nothing coming up this month.'}</Text>
-          )}
+          <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 4 }}>{longDate(selected)}</Text>
+          {picked.length ? picked.map((e) => e.node) : <Text style={{ color: t.muted }}>Nothing that day.</Text>}
         </View>
       )}
+      {/* Kept while a date is picked, so it doesn't load again. */}
+      <View style={{ marginTop: 16, display: selected ? 'none' : 'flex' }}>
+        <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 4 }}>Coming up</Text>
+        <MyComingUp goTo={goTo} />
+      </View>
     </Card>
   );
 }
 
-/** The Calendar page: a coach's hours, days off, events, and locations, and a player's or parent's own calendar. */
+/** The Calendar page: a coach's hours, days off, events, and locations, with their own and their children's teams and
+ * sign-ups if they're also a player or parent; or a player's or parent's own calendar. */
 export function ScheduleScreen({ user, goTo }: { user: ApiUser; goTo?: (path: string) => void }) {
   const { t } = useTheme();
-  const mine = hasOwnCalendar(user);
-  const feed = (
-    <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center' }}>
-      <CalendarFeedCard />
-    </View>
-  );
   if (hasRole(user, 'coach')) {
     return (
-      <View style={{ gap: 16 }}>
-        <CoachScheduleScreen user={user} myCalendar={mine ? <MyCalendar goTo={goTo} /> : undefined} goTo={goTo} />
-        {feed}
-      </View>
+      <CoachScheduleScreen user={user} comingUp={(version) => <CoachComingUp version={version} goTo={goTo} />} goTo={goTo} />
     );
   }
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Calendar</Text>
       <MyCalendar goTo={goTo} />
-      <CalendarFeedCard />
+      <CalendarFeedCard user={user} />
     </View>
   );
 }

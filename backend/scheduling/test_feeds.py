@@ -117,6 +117,30 @@ class CalendarFeedTests(TestCase):
         self.assertIn(f'DESCRIPTION:1 signed up\\, 11 spots left\\nhttps://web.example.com/events/{clinic.id}', lines)
         self.assertIn(f'DESCRIPTION:0 going · 1 maybe · 0 can\'t go\\nhttps://web.example.com/team/{self.team.id}', lines)
 
+    def test_sport_emoji_before_titles_when_chosen(self):
+        TeamEvent.objects.create(team=self.team, kind='practice', date=self.day, start=17 * 60, end=18 * 60)
+        soccer = Team.objects.create(name='United', sport='soccer', created_by=self.coach)
+        TeamStaff.objects.create(team=soccer, user=self.coach, role='head_coach')
+        TeamEvent.objects.create(team=soccer, kind='practice', date=self.day, start=19 * 60, end=20 * 60)
+        place = CoachLocation.objects.create(coach=self.coach, name='Roxbury Park')
+        CoachEvent.objects.create(coach=self.coach, title='Skills Clinic', date=self.day, start=840, end=960, location=place)
+        url = self.link(self.coach)
+        self.assertFalse(client_for(self.coach).get('/api/calendar-feed/').data['sportEmoji'])
+
+        res = client_for(self.coach).patch('/api/calendar-feed/', {'sportEmoji': True}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data['url'], res.data['sportEmoji']), (url, True))
+        summaries = [l for l in unfolded(self.feed(url)) if l.startswith('SUMMARY:')]
+        # Each event gets its own sport's: the location's for the clinic, the team's for practices.
+        self.assertEqual(summaries, ['SUMMARY:🏀 Skills Clinic', 'SUMMARY:🏀 Practice (Westside)', 'SUMMARY:⚽ Practice (United)'])
+
+        # A new link keeps the choice.
+        new = client_for(self.coach).post('/api/calendar-feed/', {}, format='json').data
+        self.assertTrue(new['sportEmoji'])
+        self.assertEqual(client_for(self.coach).patch('/api/calendar-feed/', {'sportEmoji': 'yes'}, format='json').status_code, 400)
+        client_for(self.coach).patch('/api/calendar-feed/', {'sportEmoji': False}, format='json')
+        self.assertIn('SUMMARY:Skills Clinic', unfolded(self.feed(new['url'])))
+
     def test_removing_a_parent_replaces_the_childs_link(self):
         kims = self.link(self.parent, self.kim)
         link = Link.objects.get(manager=self.parent, member=self.kim)

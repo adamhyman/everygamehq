@@ -1258,7 +1258,7 @@ class GuardianRequestTests(TestCase):
         self.assertEqual(client_for(self.player).get('/api/guardian-requests/').data['requests'], [])
 
         # Now they can sign the player up for events.
-        from scheduling.views import family
+        from scheduling.family import family
         self.assertIn(self.player, family(self.mom))
         self.assertEqual(self.ask().status_code, 400)  # already their parent
 

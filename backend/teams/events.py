@@ -147,11 +147,11 @@ def schedule_json(team, user, past=False):
 
 
 def saved_places(team, user):
-    """Places to choose from when adding an event: the user's own coaching locations, and places already on the
-    team's schedule."""
+    """Places to choose from when adding an event: the user's own coaching locations for the team's sport, and places
+    already on the team's schedule."""
     found = {}
     for name, address in [
-        *CoachLocation.objects.filter(coach=user, archived=False).values_list('name', 'address'),
+        *CoachLocation.objects.filter(coach=user, sport=team.sport, archived=False).values_list('name', 'address'),
         *team.events.exclude(location_name='').values_list('location_name', 'address').distinct(),
     ]:
         found.setdefault((name.lower(), address.lower()), {'name': name, 'address': address})

@@ -560,7 +560,7 @@ export function ManageYouth({
             Your own calendar link, on the Calendar page, already has {kid}'s schedule. This one has only theirs, for {kid}'s phone or
             another family member.
           </Text>
-          <CalendarFeedLinks child={youth} />
+          <CalendarFeedLinks person={youth} child />
         </>
       )}
 

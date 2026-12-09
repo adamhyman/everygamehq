@@ -195,6 +195,8 @@ class CalendarFeed(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # When a calendar app last fetched it, so people can tell it's working.
     last_fetched_at = models.DateTimeField(null=True, blank=True)
+    # Whether each event's title starts with its sport's emoji, like 🏀 for basketball.
+    sport_emoji = models.BooleanField(default=False)
 
     def __str__(self):
         return f'Calendar feed for {self.user}'

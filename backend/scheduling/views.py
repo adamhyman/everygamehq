@@ -10,8 +10,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts.models import Link, User, check_timezone, link_name_taken, normalize_link_name
-from teams.models import TeamEvent, TeamMember, TeamStaff
+from accounts.models import check_timezone, link_name_taken, normalize_link_name
 
 from .coach_schedule import (
     check_times,
@@ -23,6 +22,7 @@ from .coach_schedule import (
     schedule_for,
     without_location,
 )
+from .family import family, family_signups, family_team_event_json, family_team_event_list, signed_up_json
 from .holidays import HOLIDAYS, PART_OF, holiday_dates
 from .models import CoachEvent, CoachLocation, DateChange, EventSignup, coaching_timezone
 
@@ -251,7 +251,7 @@ def event_fields(request, data, event=None):
         if not name or not address:
             raise ValueError("Enter the place's name and address.")
         found = CoachLocation(
-            coach=request.user, name=name, address=address, sport=location_sport({}, request.user),
+            coach=request.user, name=name, address=address, sport=location_sport(new_place, request.user),
             color=CoachLocation.next_color(request.user),
         )
     else:
@@ -310,7 +310,8 @@ def events(request):
     """GET ?start=YYYY-MM-DD&end=YYYY-MM-DD (default: every event from today on), or ?when=past for the ones before
     today, newest first. POST {title, description, date, start, end, timezone, locationId} adds an event; start and
     end are minutes after midnight, in timezone if it's somewhere else (left off: the coach's own). Instead of
-    locationId, newLocation {name, address} adds a place to the coach's locations for it."""
+    locationId, newLocation {name, address, sport} adds a place to the coach's locations for it; sport is one of
+    theirs, defaulting to their first."""
     if request.method == 'POST':
         try:
             fields = event_fields(request, request.data)
@@ -358,15 +359,6 @@ def event(request, event_id):
     except IntegrityError:
         return error('That link name is taken. Try adding the year or your name.')
     return Response(coach_event_json(found))
-
-
-def family(user):
-    """The user and the players they're a parent or guardian of: who they can sign up for events. A player's
-    coaches can't sign them up; that's for their parents."""
-    kids = User.objects.filter(
-        manager_links__manager=user, manager_links__role=Link.Role.PARENT, manager_links__deleted=False,
-    ).order_by('first_name', 'last_name')
-    return [user, *kids]
 
 
 def event_page_json(event, user):
@@ -451,53 +443,11 @@ def my_schedule(request):
     if not start <= end <= start + timedelta(days=MAX_SCHEDULE_DAYS):
         return error(f'Send a start and end at most {MAX_SCHEDULE_DAYS} days apart.')
     people = family(request.user)
-    signups = EventSignup.objects.filter(
-        person__in=people, event__date__range=(start, end)
-    ).select_related('person', 'event__location', 'event__coach')
-    going = {}
-    for signup in signups:
-        going.setdefault(signup.event, []).append(signup)
-    events = [
-        event.to_json() | {
-            'coachName': event.coach.full_name or 'Your coach',
-            'people': [
-                {
-                    'id': s.person_id,
-                    'name': s.person.full_name or 'No name',
-                    'isYou': s.person_id == request.user.id,
-                    'signupId': s.id,
-                }
-                for s in sorted(found, key=lambda s: s.person_id != request.user.id)
-            ],
-        }
-        for event, found in sorted(going.items(), key=lambda item: (item[0].date, item[0].start))
-    ]
-    return Response({'events': events, 'teamEvents': family_team_events(request.user, people, start, end)})
-
-
-def family_team_event_list(user, people, start, end):
-    """The events of the teams these people play on, or the user runs, from start to end, as (event, these people on
-    its team with the user first, whether the user runs the team)."""
-    on_team = {}
-    for member in TeamMember.objects.filter(player__in=people, left_at__isnull=True).select_related('player'):
-        on_team.setdefault(member.team_id, []).append(member.player)
-    run = set(TeamStaff.objects.filter(user=user).values_list('team_id', flat=True))
-    found = TeamEvent.objects.filter(team_id__in=set(on_team) | run, date__range=(start, end)).select_related('team')
-    return [
-        (event, sorted(on_team.get(event.team_id, []), key=lambda p: p.id != user.id), event.team_id in run)
-        for event in found
-    ]
-
-
-def family_team_events(user, people, start, end):
-    """The same, as the calendar shows them."""
-    return [
-        event.calendar_json() | {
-            'people': [{'id': p.id, 'name': p.full_name or 'No name', 'isYou': p.id == user.id} for p in players],
-            'youRun': runs,
-        }
-        for event, players, runs in family_team_event_list(user, people, start, end)
-    ]
+    user = request.user
+    return Response({
+        'events': [signed_up_json(event, signups, user) for event, signups in family_signups(user, people, start, end)],
+        'teamEvents': [family_team_event_json(*found, user) for found in family_team_event_list(user, people, start, end)],
+    })
 
 
 @api_view(['DELETE'])

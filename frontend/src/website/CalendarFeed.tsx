@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
+import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { api, ApiError, type ApiUser, type CalendarFeed } from './api';
-import { Button, Card, confirm, copy, Message } from './ui';
+import { activeSports, api, ApiError, type ApiUser, type CalendarFeed } from './api';
+import { Button, Card, Choice, confirm, copy, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -24,17 +25,24 @@ function ago(time: number) {
   return `${Math.round(hours / 24)} days ago`;
 }
 
-// The links and buttons. child is one of your children, for their calendar; left off for your own.
-export function CalendarFeedLinks({ child }: { child?: ApiUser }) {
+// Asks whether to put the sport's emoji before titles, naming the sports the person plays or coaches.
+function emojiQuestion(sports: Sport[]) {
+  if (sports.length === 1) return `Put ${SPORTS[sports[0]].emoji} before the title of each ${SPORTS[sports[0]].name.toLowerCase()} event?`;
+  return `Put the sport's emoji (${sports.map((s) => SPORTS[s].emoji).join(', ')}) before the title of each event?`;
+}
+
+// The links and buttons. person is whose calendar it is: yours, or child, one of your children.
+export function CalendarFeedLinks({ person, child }: { person: ApiUser; child?: boolean }) {
   const { t } = useTheme();
   const [feed, setFeed] = useState<CalendarFeed | null>(null);
   const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
   const [busy, setBusy] = useState(false);
-  const whose = child ? `${child.firstName || 'their'}'s` : 'your';
+  const childId = child ? person.id : undefined;
+  const whose = child ? `${person.firstName || 'their'}'s` : 'your';
 
   useEffect(() => {
-    api.calendarFeed(child?.id).then(setFeed, (e) => setNote({ text: errorText(e), kind: 'error' }));
-  }, [child?.id]);
+    api.calendarFeed(childId).then(setFeed, (e) => setNote({ text: errorText(e), kind: 'error' }));
+  }, [childId]);
 
   const replace = async () => {
     const ok = await confirm(
@@ -45,12 +53,21 @@ export function CalendarFeedLinks({ child }: { child?: ApiUser }) {
     setBusy(true);
     setNote(null);
     try {
-      setFeed(await api.newCalendarFeed(child?.id));
+      setFeed(await api.newCalendarFeed(childId));
       setNote({ text: 'New link made. Add it to your calendar app again.', kind: 'success' });
     } catch (e) {
       setNote({ text: errorText(e), kind: 'error' });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const setEmoji = async (on: boolean) => {
+    setNote(null);
+    try {
+      setFeed(await api.setCalendarFeedEmoji(on, childId));
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
     }
   };
 
@@ -63,6 +80,15 @@ export function CalendarFeedLinks({ child }: { child?: ApiUser }) {
         See {whose} practices, games, and events in Google, Apple, or Outlook Calendar. Changes show up there on their own: Apple and
         Outlook check about every hour, and Google can take up to a day, so last-minute changes still come as notifications here.
       </Text>
+      <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>{emojiQuestion(activeSports(person))}</Text>
+      <Choice
+        options={[
+          { key: 'yes', label: 'Yes' },
+          { key: 'no', label: 'No' },
+        ]}
+        value={feed.sportEmoji ? 'yes' : 'no'}
+        onChange={(answer) => setEmoji(answer === 'yes')}
+      />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
         <Button label="Apple or Outlook Calendar" onPress={() => Linking.openURL(webcal(feed.url))} />
         <Button label="Google Calendar" onPress={() => Linking.openURL(googleUrl(feed.url))} />
@@ -90,10 +116,10 @@ export function CalendarFeedLinks({ child }: { child?: ApiUser }) {
   );
 }
 
-export function CalendarFeedCard() {
+export function CalendarFeedCard({ user }: { user: ApiUser }) {
   return (
     <Card title="Add to your calendar app">
-      <CalendarFeedLinks />
+      <CalendarFeedLinks person={user} />
     </Card>
   );
 }

@@ -11,6 +11,8 @@ SOCCER = 'soccer'
 SPORTS = {
     BASKETBALL: {
         'name': 'Basketball',
+        # Before events' titles in calendar apps, for people who choose to.
+        'emoji': '🏀',
         # Feet: x from the left sideline, y from the near baseline.
         'field': (50, 94),
         'kinds': {
@@ -24,6 +26,7 @@ SPORTS = {
     # Only people with the multi-sport beta see it, like any sport but basketball.
     SOCCER: {
         'name': 'Soccer',
+        'emoji': '⚽',
         # Yards: x from the left touchline, y from the player's own goal line toward the goal they attack.
         # Fields vary in size, especially for younger players; this is a full-size field.
         'field': (75, 120),

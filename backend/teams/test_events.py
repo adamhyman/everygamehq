@@ -61,6 +61,8 @@ class TeamEventTests(TestCase):
     def test_places_to_choose_from(self):
         CoachLocation.objects.create(coach=self.coach, name='Roxbury Park', address='471 S Roxbury Dr')
         CoachLocation.objects.create(coach=self.coach, name='Old Gym', archived=True)
+        # Not for this basketball team.
+        CoachLocation.objects.create(coach=self.coach, name='Field 3', sport='soccer')
         self.add(address='1 Main St')
         schedule = self.add(locationName='lincoln gym', address='1 MAIN ST')
         self.assertEqual(schedule['places'], [

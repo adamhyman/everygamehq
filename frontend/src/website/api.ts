@@ -478,7 +478,7 @@ export function whenSignedOut(listener: () => void) {
   onSignedOut = listener;
 }
 
-async function call<T>(path: string, body?: unknown, method?: 'PUT' | 'DELETE'): Promise<T> {
+async function call<T>(path: string, body?: unknown, method?: 'PUT' | 'PATCH' | 'DELETE'): Promise<T> {
   let res: Response;
   try {
     res = await fetch(API_URL + path, {
@@ -900,7 +900,7 @@ export type EventFields = Pick<
   'title' | 'slug' | 'description' | 'date' | 'start' | 'end' | 'capacity' | 'reserved' | 'minAge' | 'maxAge'
 > & { timezone: string | null } &
   // One of the coach's locations, or a new place, which is added to their locations.
-  ({ locationId: number } | { newLocation: { name: string; address: string } });
+  ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport } });
 
 // The event as its sign-up page shows it. people is who the logged-in user can sign up.
 export type EventPage = CoachEvent & {
@@ -922,16 +922,19 @@ export type CoachSchedule = {
   daysOff: string[];
 };
 
-// teamEvents are the practices, games, and other events of the teams the coach runs. Each keeps its own times, and
-// scheduleTimes are those in the coach's time zone, on this date: the same unless it's somewhere else. One that runs
-// past midnight there ends at 1440.
+// A coach's date. events are the ones they run. teamEvents are the practices, games, and other events of the teams
+// they run, and of the teams they and their children play on, canceled ones included. signedUp are the events they and
+// their children signed up for. Only events they run, and their teams' that aren't canceled, take time out of ranges.
+// Each keeps its own times, and scheduleTimes are those in the coach's time zone, on this date: the same unless it's
+// somewhere else. One that runs past midnight there ends at 1440.
 export type CalendarDay = {
   date: string;
   ranges: Ranges;
   holiday: string | null;
   changed: boolean;
   events: (CoachEvent & { scheduleTimes: { start: number; end: number } })[];
-  teamEvents: (CalendarTeamEvent & { scheduleTimes: { start: number; end: number; arrive: number | null } })[];
+  teamEvents: (MyTeamEvent & { scheduleTimes: { start: number; end: number; arrive: number | null } })[];
+  signedUp: (MyEvent & { scheduleTimes: { start: number; end: number } })[];
 };
 
 // A team's event as a calendar shows it.
@@ -946,7 +949,7 @@ export type MyTeamEvent = CalendarTeamEvent & { people: { id: number; name: stri
 export type MySchedule = { events: MyEvent[]; teamEvents: MyTeamEvent[] };
 
 // A calendar feed: the secret link calendar apps subscribe to, and when one last checked it (milliseconds), or null.
-export type CalendarFeed = { url: string; lastFetched: number | null };
+export type CalendarFeed = { url: string; lastFetched: number | null; sportEmoji: boolean };
 
 export type HolidayOption = {
   key: string;
@@ -1093,6 +1096,8 @@ export const api = {
   // personId: a child of yours, for theirs; left off for your own.
   calendarFeed: (personId?: number) => call<CalendarFeed>(`/api/calendar-feed/${personId ? `?person=${personId}` : ''}`),
   newCalendarFeed: (personId?: number) => call<CalendarFeed>('/api/calendar-feed/', personId ? { person: personId } : {}),
+  setCalendarFeedEmoji: (sportEmoji: boolean, personId?: number) =>
+    call<CalendarFeed>('/api/calendar-feed/', { sportEmoji, ...(personId ? { person: personId } : {}) }, 'PATCH'),
   holidays: (year: number) => call<HolidayOption[]>(`/api/coach-schedule/holidays/?year=${year}`),
   profilePage: (role: PageRole, username: string) => call<ProfilePage>(`/api/people/${role}/${encodeURIComponent(username)}/`),
   // A parent asks a coach to coach their youth player; the coach answers on their Notifications page.

@@ -20,9 +20,11 @@ from rest_framework.response import Response
 from accounts.models import DEFAULT_TIMEZONE, Link, User
 from accounts.profiles import parse_id
 from teams.models import TeamEventRsvp
+from tracker.sports import SPORTS
 
 from .models import CalendarFeed, CoachEvent, EventSignup
-from .views import error, family, family_team_event_list
+from .family import family, family_team_event_list
+from .views import error
 
 # What a feed covers: the last month, and the year ahead.
 PAST_DAYS = 30
@@ -53,21 +55,35 @@ def feed_json(request, feed):
     return {
         'url': request.build_absolute_uri(f'/api/calendar/{feed.token}.ics'),
         'lastFetched': round(feed.last_fetched_at.timestamp() * 1000) if feed.last_fetched_at else None,
+        'sportEmoji': feed.sport_emoji,
     }
 
 
-@api_view(['GET', 'POST'])
+@api_view(['GET', 'POST', 'PATCH'])
 def calendar_feed(request):
-    """GET ?person=<id>: the person's calendar feed link, made the first time it's asked for, and when a calendar app
-    last checked it (lastFetched). POST {person} makes a new link, and the old one stops working. person is left off
+    """GET ?person=<id>: the person's calendar feed link, made the first time it's asked for, when a calendar app
+    last checked it (lastFetched), and whether titles start with the sport's emoji (sportEmoji). POST {person} makes a
+    new link, and the old one stops working. PATCH {person, sportEmoji} turns the emoji on or off. person is left off
     for your own, or is a youth player you're a parent or guardian of."""
     asked = request.query_params.get('person') if request.method == 'GET' else request.data.get('person')
     person = feed_person(request.user, asked)
     if person is None:
         return error('You can only get calendar links for yourself and your children.', status.HTTP_403_FORBIDDEN)
+    # A new link keeps the old one's choices.
+    old = CalendarFeed.objects.filter(user=person).first()
+    sport_emoji = old.sport_emoji if old else False
+    if request.method == 'PATCH':
+        if not isinstance(request.data.get('sportEmoji'), bool):
+            return error('Choose yes or no.')
+        sport_emoji = request.data['sportEmoji']
     if request.method == 'POST':
         CalendarFeed.reset(person)
-    feed, _ = CalendarFeed.objects.get_or_create(user=person, defaults={'token': secrets.token_urlsafe(32)})
+    feed, _ = CalendarFeed.objects.get_or_create(
+        user=person, defaults={'token': secrets.token_urlsafe(32), 'sport_emoji': sport_emoji}
+    )
+    if feed.sport_emoji != sport_emoji:
+        feed.sport_emoji = sport_emoji
+        feed.save(update_fields=['sport_emoji'])
     return Response(feed_json(request, feed))
 
 
@@ -81,7 +97,7 @@ def calendar_file(request, token):
             status=404, content_type='text/plain; charset=utf-8',
         )
     CalendarFeed.objects.filter(pk=feed.pk).update(last_fetched_at=timezone.now())
-    response = HttpResponse(calendar_text(feed.user), content_type='text/calendar; charset=utf-8')
+    response = HttpResponse(calendar_text(feed.user, feed.sport_emoji), content_type='text/calendar; charset=utf-8')
     response['Content-Disposition'] = 'inline; filename="everygamehq.ics"'
     return response
 
@@ -107,8 +123,8 @@ def first_names(people, user):
     return ', '.join(p.first_name or 'No name' for p in people if p.id != user.id)
 
 
-def calendar_text(user):
-    """The person's calendar, as an iCalendar file."""
+def calendar_text(user, sport_emoji=False):
+    """The person's calendar, as an iCalendar file. sport_emoji starts each event's title with its sport's emoji."""
     today = timezone.localdate()
     start, end = today - timedelta(days=PAST_DAYS), today + timedelta(days=FUTURE_DAYS)
     people = family(user)
@@ -123,6 +139,7 @@ def calendar_text(user):
             'uid': f'event-{event.id}',
             'event': event,
             'summary': event.title,
+            'sport': event.location.sport,
             'location': [event.location.name, event.location.address],
             'description': [
                 f'{event.signed_up} signed up' + ('' if spots is None else f', {spots} spots left'),
@@ -143,6 +160,7 @@ def calendar_text(user):
             'uid': f'event-{event.id}',
             'event': event,
             'summary': f'{names}: {event.title}' if names else event.title,
+            'sport': event.location.sport,
             'location': [event.location.name, event.location.address],
             'description': [
                 f'Coach {event.coach.full_name}' if event.coach.full_name else '',
@@ -181,6 +199,7 @@ def calendar_text(user):
             'uid': f'team-event-{event.id}',
             'event': event,
             'summary': f'Canceled: {summary}' if event.canceled else summary,
+            'sport': event.team.sport,
             'location': [event.location_name, event.address],
             'description': description,
             'url': page(f'/team/{event.team_id}'),
@@ -205,13 +224,16 @@ def calendar_text(user):
     for entry in sorted(entries, key=lambda e: (e['event'].date, e['event'].start, e['uid'])):
         event = entry['event']
         zone = event.zone()
+        summary = entry['summary']
+        if sport_emoji and entry['sport'] in SPORTS:
+            summary = f'{SPORTS[entry["sport"]]["emoji"]} {summary}'
         lines += [
             'BEGIN:VEVENT',
             f'UID:{entry["uid"]}@{UID_DOMAIN}',
             f'DTSTAMP:{stamp}',
             f'DTSTART:{stamp_of(moment(event.date, event.start, zone))}',
             f'DTEND:{stamp_of(moment(event.date, event.end, zone))}',
-            f'SUMMARY:{escape(entry["summary"])}',
+            f'SUMMARY:{escape(summary)}',
             f'STATUS:{"CANCELLED" if entry.get("canceled") else "CONFIRMED"}',
         ]
         if location := ', '.join(p for p in entry['location'] if p):

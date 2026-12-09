@@ -93,6 +93,31 @@ export function zoneNote(zone: string | undefined, from = deviceZone()) {
   return zone && from && zone !== from ? ` (${zoneName(zone)})` : '';
 }
 
+// The moment (milliseconds) that's minutes after midnight on date, like "2026-12-09", where the time zone is. On a
+// device that can't tell, as if it were here.
+export function momentOf(date: string, minutes: number, zone: string) {
+  const [y, m, d] = date.split('-').map(Number);
+  const asIfGmt = Date.UTC(y, m - 1, d, 0, minutes);
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+    }).formatToParts(asIfGmt);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    // How far ahead of GMT the time zone is around then.
+    const ahead = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute')) - asIfGmt;
+    if (Number.isFinite(ahead)) return asIfGmt - ahead;
+  } catch {
+    // An older phone without time zones in its date formatting.
+  }
+  return new Date(y, m - 1, d, 0, minutes).getTime();
+}
+
 type ZoneOption = { key: string; label: string };
 
 // Each time zone's offset, worked out once: it only changes when the clocks do.

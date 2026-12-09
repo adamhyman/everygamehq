@@ -4,8 +4,7 @@ from collections import defaultdict
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
-from teams.models import TeamEvent
-
+from .family import family, family_signups, family_team_event_json, family_team_event_list, signed_up_json
 from .holidays import HOLIDAYS, PART_OF, days_off
 from .models import CoachEvent, CoachSchedule, DateChange, coaching_timezone
 
@@ -132,10 +131,13 @@ def on_schedule(day, start, end, zone, coach_zone):
 
 
 def calendar(coach, start, days):
-    """[{date, ranges, holiday, changed, events, teamEvents}] for each date from start, for this many days. changed
-    says the coach set this date's hours themselves; override is the same, for phone apps from before it was renamed.
-    teamEvents are the practices, games, and other events of the teams they run. Ranges are what's left after
-    events and team events; their times aren't available.
+    """[{date, ranges, holiday, changed, events, teamEvents, signedUp}] for each date from start, for this many days.
+    changed says the coach set this date's hours themselves; override is the same, for phone apps from before it was
+    renamed. events are the ones they run. teamEvents are the practices, games, and other events of the teams they
+    run, and of the teams they and their children play on, canceled ones included; youRun says which they run.
+    signedUp are the events they and their children signed up for. Ranges are what's left after their events and
+    their teams' events that aren't canceled; those times aren't available. Their own and their children's teams and
+    sign-ups are only there to see: the coach decides whether they're free then.
 
     Everything is in the coach's schedule's time zone. An event somewhere else keeps its own times, and its
     scheduleTimes {start, end} (and arrive, for a team event) are those times in the coach's time zone, on the date
@@ -157,20 +159,26 @@ def calendar(coach, start, days):
         events[day].append(event.to_json() | {'scheduleTimes': {'start': first_start, 'end': first_end}})
         for piece in pieces:
             busy[piece[0]].append(piece[1:])
-    for event in TeamEvent.objects.filter(
-        team__staff__user=coach, date__range=around, canceled=False,
-    ).select_related('team').distinct():
+    people = family(coach)
+    for event, players, runs in family_team_event_list(coach, people, *around):
         zone = event.zone()
         day, starts, ends = on_schedule(event.date, event.start, event.end, zone, coach_zone)[0]
         times = {'start': starts, 'end': ends, 'arrive': None}
         if event.arrive is not None:
             arrive_day, arrives = in_zone(event.date, event.arrive, zone, coach_zone)
             times['arrive'] = arrives if arrive_day == day else 0
-        team_events[day].append(event.calendar_json() | {'scheduleTimes': times})
-        # A team event takes the time from when players arrive.
-        busy_from = event.arrive if event.arrive is not None else event.start
-        for piece in on_schedule(event.date, busy_from, event.end, zone, coach_zone):
-            busy[piece[0]].append(piece[1:])
+        team_events[day].append(family_team_event_json(event, players, runs, coach) | {'scheduleTimes': times})
+        if runs and not event.canceled:
+            # A team event takes the time from when players arrive.
+            busy_from = event.arrive if event.arrive is not None else event.start
+            for piece in on_schedule(event.date, busy_from, event.end, zone, coach_zone):
+                busy[piece[0]].append(piece[1:])
+    signed_up = defaultdict(list)
+    for event, signups in family_signups(coach, people, *around):
+        if event.coach_id == coach.id:
+            continue  # already in events
+        day, starts, ends = on_schedule(event.date, event.start, event.end, event.zone(), coach_zone)[0]
+        signed_up[day].append(signed_up_json(event, signups, coach) | {'scheduleTimes': {'start': starts, 'end': ends}})
     result = []
     for offset in range(days):
         day = start + timedelta(days=offset)
@@ -189,5 +197,6 @@ def calendar(coach, start, days):
             'override': day in changes,
             'events': sorted(events[day], key=lambda e: e['scheduleTimes']['start']),
             'teamEvents': sorted(team_events[day], key=lambda e: e['scheduleTimes']['start']),
+            'signedUp': sorted(signed_up[day], key=lambda e: e['scheduleTimes']['start']),
         })
     return result

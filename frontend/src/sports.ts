@@ -8,9 +8,11 @@ export type Sport = 'basketball' | 'soccer';
 
 export type StatKind = { position: boolean; outcomes: string[]; outcomeRequired?: boolean };
 
-export const SPORTS: Record<Sport, { name: string; field: [number, number]; kinds: Record<string, StatKind> }> = {
+export const SPORTS: Record<Sport, { name: string; emoji: string; field: [number, number]; kinds: Record<string, StatKind> }> = {
   basketball: {
     name: 'Basketball',
+    // Before events' titles in calendar apps, for people who choose to.
+    emoji: '🏀',
     // Feet: x from the left sideline, y from the near baseline.
     field: [50, 94],
     kinds: {
@@ -24,6 +26,7 @@ export const SPORTS: Record<Sport, { name: string; field: [number, number]; kind
   // Only people with the multi-sport beta see it, like any sport but basketball.
   soccer: {
     name: 'Soccer',
+    emoji: '⚽',
     // Yards: x from the left touchline, y from the player's own goal line toward the goal they attack.
     // Fields vary in size, especially for younger players; this is a full-size field.
     field: [75, 120],
