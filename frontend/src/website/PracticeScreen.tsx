@@ -1,4 +1,4 @@
-// Practice on the website. Pick a sport, if your players play more than one, then a player. Shooting: pick a place, tap a spot on the court, then tap Make or Miss for
+// Practice on the website. Pick a sport, if your players play more than one, then a player. Shooting (not for soccer): pick a place, tap a spot on the court, then tap Make or Miss for
 // each shot; its Analytics page shows shooting results over time, as in the app's Practice Charts. Drills and
 // Conditioning: pick a drill, see how it's done, and record how many sets. Coaches and parents record for their youth
 // players; players record for themselves. Workouts are still to come.
@@ -24,8 +24,9 @@ const newClientId = () => Date.now().toString(36) + Math.random().toString(36).s
 
 type Tab = 'shooting' | 'drills' | 'conditioning' | 'workouts';
 
-const TABS: { key: Tab; label: string }[] = [
-  { key: 'shooting', label: 'Shooting' },
+// A tab with `sports` is only shown for those sports.
+const TABS: { key: Tab; label: string; sports?: Sport[] }[] = [
+  { key: 'shooting', label: 'Shooting', sports: ['basketball'] },
   { key: 'drills', label: 'Drills' },
   { key: 'conditioning', label: 'Conditioning' },
   { key: 'workouts', label: 'Workouts' },
@@ -56,7 +57,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [tab, setTab] = useState<Tab>('shooting');
+  const [tabKey, setTab] = useState<Tab>('shooting');
   const [shootingPage, setShootingPage] = useState<ShootingPage>('record');
   const [playerId, setPlayerId] = useState<number | null>(null);
   const [sportKey, setSportKey] = useState<Sport | null>(null);
@@ -105,6 +106,8 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
   const sports = (Object.keys(SPORTS) as Sport[]).filter((s) => players.some((p) => sportsOf(p).includes(s)));
   const sport = sportKey && sports.includes(sportKey) ? sportKey : sports[0] ?? 'basketball';
   const inSport = players.filter((p) => sportsOf(p).includes(sport));
+  const tabs = TABS.filter((x) => !x.sports || x.sports.includes(sport));
+  const tab = tabs.some((x) => x.key === tabKey) ? tabKey : tabs[0].key;
   const player = inSport.find((p) => p.id === playerId) ?? inSport[0];
   const spots = practiceShots(sport);
   const locations = (data?.practiceLocations ?? [])
@@ -276,7 +279,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
               }
             />
           </View>
-          <Choice options={TABS} value={tab} onChange={setTab} />
+          <Choice options={tabs} value={tab} onChange={setTab} />
           {tab === 'shooting' && <Choice options={SHOOTING_PAGES} value={shootingPage} onChange={setShootingPage} />}
           {COMING_SOON[tab] ? (
             <Card title={`${TABS.find((x) => x.key === tab)!.label}: coming soon`}>

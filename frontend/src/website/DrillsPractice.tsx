@@ -41,7 +41,7 @@ export function DrillsPractice({
   const [day, setDay] = useState(() => startOfDay(Date.now()));
   const [sets, setSets] = useState('');
 
-  const inCategory = (key: DrillCategory) => DRILLS.filter((d) => d.sport === sport && d.category === key);
+  const inCategory = (key: DrillCategory) => DRILLS.filter((d) => d.sports.includes(sport) &&d.category === key);
   // Only the kinds this sport has drills for.
   const categories = DRILL_CATEGORIES.filter((c) => c.tab === tab && inCategory(c.key).length);
   const category = categories.find((c) => c.key === categoryKey);
@@ -62,7 +62,7 @@ export function DrillsPractice({
     const saved = await save(
       {
         drillSessions: [
-          { clientId: newClientId(), playerId: player.id, sport: drill.sport, drill: drill.id, sets: Number(sets), date, updatedAt: Date.now() },
+          { clientId: newClientId(), playerId: player.id, sport, drill: drill.id, sets: Number(sets), date, updatedAt: Date.now() },
         ],
       },
       `Saved ${setsText(Number(sets))} of ${drill.name} on ${formatDate(date)} for ${whose}.`,

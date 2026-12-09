@@ -1,6 +1,6 @@
 // A drawing of a drill from above. Dashed blue arrows show where the ball goes, and solid green ones where the player
 // moves. A drill done around one player is drawn close up, with them facing the bottom of the picture; drills that
-// cover more of the floor show the basket at the top, or the whole court from above. Exercises like squats and jumps
+// cover more of the floor show the basket or the goal at the top, or the whole court or field from above. Exercises like squats and jumps
 // are drawn from the side instead, as a stick figure facing right. Drawn in a 200 by 160 box.
 import { View } from 'react-native';
 import Svg, { Circle, Ellipse, G, Line, Path, Polygon, Rect, Text as SvgText } from 'react-native-svg';
@@ -17,6 +17,7 @@ const PLAYER_ZOOM = 1.3;
 const CLOSE_UPS = new Set([
   'pound', 'crossover', 'between-legs', 'behind-back', 'figure-8', 'spider', 'two-ball',
   'jab-step', 'rip-through', 'spin-move', 'stance',
+  'inside-outside', 'step-over', 'toe-taps', 'sole-rolls',
 ]);
 
 type Point = [number, number];
@@ -64,10 +65,36 @@ function Ball({ at: [x, y], faded, bounce }: { at: Point; faded?: boolean; bounc
   );
 }
 
-// Something drawn around the default player instead, moved so the player's middle is at `at`, and scaled.
-function At({ at: [x, y], scale = 1, faded, children }: { at: Point; scale?: number; faded?: boolean; children: React.ReactNode }) {
+function SoccerBall({ at: [x, y], faded }: { at: Point; faded?: boolean }) {
+  const patch = [0, 1, 2, 3, 4].map((i) => {
+    const angle = ((i * 72 - 90) * Math.PI) / 180;
+    return `${x + 3 * Math.cos(angle)},${y + 3 * Math.sin(angle)}`;
+  });
   return (
-    <G transform={`translate(${x} ${y}) scale(${scale}) translate(-100 -82)`} opacity={faded ? 0.45 : 1}>
+    <G opacity={faded ? 0.35 : 1}>
+      <Circle cx={x} cy={y} r={7} fill="#ffffff" stroke="#212529" strokeWidth={1} />
+      <Polygon points={patch.join(' ')} fill="#212529" />
+    </G>
+  );
+}
+
+// Something drawn around the default player instead, moved so the player's middle is at `at`, and scaled. `up` turns
+// it around, so a player faces the top of the picture.
+function At({
+  at: [x, y],
+  scale = 1,
+  up,
+  faded,
+  children,
+}: {
+  at: Point;
+  scale?: number;
+  up?: boolean;
+  faded?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <G transform={`translate(${x} ${y}) scale(${scale}) rotate(${up ? 180 : 0}) translate(-100 -82)`} opacity={faded ? 0.45 : 1}>
       {children}
     </G>
   );
@@ -115,6 +142,20 @@ function Hoop({ c }: { c: Colors }) {
   );
 }
 
+// The goal at the top of the picture, with the goal box, the penalty box, and the penalty spot.
+function Goal({ c }: { c: Colors }) {
+  return (
+    <G fill="none" stroke={c.floor} strokeWidth={2}>
+      <Line x1={4} y1={12} x2={196} y2={12} />
+      <Path d="M50 12 L50 36 L150 36 L150 12" />
+      <Path d="M14 12 L14 92 L186 92 L186 12" />
+      <Path d="M76 92 A28 28 0 0 0 124 92" />
+      <Circle cx={100} cy={68} r={1.5} fill={c.floor} />
+      <Path d="M70 12 L70 4 L130 4 L130 12" stroke={c.body} strokeWidth={3} />
+    </G>
+  );
+}
+
 // A wall across the top, for passing against.
 function Wall({ c }: { c: Colors }) {
   return (
@@ -139,6 +180,24 @@ function FullCourt({ c }: { c: Colors }) {
       <Line x1={183} y1={73} x2={183} y2={87} stroke={c.body} strokeWidth={3} />
       <Circle cx={22} cy={80} r={3} stroke={BALL} />
       <Circle cx={178} cy={80} r={3} stroke={BALL} />
+    </G>
+  );
+}
+
+// The whole field from above, lying sideways: goal lines at the left and right, sidelines at the top and bottom.
+// The near penalty box ends at x 38, halfway is at 100, and the far penalty box starts at 162.
+function SoccerField({ c }: { c: Colors }) {
+  return (
+    <G fill="none" stroke={c.floor} strokeWidth={2}>
+      <Rect x={12} y={24} width={176} height={112} />
+      <Line x1={100} y1={24} x2={100} y2={136} />
+      <Circle cx={100} cy={80} r={14} />
+      <Rect x={12} y={48} width={26} height={64} />
+      <Rect x={162} y={48} width={26} height={64} />
+      <Rect x={12} y={66} width={9} height={28} />
+      <Rect x={179} y={66} width={9} height={28} />
+      <Line x1={10} y1={74} x2={10} y2={86} stroke={c.body} strokeWidth={3} />
+      <Line x1={190} y1={74} x2={190} y2={86} stroke={c.body} strokeWidth={3} />
     </G>
   );
 }
@@ -1017,6 +1076,399 @@ const DRAWINGS: Record<string, (c: Colors) => React.ReactNode> = {
         ]}
       />
       <MovePath c={c} d="M136 124 L136 84" tips={[[[136, 84], [136, 124]]]} />
+    </>
+  ),
+
+  // Soccer shooting. Players face the goal.
+  'instep-drive': (c) => (
+    <>
+      <Goal c={c} />
+      <At at={[100, 132]} scale={0.55} up>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[100, 112]} />
+      <BallPath c={c} d="M103 105 Q118 56 120 9" tips={[[[120, 9], [118, 56]]]} />
+    </>
+  ),
+  'side-foot-finish': (c) => (
+    <>
+      <Goal c={c} />
+      <At at={[100, 102]} scale={0.5} up>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[100, 82]} />
+      <BallPath c={c} d="M97 75 L78 9" tips={[[[78, 9], [97, 75]]]} />
+      <BallPath c={c} d="M103 75 L122 9" tips={[[[122, 9], [103, 75]]]} />
+      <Badge c={c} at={[74, 50]} label="1" />
+      <Badge c={c} at={[126, 50]} label="2" />
+    </>
+  ),
+  volleys: (c) => (
+    <>
+      <Goal c={c} />
+      <At at={[100, 132]} scale={0.55} up>
+        <Player c={c} />
+      </At>
+      <BallPath c={c} d="M122 124 Q134 100 110 104" tips={[[[110, 104], [134, 100]]]} />
+      <SoccerBall at={[102, 106]} />
+      <BallPath c={c} d="M100 98 Q90 52 82 9" tips={[[[82, 9], [90, 52]]]} />
+    </>
+  ),
+  'weak-foot-shooting': (c) => (
+    <>
+      <Goal c={c} />
+      <At at={[100, 132]} scale={0.55} up>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[90, 112]} />
+      <BallPath c={c} d="M89 104 Q76 52 80 9" tips={[[[80, 9], [76, 52]]]} />
+    </>
+  ),
+
+  // Dribbling
+  'cone-dribble': (c) => (
+    <>
+      {[136, 108, 80, 52, 24].map((y) => (
+        <Cone key={y} at={[100, y]} />
+      ))}
+      <BallPath
+        c={c}
+        d="M100 156 C70 150 70 122 100 122 C130 122 130 94 100 94 C70 94 70 66 100 66 C130 66 130 38 100 38 C70 38 70 10 100 10"
+        tips={[[[100, 10], [70, 10]]]}
+      />
+      <SoccerBall at={[118, 150]} />
+    </>
+  ),
+  'inside-outside': (c) => (
+    <>
+      <Player c={c} />
+      <SoccerBall at={[120, 116]} />
+      <BallPath c={c} d="M104 134 L136 134" tips={both([104, 134], [136, 134])} />
+    </>
+  ),
+  'step-over': (c) => (
+    <>
+      <Player c={c} />
+      <SoccerBall at={[100, 118]} />
+      <MovePath c={c} d="M112 104 C128 124 108 140 86 124" tips={[[[86, 124], [108, 140]]]} />
+    </>
+  ),
+  'drag-back': (c) => (
+    <>
+      <SoccerBall at={[100, 52]} faded />
+      <At at={[100, 80]} scale={0.6} up>
+        <Player c={c} />
+      </At>
+      <BallPath c={c} d="M106 58 Q118 80 110 100" tips={[[[110, 100], [118, 80]]]} />
+      <SoccerBall at={[108, 108]} />
+      <MovePath c={c} d="M128 84 Q148 116 124 142" tips={[[[124, 142], [148, 116]]]} />
+    </>
+  ),
+  'speed-dribble': (c) => (
+    <>
+      <Cone at={[16, 110]} />
+      <Cone at={[184, 110]} />
+      <SoccerBall at={[50, 90]} faded />
+      <SoccerBall at={[100, 90]} faded />
+      <SoccerBall at={[150, 90]} />
+      <BallPath c={c} d="M58 90 L92 90" tips={[[[92, 90], [58, 90]]]} />
+      <BallPath c={c} d="M108 90 L142 90" tips={[[[142, 90], [108, 90]]]} />
+      <MovePath c={c} d="M26 120 L174 120" tips={[[[174, 120], [26, 120]]]} />
+    </>
+  ),
+
+  // Ball control
+  juggling: (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[84, 34]}
+        neck={[84, 44]}
+        hip={[84, 88]}
+        limbs={[
+          [[84, 88], [84, 114], [84, 140]],
+          [[84, 88], [106, 104], [120, 108]],
+          [[84, 46], [70, 64], [64, 80]],
+        ]}
+        far={[[[84, 46], [98, 62], [106, 76]]]}
+      />
+      <SoccerBall at={[122, 72]} />
+      <BallPath c={c} d="M146 44 L146 100" tips={both([146, 44], [146, 100])} />
+    </>
+  ),
+  'toe-taps': (c) => (
+    <>
+      <Player c={c} />
+      <SoccerBall at={[100, 116]} />
+      <Badge c={c} at={[118, 122]} label="L" />
+      <Badge c={c} at={[82, 122]} label="R" />
+    </>
+  ),
+  'sole-rolls': (c) => (
+    <>
+      <Player c={c} />
+      <SoccerBall at={[100, 116]} />
+      <BallPath c={c} d="M70 132 L130 132" tips={both([70, 132], [130, 132])} />
+    </>
+  ),
+  'wall-first-touch': (c) => (
+    <>
+      <Wall c={c} />
+      <At at={[100, 134]} scale={0.55} up>
+        <Player c={c} />
+      </At>
+      <BallPath c={c} d="M96 24 L108 106" tips={[[[108, 106], [96, 24]]]} />
+      <SoccerBall at={[112, 116]} />
+      <BallPath c={c} d="M120 114 L150 102" tips={[[[150, 102], [120, 114]]]} />
+    </>
+  ),
+  'high-balls': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[96, 34]}
+        neck={[96, 44]}
+        hip={[96, 88]}
+        limbs={[
+          [[96, 88], [96, 114], [96, 140]],
+          [[96, 88], [122, 84], [120, 110]],
+          [[96, 46], [78, 58], [66, 52]],
+        ]}
+        far={[[[96, 46], [84, 64], [76, 74]]]}
+      />
+      <SoccerBall at={[114, 76]} />
+      <BallPath c={c} d="M114 12 L114 62" tips={[[[114, 62], [114, 12]]]} />
+    </>
+  ),
+  headers: (c) => (
+    <>
+      <Floor c={c} />
+      <Shadow c={c} x={96} />
+      <Body
+        c={c}
+        head={[96, 40]}
+        neck={[96, 50]}
+        hip={[96, 86]}
+        limbs={[
+          [[96, 86], [100, 104], [96, 124]],
+          [[96, 52], [82, 66], [76, 80]],
+        ]}
+        far={[
+          [[96, 86], [92, 104], [90, 122]],
+          [[96, 52], [110, 66], [114, 80]],
+        ]}
+      />
+      <SoccerBall at={[110, 34]} />
+      <BallPath c={c} d="M186 64 Q152 18 122 30" tips={[[[122, 30], [152, 18]]]} />
+    </>
+  ),
+
+  // Soccer passing
+  'wall-passes': (c) => (
+    <>
+      <Wall c={c} />
+      <At at={[100, 134]} scale={0.55} up>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[100, 112]} />
+      <BallPath c={c} d="M95 104 L95 24" tips={[[[95, 24], [95, 104]]]} />
+      <BallPath c={c} d="M105 24 L105 104" tips={[[[105, 104], [105, 24]]]} />
+    </>
+  ),
+  'one-touch-passing': (c) => (
+    <>
+      <Wall c={c} />
+      <At at={[66, 134]} scale={0.5} up>
+        <Player c={c} />
+      </At>
+      <At at={[134, 134]} scale={0.5} up faded>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[66, 114]} />
+      <BallPath c={c} d="M70 106 L98 24" tips={[[[98, 24], [70, 106]]]} />
+      <BallPath c={c} d="M102 24 L130 106" tips={[[[130, 106], [102, 24]]]} />
+      <MovePath c={c} d="M74 152 L126 152" tips={both([74, 152], [126, 152])} />
+    </>
+  ),
+  'gate-passing': (c) => (
+    <>
+      <At at={[100, 22]} scale={0.5} faded>
+        <Player c={c} />
+      </At>
+      <Cone at={[86, 78]} />
+      <Cone at={[114, 78]} />
+      <At at={[100, 142]} scale={0.5} up>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[100, 124]} />
+      <BallPath c={c} d="M100 116 L100 40" tips={both([100, 116], [100, 40])} />
+    </>
+  ),
+  'long-balls': (c) => (
+    <>
+      <At at={[32, 132]} scale={0.5} up>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[32, 112]} />
+      <At at={[166, 50]} scale={0.5} faded>
+        <Player c={c} />
+      </At>
+      <BallPath c={c} d="M38 104 Q100 -10 160 68" tips={[[[160, 68], [100, -10]]]} />
+    </>
+  ),
+
+  // Soccer defense. The attacker is at the top, facing down.
+  jockeying: (c) => (
+    <>
+      <At at={[100, 40]} scale={0.55} faded>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[100, 62]} />
+      <At at={[100, 104]} scale={0.55} up>
+        <Player c={c} />
+      </At>
+      <MovePath c={c} d="M60 132 L140 132" tips={both([60, 132], [140, 132])} />
+      <MovePath c={c} d="M160 96 L160 140" tips={[[[160, 140], [160, 96]]]} />
+    </>
+  ),
+  'block-tackle': (c) => (
+    <>
+      <At at={[100, 40]} scale={0.55} faded>
+        <Player c={c} />
+      </At>
+      <SoccerBall at={[100, 76]} />
+      <At at={[100, 112]} scale={0.55} up>
+        <Player c={c} />
+      </At>
+      <MovePath c={c} d="M118 104 Q120 88 108 80" tips={[[[108, 80], [120, 88]]]} />
+    </>
+  ),
+  'recovery-run': (c) => (
+    <>
+      <SoccerField c={c} />
+      <MovePath c={c} d="M150 60 Q90 44 44 78" tips={[[[44, 78], [90, 44]]]} />
+    </>
+  ),
+
+  // Goalkeeping. The keeper faces down, out of the goal.
+  'keeper-catch': (c) => (
+    <>
+      <Goal c={c} />
+      <At at={[100, 26]} scale={0.55}>
+        <Player c={c} />
+      </At>
+      <BallPath c={c} d="M100 136 L100 46" tips={[[[100, 46], [100, 136]]]} />
+      <SoccerBall at={[100, 144]} />
+    </>
+  ),
+  'diving-saves': (c) => (
+    <>
+      <Goal c={c} />
+      <At at={[100, 26]} scale={0.55}>
+        <Player c={c} />
+      </At>
+      <MovePath c={c} d="M116 32 L134 22" tips={[[[134, 22], [116, 32]]]} />
+      <BallPath c={c} d="M104 134 L132 30" tips={[[[132, 30], [104, 134]]]} />
+      <SoccerBall at={[100, 142]} />
+    </>
+  ),
+  'post-to-post': (c) => (
+    <>
+      <Goal c={c} />
+      <At at={[100, 24]} scale={0.5}>
+        <Player c={c} />
+      </At>
+      <MovePath c={c} d="M70 46 L130 46" tips={both([70, 46], [130, 46])} />
+    </>
+  ),
+  punts: (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[70, 36]}
+        neck={[72, 46]}
+        hip={[76, 88]}
+        limbs={[
+          [[76, 88], [74, 114], [70, 140]],
+          [[76, 88], [100, 80], [122, 68]],
+          [[72, 48], [56, 62], [48, 58]],
+        ]}
+        far={[[[72, 48], [90, 60], [100, 58]]]}
+      />
+      <SoccerBall at={[130, 62]} />
+      <BallPath c={c} d="M138 56 Q166 20 188 14" tips={[[[188, 14], [166, 20]]]} />
+    </>
+  ),
+
+  // Soccer speed
+  'sprints-40': (c) => (
+    <>
+      <Cone at={[18, 112]} />
+      <Cone at={[182, 112]} />
+      <MovePath c={c} d="M24 92 L176 92" tips={[[[176, 92], [24, 92]]]} />
+    </>
+  ),
+  'box-shuttle': (c) => (
+    <>
+      <SoccerField c={c} />
+      <MovePath c={c} d="M14 34 L38 34" tips={both([14, 34], [38, 34])} />
+      <MovePath c={c} d="M14 56 L100 56" tips={both([14, 56], [100, 56])} />
+      <MovePath c={c} d="M14 124 L162 124" tips={both([14, 124], [162, 124])} />
+      <Badge c={c} at={[50, 34]} label="1" />
+      <Badge c={c} at={[112, 56]} label="2" />
+      <Badge c={c} at={[174, 124]} label="3" />
+    </>
+  ),
+
+  // Endurance
+  'box-to-box': (c) => (
+    <>
+      <SoccerField c={c} />
+      <MovePath c={c} d="M40 64 L160 64" tips={both([40, 64], [160, 64])} />
+    </>
+  ),
+  'sprint-jog-laps': (c) => (
+    <>
+      <SoccerField c={c} />
+      <MovePath c={c} d="M12 146 L188 146" tips={[[[188, 146], [12, 146]]]} />
+      <MovePath c={c} d="M194 140 L194 20" tips={[[[194, 20], [194, 140]]]} />
+      <MovePath c={c} d="M188 14 L12 14" tips={[[[12, 14], [188, 14]]]} />
+      <MovePath c={c} d="M6 20 L6 140" tips={[[[6, 140], [6, 20]]]} />
+      <Badge c={c} at={[100, 146]} label="1" />
+      <Badge c={c} at={[194, 80]} label="2" />
+      <Badge c={c} at={[100, 14]} label="3" />
+      <Badge c={c} at={[6, 80]} label="4" />
+    </>
+  ),
+  'easy-run': (c) => (
+    <>
+      <SoccerField c={c} />
+      <MovePath
+        c={c}
+        d="M30 146 L170 146 Q194 146 194 122 L194 38 Q194 14 170 14 L30 14 Q6 14 6 38 L6 122"
+        tips={[[[6, 122], [6, 38]]]}
+      />
+    </>
+  ),
+
+  // Soccer strength
+  'side-plank': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[152, 92]}
+        neck={[142, 97]}
+        hip={[96, 116]}
+        limbs={[
+          [[96, 116], [67, 128], [38, 140]],
+          [[142, 98], [142, 140], [162, 140]],
+          [[142, 97], [146, 58]],
+        ]}
+      />
     </>
   ),
 };

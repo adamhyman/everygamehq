@@ -1,16 +1,21 @@
 // Practice drills and conditioning, grouped by sport and kind. Players record how many sets of a drill they did; each
 // drill says what one set is. The server keeps the drill's id, so don't change ids once people have recorded them, and
-// keep them unique across both tabs.
+// keep them unique across both tabs and all sports. A drill that suits more than one sport, like push-ups, is listed
+// once; what a player records says which sport it was for.
 import { type Sport } from './sports';
 
 export type DrillCategory =
   | 'shooting'
   | 'ballHandling'
+  | 'dribbling'
+  | 'ballControl'
   | 'finishing'
   | 'footwork'
   | 'passing'
   | 'defense'
+  | 'goalkeeping'
   | 'speed'
+  | 'endurance'
   | 'agility'
   | 'jumping'
   | 'strength';
@@ -20,7 +25,8 @@ export type DrillTab = 'drills' | 'conditioning';
 
 export type Drill = {
   id: string;
-  sport: Sport;
+  // The sports it's listed under.
+  sports: Sport[];
   category: DrillCategory;
   name: string;
   description: string;
@@ -32,11 +38,15 @@ export type Drill = {
 export const DRILL_CATEGORIES: { key: DrillCategory; label: string; tab: DrillTab }[] = [
   { key: 'shooting', label: 'Shooting', tab: 'drills' },
   { key: 'ballHandling', label: 'Ball handling', tab: 'drills' },
+  { key: 'dribbling', label: 'Dribbling', tab: 'drills' },
+  { key: 'ballControl', label: 'Ball control', tab: 'drills' },
   { key: 'finishing', label: 'Finishing', tab: 'drills' },
   { key: 'footwork', label: 'Footwork', tab: 'drills' },
   { key: 'passing', label: 'Passing', tab: 'drills' },
   { key: 'defense', label: 'Defense', tab: 'drills' },
+  { key: 'goalkeeping', label: 'Goalkeeping', tab: 'drills' },
   { key: 'speed', label: 'Speed', tab: 'conditioning' },
+  { key: 'endurance', label: 'Endurance', tab: 'conditioning' },
   { key: 'agility', label: 'Agility', tab: 'conditioning' },
   { key: 'jumping', label: 'Jumping', tab: 'conditioning' },
   { key: 'strength', label: 'Strength', tab: 'conditioning' },
@@ -45,7 +55,7 @@ export const DRILL_CATEGORIES: { key: DrillCategory; label: string; tab: DrillTa
 export const DRILLS: Drill[] = [
   {
     id: 'form-shooting',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'shooting',
     name: 'Form Shooting',
     description: 'One-handed shots close to the rim to build a clean, repeatable shooting motion before moving back.',
@@ -59,7 +69,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'free-throws',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'shooting',
     name: 'Free Throws',
     description: 'Free throws with the same routine every time, so they feel the same in a game.',
@@ -73,7 +83,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'elbow-shots',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'shooting',
     name: 'Elbow Jumpers',
     description: 'Catch-and-shoot jumpers from both elbows, where the free throw line meets the side of the lane.',
@@ -87,7 +97,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'pull-up',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'shooting',
     name: 'Pull-Up Jumper',
     description: 'Dribble toward the basket, stop on balance, and rise into a jump shot. The shot players use when a defender backs off.',
@@ -101,7 +111,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'around-the-world',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'shooting',
     name: 'Around the World',
     description: 'Mid-range shots from five spots around the basket, moving to the next spot only after a make.',
@@ -115,7 +125,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'five-spot-threes',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'shooting',
     name: 'Five-Spot Threes',
     description: 'Three-pointers from both corners, both wings, and the top of the key.',
@@ -129,7 +139,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'pound',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'ballHandling',
     name: 'Pound Dribble',
     description: 'Builds a strong, controlled dribble. Pound the ball hard into the floor so it comes back up fast.',
@@ -143,7 +153,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'crossover',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'ballHandling',
     name: 'Crossover',
     description: 'Moves the ball quickly from one hand to the other in front of you, low enough that a defender can’t reach it.',
@@ -157,7 +167,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'between-legs',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'ballHandling',
     name: 'Between the Legs',
     description: 'Switches hands with the ball protected by your legs. Good for changing direction under pressure.',
@@ -171,7 +181,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'behind-back',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'ballHandling',
     name: 'Behind the Back',
     description: 'Switches hands behind your body, keeping your body between the ball and the defender.',
@@ -185,7 +195,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'figure-8',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'ballHandling',
     name: 'Figure 8 Dribble',
     description: 'Dribble in a figure 8 around and between your legs. Builds control with both hands while staying low.',
@@ -199,7 +209,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'spider',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'ballHandling',
     name: 'Spider Dribble',
     description: 'Quick taps with both hands, in front of and behind the ball, with the ball staying between your feet.',
@@ -213,7 +223,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'two-ball',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'ballHandling',
     name: 'Two-Ball Dribble',
     description: 'Dribble two balls at once. Makes your weaker hand work as hard as your strong one.',
@@ -227,7 +237,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'cone-weave',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'ballHandling',
     name: 'Cone Weave',
     description: 'Dribble through a line of cones, changing hands at each one, as you would going past defenders.',
@@ -241,7 +251,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'mikan',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'finishing',
     name: 'Mikan Drill',
     description: 'Quick layups on both sides of the rim without letting the ball touch the floor. Builds touch and footwork close to the basket.',
@@ -255,7 +265,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'reverse-mikan',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'finishing',
     name: 'Reverse Mikan',
     description: 'Like the Mikan Drill, but each layup goes up on the far side of the rim, using the rim to block a defender.',
@@ -269,7 +279,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'power-layup',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'finishing',
     name: 'Power Layup',
     description: 'A strong two-foot finish through contact. Good for when a defender is close.',
@@ -283,7 +293,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'euro-step',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'finishing',
     name: 'Euro Step',
     description: 'Two steps in different directions to get around a defender on the way to the basket.',
@@ -297,7 +307,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'floater',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'finishing',
     name: 'Floater',
     description: 'A soft, high shot from inside the lane that goes over taller defenders.',
@@ -311,7 +321,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'drop-step',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'finishing',
     name: 'Drop Step',
     description: 'A post move: with your back to the basket, step around the defender and go up strong.',
@@ -325,7 +335,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'jump-stop',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'footwork',
     name: 'Jump Stop',
     description: 'Stopping on both feet at once, so you can pivot either way without traveling.',
@@ -339,7 +349,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'pivots',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'footwork',
     name: 'Front and Reverse Pivots',
     description: 'Turning on one foot without moving it, to protect the ball and see the floor.',
@@ -353,7 +363,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'jab-step',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'footwork',
     name: 'Jab Step',
     description: 'A short, quick step to make a defender move, from the triple-threat stance.',
@@ -367,7 +377,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'rip-through',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'footwork',
     name: 'Rip Through',
     description: 'Swing the ball low across your body and step past the defender with a long first step.',
@@ -381,7 +391,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'line-hops',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'footwork',
     name: 'Line Hops',
     description: 'Fast hops over a line on the floor, for quick feet and balance.',
@@ -395,7 +405,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'spin-move',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'footwork',
     name: 'Spin Move',
     description: 'A full turn around your pivot foot to get past a defender who is cutting you off.',
@@ -409,7 +419,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'chest-pass',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'passing',
     name: 'Chest Pass',
     description: 'The basic two-hand pass. Quick and accurate, straight from your chest to your partner’s.',
@@ -423,7 +433,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'bounce-pass',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'passing',
     name: 'Bounce Pass',
     description: 'A two-hand pass that bounces once, so it gets under a defender’s hands.',
@@ -437,7 +447,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'overhead-pass',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'passing',
     name: 'Overhead Pass',
     description: 'A two-hand pass from above your head, to pass over a defender.',
@@ -451,7 +461,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'one-hand-push',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'passing',
     name: 'One-Hand Push Pass',
     description: 'A quick pass with one hand, around a defender, off the dribble or a catch.',
@@ -465,7 +475,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'baseball-pass',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'passing',
     name: 'Baseball Pass',
     description: 'A long one-hand pass, thrown like a baseball, to a teammate far down the court.',
@@ -479,7 +489,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'moving-passes',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'passing',
     name: 'Moving Passes',
     description: 'Passing back and forth with a partner while you both run down the court.',
@@ -493,7 +503,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'stance',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'defense',
     name: 'Defensive Stance',
     description: 'The low, wide, balanced stance that every defensive move starts from.',
@@ -507,7 +517,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'lane-slides',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'defense',
     name: 'Lane Slides',
     description: 'Sliding sideways across the lane in your stance, without crossing your feet.',
@@ -521,7 +531,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'closeout',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'defense',
     name: 'Closeout',
     description: 'Running out to a shooter fast, then getting under control so they can’t drive past you.',
@@ -535,7 +545,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'zigzag',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'defense',
     name: 'Zig-Zag Slides',
     description: 'Sliding down the court in a zig-zag, changing direction at each cone, like staying in front of a dribbler.',
@@ -549,7 +559,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'mirror',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'defense',
     name: 'Mirror Drill',
     description: 'A partner moves side to side and you stay in front of them, as you would on a dribbler.',
@@ -563,7 +573,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'box-out',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'defense',
     name: 'Box Out',
     description: 'After a shot, put your body between the shooter and the basket so you get the rebound.',
@@ -577,7 +587,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'full-court-sprint',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'speed',
     name: 'Full-Court Sprints',
     description: 'All-out sprints from one baseline to the other, for top speed in transition.',
@@ -591,7 +601,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'suicides',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'speed',
     name: 'Suicides',
     description: 'Sprints to each line and back, getting farther each time. Builds speed and stamina.',
@@ -605,7 +615,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'seventeens',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'speed',
     name: '17s',
     description: 'Sideline to sideline 17 times, as fast as you can. A classic basketball conditioning test.',
@@ -619,7 +629,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'sprint-backpedal',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'speed',
     name: 'Sprint and Backpedal',
     description: 'Sprint forward, then run backward, like getting back on defense.',
@@ -633,7 +643,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'pro-agility',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'speed',
     name: '5-10-5 Shuttle',
     description: 'A short sprint with quick changes of direction. Also called the pro agility drill.',
@@ -647,7 +657,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'dribble-sprint',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'speed',
     name: 'Full-Court Dribble Sprints',
     description: 'Sprinting the length of the court while dribbling, without losing control.',
@@ -661,7 +671,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'jump-rope',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'agility',
     name: 'Jump Rope',
     description: 'Quick, light jumps that build foot speed, timing, and stamina.',
@@ -675,7 +685,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'agility-ladder',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'agility',
     name: 'Agility Ladder',
     description: 'Fast foot patterns through a ladder on the floor. A ladder can be drawn with chalk or tape.',
@@ -689,7 +699,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 't-drill',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'agility',
     name: 'T-Drill',
     description: 'Sprinting forward, sliding sideways, and backpedaling around cones in the shape of a T.',
@@ -703,7 +713,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'box-drill',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'agility',
     name: 'Box Drill',
     description: 'Moving around a square of cones: sprint, slide, backpedal, and slide again.',
@@ -717,7 +727,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'carioca',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'agility',
     name: 'Carioca',
     description: 'A sideways run crossing one foot in front, then behind the other. Loosens the hips and quickens the feet.',
@@ -731,7 +741,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'high-knees',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'agility',
     name: 'High Knees',
     description: 'Running in place, or forward, bringing each knee up to your waist.',
@@ -745,7 +755,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'vertical-jump',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'jumping',
     name: 'Max Vertical Jumps',
     description: 'Jumping as high as you can from a standing start, for rebounds and blocks.',
@@ -759,7 +769,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'tuck-jumps',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'jumping',
     name: 'Tuck Jumps',
     description: 'Jumps where you pull your knees up to your chest, for quick, powerful legs.',
@@ -773,7 +783,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'box-jumps',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'jumping',
     name: 'Box Jumps',
     description: 'Jumping up onto a sturdy box or step, landing softly.',
@@ -787,7 +797,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'broad-jumps',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'jumping',
     name: 'Broad Jumps',
     description: 'Jumping as far forward as you can from a standing start.',
@@ -801,7 +811,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'lateral-bounds',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'jumping',
     name: 'Lateral Bounds',
     description: 'Jumping side to side from one foot to the other, like a speed skater.',
@@ -815,7 +825,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'rim-touches',
-    sport: 'basketball',
+    sports: ['basketball'],
     category: 'jumping',
     name: 'Backboard Touches',
     description: 'Jumping again and again to touch the backboard or the net, for quick, repeated jumps.',
@@ -829,7 +839,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'squats',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'strength',
     name: 'Squats',
     description: 'Sitting back and down, then standing up. Builds the legs for jumping and defense.',
@@ -843,7 +853,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'lunges',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'strength',
     name: 'Walking Lunges',
     description: 'Long steps forward, dropping your back knee toward the floor.',
@@ -857,7 +867,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'push-ups',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'strength',
     name: 'Push-Ups',
     description: 'Lowering your body to the floor and pushing back up. Builds arms and chest.',
@@ -871,7 +881,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'plank',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'strength',
     name: 'Plank',
     description: 'Holding your body straight and still on your forearms. Builds a strong core for balance.',
@@ -885,7 +895,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'wall-sit',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'strength',
     name: 'Wall Sit',
     description: 'Holding a sitting position against a wall. Builds leg strength and endurance.',
@@ -899,7 +909,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'calf-raises',
-    sport: 'basketball',
+    sports: ['basketball', 'soccer'],
     category: 'strength',
     name: 'Calf Raises',
     description: 'Rising up onto your toes and back down. Builds the lower legs for jumping and quick steps.',
@@ -909,6 +919,456 @@ export const DRILLS: Drill[] = [
       'Rise up onto your toes as high as you can.',
       'Hold for a moment at the top.',
       'Lower slowly back down.',
+    ],
+  },
+
+  // Soccer
+  {
+    id: 'instep-drive',
+    sports: ['soccer'],
+    category: 'shooting',
+    name: 'Instep Drive',
+    description: 'A hard, low shot struck with your laces, the most powerful way to shoot.',
+    set: '10 shots',
+    steps: [
+      'Set the ball at the top of the penalty box and take a few steps back at a slight angle.',
+      'Plant your standing foot beside the ball, pointed at the goal.',
+      'Point the toes of your kicking foot down and strike the middle of the ball with your laces.',
+      'Keep your knee and chest over the ball so the shot stays low, and land on your kicking foot.',
+    ],
+  },
+  {
+    id: 'side-foot-finish',
+    sports: ['soccer'],
+    category: 'shooting',
+    name: 'Side-Foot Finishing',
+    description: 'Placing the ball into the corners with the inside of your foot. Accuracy beats power close to goal.',
+    set: '5 shots to each corner',
+    steps: [
+      'Set the ball at the penalty spot.',
+      'Pick a corner before you shoot (1 or 2 in the drawing) and look at it.',
+      'Open your foot and strike through the middle of the ball with the inside of it.',
+      'Follow through toward the corner. Count how many go in where you aimed.',
+    ],
+  },
+  {
+    id: 'volleys',
+    sports: ['soccer'],
+    category: 'shooting',
+    name: 'Volleys',
+    description: 'Shooting the ball before it touches the ground, for crosses and balls that drop to you.',
+    set: '10 volleys',
+    steps: [
+      'Stand at the edge of the penalty box and toss the ball up in front of you.',
+      'Watch it all the way onto your foot.',
+      'Strike it with your laces, toes pointed down and knee over the ball, so it doesn’t fly over.',
+      'Start by letting it bounce once. When that’s easy, hit it straight out of the air.',
+    ],
+  },
+  {
+    id: 'weak-foot-shooting',
+    sports: ['soccer'],
+    category: 'shooting',
+    name: 'Weak Foot Shooting',
+    description: 'Shooting with the foot you don’t usually use, so defenders can’t force you onto one side.',
+    set: '10 shots',
+    steps: [
+      'Set the ball at the top of the penalty box.',
+      'Shoot only with your weaker foot, starting with side-foot shots for accuracy.',
+      'Plant your strong foot beside the ball and keep your head down through the shot.',
+      'As it gets easier, take a touch first and then shoot.',
+    ],
+  },
+  {
+    id: 'cone-dribble',
+    sports: ['soccer'],
+    category: 'dribbling',
+    name: 'Cone Weave',
+    description: 'Dribbling in and out of a line of cones with small, quick touches.',
+    set: 'One trip through the cones and back',
+    steps: [
+      'Set 5 or more cones in a line, about 2 steps apart.',
+      'Weave through them with the ball close, using the inside and outside of your feet.',
+      'Keep your head up between touches to see what’s ahead.',
+      'Come back using only your other foot.',
+    ],
+  },
+  {
+    id: 'inside-outside',
+    sports: ['soccer'],
+    category: 'dribbling',
+    name: 'Inside-Outside Touches',
+    description: 'Pushing the ball in and out with one foot, for close control while dribbling.',
+    set: '30 seconds with each foot',
+    steps: [
+      'Stand with the ball just in front of your right foot.',
+      'Tap it across your body with the inside of your foot.',
+      'Tap it back out with the outside of the same foot.',
+      'Stay on the balls of your feet and get quicker as you go. Then switch feet.',
+    ],
+  },
+  {
+    id: 'step-over',
+    sports: ['soccer'],
+    category: 'dribbling',
+    name: 'Step-Overs',
+    description: 'Swinging your foot around the ball without touching it, to fake a defender one way and go the other.',
+    set: '10 each way',
+    steps: [
+      'Dribble slowly toward a cone.',
+      'Swing your right foot around the front of the ball, from inside to outside, and plant it.',
+      'Drop your shoulder as if you’re going right.',
+      'Push the ball away to the left with the outside of your left foot and speed up. Then do it the other way.',
+    ],
+  },
+  {
+    id: 'drag-back',
+    sports: ['soccer'],
+    category: 'dribbling',
+    name: 'Drag-Back Turn',
+    description: 'Pulling the ball back with the bottom of your foot and turning away, to escape pressure.',
+    set: '10 turns with each foot',
+    steps: [
+      'Dribble toward a cone.',
+      'Put the sole of your foot on top of the ball and pull it back behind you.',
+      'Turn your body as the ball comes back, so you’re facing the other way.',
+      'Push the ball away and speed off in the new direction.',
+    ],
+  },
+  {
+    id: 'speed-dribble',
+    sports: ['soccer'],
+    category: 'dribbling',
+    name: 'Speed Dribbling',
+    description: 'Running fast with the ball, pushing it ahead and catching up to it, for open space.',
+    set: '4 trips of 30 yards',
+    steps: [
+      'Set two cones about 30 yards apart.',
+      'Push the ball a few steps ahead with your laces and sprint after it.',
+      'Use as few touches as you can while keeping it under control.',
+      'Glance up between touches. Stop the ball dead at the far cone, then come back.',
+    ],
+  },
+  {
+    id: 'juggling',
+    sports: ['soccer'],
+    category: 'ballControl',
+    name: 'Juggling',
+    description: 'Keeping the ball in the air with your feet, thighs, and head. Builds touch with every part of the body.',
+    set: '2 minutes',
+    steps: [
+      'Drop the ball onto your foot and kick it gently straight up, with your toes pointed and ankle locked.',
+      'Let it bounce once between touches if you need to.',
+      'Use both feet, and your thighs when the ball comes higher.',
+      'Count your best streak without the ball touching the ground, and try to beat it.',
+    ],
+  },
+  {
+    id: 'toe-taps',
+    sports: ['soccer'],
+    category: 'ballControl',
+    name: 'Toe Taps',
+    description: 'Tapping the top of the ball with one foot and then the other, as fast as you can.',
+    set: '30 seconds',
+    steps: [
+      'Stand with the ball in front of you.',
+      'Lightly tap the top of the ball with the sole of your left foot (L), then your right (R).',
+      'Switch feet with a little hop, staying on the balls of your feet.',
+      'Keep the ball still while your feet speed up.',
+    ],
+  },
+  {
+    id: 'sole-rolls',
+    sports: ['soccer'],
+    category: 'ballControl',
+    name: 'Sole Rolls',
+    description: 'Rolling the ball side to side across your body with the bottom of your foot.',
+    set: '30 seconds',
+    steps: [
+      'Put the sole of your right foot on top of the ball.',
+      'Roll it across in front of you to your left foot.',
+      'Stop it with your left sole and roll it back.',
+      'Keep your knees bent and the ball close.',
+    ],
+  },
+  {
+    id: 'wall-first-touch',
+    sports: ['soccer'],
+    category: 'ballControl',
+    name: 'First Touch off a Wall',
+    description: 'Controlling a pass from a wall with your first touch, moving the ball into space to play next.',
+    set: '20 touches',
+    steps: [
+      'Stand about 5 yards from a wall and pass the ball against it.',
+      'As it comes back, cushion it with the inside of your foot, out to the side and away from where a defender would be.',
+      'Take your next touch to pass it at the wall again.',
+      'Switch feet and sides, and pass harder as it gets easier.',
+    ],
+  },
+  {
+    id: 'high-balls',
+    sports: ['soccer'],
+    category: 'ballControl',
+    name: 'Settling High Balls',
+    description: 'Bringing a dropping ball down softly with your thigh, chest, or foot.',
+    set: '10 tosses',
+    steps: [
+      'Toss the ball high above you.',
+      'Get under it and raise your thigh to meet it, pulling it down a little as it lands so it drops at your feet.',
+      'Try catching it on your chest too, leaning back slightly, and on the top of your foot.',
+      'Toss it higher as it gets easier.',
+    ],
+  },
+  {
+    id: 'headers',
+    sports: ['soccer'],
+    category: 'ballControl',
+    name: 'Headers',
+    description: 'Heading the ball with your forehead, for clearances and shots. Use a soft ball for young players.',
+    set: '10 headers',
+    steps: [
+      'Have a partner toss the ball gently to you from a few steps away.',
+      'Keep your eyes open and your mouth closed.',
+      'Lean back, then snap forward and hit the ball with your forehead, at the hairline.',
+      'Aim it back at your partner’s hands. Jump to meet it once you’re comfortable.',
+    ],
+  },
+  {
+    id: 'wall-passes',
+    sports: ['soccer'],
+    category: 'passing',
+    name: 'Wall Passes',
+    description: 'Short passes against a wall with the inside of your foot, for accurate passing.',
+    set: '20 passes with each foot',
+    steps: [
+      'Stand about 5 yards from a wall, or a rebounder.',
+      'Plant your standing foot beside the ball, pointed at your target.',
+      'Pass with the inside of your foot, locking your ankle and following through at the target.',
+      'Stop the ball as it comes back and pass again.',
+    ],
+  },
+  {
+    id: 'one-touch-passing',
+    sports: ['soccer'],
+    category: 'passing',
+    name: 'One-Touch Passing',
+    description: 'Passing the ball against a wall without stopping it first, while moving side to side.',
+    set: '30 seconds',
+    steps: [
+      'Stand about 5 yards from a wall.',
+      'Pass the ball at the wall at an angle, so it comes back to one side.',
+      'Shuffle across and pass it straight back without stopping it.',
+      'Keep moving so each pass comes off the wall to the other side.',
+    ],
+  },
+  {
+    id: 'gate-passing',
+    sports: ['soccer'],
+    category: 'passing',
+    name: 'Passing Through a Gate',
+    description: 'Passing back and forth with a partner through a narrow gap between two cones.',
+    set: '20 passes',
+    steps: [
+      'Set two cones about 2 steps apart, halfway between you and a partner 10 yards away.',
+      'Pass the ball through the gate to your partner.',
+      'Your partner stops it and passes it back.',
+      'Move the cones closer, or step back, as you get more accurate.',
+    ],
+  },
+  {
+    id: 'long-balls',
+    sports: ['soccer'],
+    category: 'passing',
+    name: 'Long Passes',
+    description: 'Lofted passes over a long distance, to switch play or find a runner.',
+    set: '10 passes',
+    steps: [
+      'Stand 25 to 30 yards from a partner or a target.',
+      'Approach at an angle and plant your standing foot slightly behind and beside the ball.',
+      'Lean back a little and strike the bottom half of the ball with your laces.',
+      'Follow through high, so the ball rises and drops to your target.',
+    ],
+  },
+  {
+    id: 'jockeying',
+    sports: ['soccer'],
+    category: 'defense',
+    name: 'Jockeying',
+    description: 'Staying in front of an attacker with the ball, backing up and side to side, without diving in.',
+    set: '30 seconds',
+    steps: [
+      'Face a partner who has the ball, about an arm’s length away.',
+      'Turn sideways a little, knees bent and weight on the balls of your feet.',
+      'As they dribble, back up and shuffle to stay between them and the goal.',
+      'Watch the ball, not their feet, and only tackle when they lose control of it.',
+    ],
+  },
+  {
+    id: 'block-tackle',
+    sports: ['soccer'],
+    category: 'defense',
+    name: 'Block Tackle',
+    description: 'Winning the ball by stepping in and blocking it with the inside of your foot.',
+    set: '10 tackles',
+    steps: [
+      'Face a partner standing still with the ball in front of them.',
+      'Step in with your standing foot close to the ball and your knee bent.',
+      'Block the middle of the ball with the inside of your other foot, ankle locked.',
+      'Put your weight through the ball. Have your partner start moving slowly as you get the timing.',
+    ],
+  },
+  {
+    id: 'recovery-run',
+    sports: ['soccer'],
+    category: 'defense',
+    name: 'Recovery Runs',
+    description: 'Sprinting back toward your own goal to get goal-side of the ball after losing it.',
+    set: '5 runs',
+    steps: [
+      'Start in the other team’s half.',
+      'Sprint back on a curved path toward the middle of your own penalty box.',
+      'Look over your shoulder as you run, like you’re watching the ball.',
+      'Slow down and turn to face the play as you reach the box.',
+    ],
+  },
+  {
+    id: 'keeper-catch',
+    sports: ['soccer'],
+    category: 'goalkeeping',
+    name: 'Ready Stance and Catching',
+    description: 'Getting set as a shot comes, then catching it cleanly with your hands behind the ball.',
+    set: '20 catches',
+    steps: [
+      'Stand a step off your goal line, feet shoulder-width apart, knees bent, hands out in front.',
+      'Have a partner shoot or throw at you from about 10 yards.',
+      'Catch balls at chest height with your thumbs almost touching behind the ball, in a W shape.',
+      'For low balls, put your hands down with your pinkies together and scoop it into your chest.',
+    ],
+  },
+  {
+    id: 'diving-saves',
+    sports: ['soccer'],
+    category: 'goalkeeping',
+    name: 'Diving Saves',
+    description: 'Diving sideways to stop shots toward the corners, landing on your side.',
+    set: '5 to each side',
+    steps: [
+      'Start on your knees on soft grass, and have a partner roll the ball to one side.',
+      'Fall sideways onto your hip and shoulder with your hands out to the ball, never landing on your elbow.',
+      'Catch it with one hand behind and one on top, then pull it in.',
+      'Move to a crouch, then standing, and have your partner throw it farther out.',
+    ],
+  },
+  {
+    id: 'post-to-post',
+    sports: ['soccer'],
+    category: 'goalkeeping',
+    name: 'Post to Post',
+    description: 'Shuffling across the goal in your ready stance, to stay in position as the ball moves.',
+    set: '5 trips there and back',
+    steps: [
+      'Start in your ready stance a step off the line, next to one post.',
+      'Shuffle sideways to the other post without crossing your feet.',
+      'Keep your hands out in front and your head level.',
+      'Touch the post and shuffle back.',
+    ],
+  },
+  {
+    id: 'punts',
+    sports: ['soccer'],
+    category: 'goalkeeping',
+    name: 'Punts',
+    description: 'Dropping the ball from your hands and kicking it far up the field.',
+    set: '10 punts',
+    steps: [
+      'Hold the ball out in front of you at waist height, in the hand on your kicking side.',
+      'Take two steps and drop the ball, don’t toss it.',
+      'Kick it with your laces just before it reaches the ground, toes pointed.',
+      'Follow through high. Aim for distance first, then for a target.',
+    ],
+  },
+  {
+    id: 'sprints-40',
+    sports: ['soccer'],
+    category: 'speed',
+    name: '40-Yard Sprints',
+    description: 'All-out sprints over the distance of a typical run in a game.',
+    set: '5 sprints',
+    steps: [
+      'Set two cones 40 yards apart.',
+      'Start low with one foot forward.',
+      'Sprint as fast as you can past the far cone, pumping your arms.',
+      'Walk back to catch your breath before the next one.',
+    ],
+  },
+  {
+    id: 'box-shuttle',
+    sports: ['soccer'],
+    category: 'speed',
+    name: 'Field Shuttles',
+    description: 'Sprints to each line on the field and back, getting farther each time.',
+    set: '1 shuttle',
+    steps: [
+      'Start on the goal line.',
+      'Sprint to the edge of the penalty box and back (1 in the drawing).',
+      'Sprint to the halfway line and back (2).',
+      'Sprint to the far penalty box and back (3). Touch every line with your foot.',
+    ],
+  },
+  {
+    id: 'box-to-box',
+    sports: ['soccer'],
+    category: 'endurance',
+    name: 'Box-to-Box Runs',
+    description: 'Hard runs from one penalty box to the other, with a short rest. Builds stamina for a whole game.',
+    set: '4 runs',
+    steps: [
+      'Start at the edge of one penalty box.',
+      'Run hard, but not all-out, to the other penalty box.',
+      'Rest for as long as the run took you, walking.',
+      'Run back. Try to keep every run the same speed.',
+    ],
+  },
+  {
+    id: 'sprint-jog-laps',
+    sports: ['soccer'],
+    category: 'endurance',
+    name: 'Sprint and Jog Laps',
+    description: 'Laps of the field, sprinting the long sides and jogging the short ones, like the stop and start of a game.',
+    set: '1 lap',
+    steps: [
+      'Start at a corner of the field.',
+      'Sprint along the sideline (1).',
+      'Jog along the goal line to recover (2).',
+      'Sprint the other sideline (3) and jog back to the start (4).',
+    ],
+  },
+  {
+    id: 'easy-run',
+    sports: ['soccer'],
+    category: 'endurance',
+    name: 'Steady Run',
+    description: 'A run at an even pace you could keep up while talking. Builds the base for running all game.',
+    set: '10 minutes',
+    steps: [
+      'Run laps of the field, or anywhere safe.',
+      'Go at a pace where you could still talk in short sentences.',
+      'Keep the same pace the whole way, without stopping.',
+      'Add a few minutes each week as it gets easier.',
+    ],
+  },
+  {
+    id: 'side-plank',
+    sports: ['soccer'],
+    category: 'strength',
+    name: 'Side Plank',
+    description: 'Holding your body straight on one forearm. Builds the sides of your core for balance when kicking and turning.',
+    set: '20 seconds on each side',
+    steps: [
+      'Lie on your side with your elbow under your shoulder and your feet stacked.',
+      'Lift your hips so your body is straight from head to feet.',
+      'Reach your top arm up, or rest your hand on your hip.',
+      'Hold without letting your hips drop, then switch sides.',
     ],
   },
 ];
