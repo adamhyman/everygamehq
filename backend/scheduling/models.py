@@ -84,7 +84,8 @@ class CoachLocation(models.Model):
 
 class CoachEvent(models.Model):
     """Something a coach runs at a set time and place, like a skills clinic. It takes that time out of
-    the hours they're open."""
+    the hours they're open. Once anyone has signed up, it's canceled rather than deleted, so everyone who was going
+    can see it, and the coach keeps the list for refunds."""
 
     coach = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='coaching_events')
     title = models.CharField(max_length=120)
@@ -107,6 +108,8 @@ class CoachEvent(models.Model):
     min_age = models.PositiveSmallIntegerField(null=True, blank=True)
     max_age = models.PositiveSmallIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # When the coach canceled it. A canceled event stays on calendars, marked canceled, and takes none of their time.
+    canceled_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['date', 'start']
@@ -138,6 +141,22 @@ class CoachEvent(models.Model):
         """The time zone its times are in."""
         return self.timezone or coaching_timezone(self.coach)
 
+    @property
+    def canceled(self):
+        return self.canceled_at is not None
+
+    def notice_json(self):
+        """The event, as a notification about it shows it."""
+        return {
+            'id': self.id,
+            'title': self.title,
+            'date': self.date.isoformat(),
+            'start': self.start,
+            'timezone': self.zone(),
+            'path': self.page_path(),
+            'coachName': self.coach.full_name or 'Your coach',
+        }
+
     def to_json(self, taken=None):
         if taken is None:
             taken = self.signups.count()
@@ -160,7 +179,9 @@ class CoachEvent(models.Model):
             'maxAge': self.max_age,
             'taken': taken,
             'available': available,
-            'status': 'full' if available == 0 else 'open',
+            'status': 'canceled' if self.canceled else 'full' if available == 0 else 'open',
+            'canceled': self.canceled,
+            'canceledAt': round(self.canceled_at.timestamp() * 1000) if self.canceled else None,
             'signupUrl': f'{settings.WEB_APP_URL}{self.page_path()}' if settings.WEB_APP_URL else None,
         }
 
@@ -186,6 +207,37 @@ class EventSignup(models.Model):
             'personId': self.person_id,
             'name': self.person.full_name or 'No name',
             'signedUpBy': self.signed_up_by.full_name or 'No name',
+        }
+
+
+class CanceledSignup(models.Model):
+    """A sign-up someone canceled, or the coach removed: who it was for, and when they signed up and canceled, so the
+    coach can decide on refunds. The sign-up itself is deleted, freeing the spot."""
+
+    event = models.ForeignKey(CoachEvent, on_delete=models.CASCADE, related_name='canceled_signups')
+    person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    signed_up_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    signed_up_at = models.DateTimeField()
+    canceled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    canceled_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-canceled_at', '-id']
+
+    def __str__(self):
+        return f'{self.person} canceled {self.event}'
+
+    def to_json(self):
+        return {
+            'id': self.id,
+            'personId': self.person_id,
+            'name': self.person.full_name or 'No name',
+            'signedUpBy': self.signed_up_by.full_name or 'No name',
+            'signedUpAt': round(self.signed_up_at.timestamp() * 1000),
+            'canceledBy': self.canceled_by.full_name or 'No name',
+            # The coach took them off the list, rather than their family canceling.
+            'byCoach': self.canceled_by_id == self.event.coach_id,
+            'canceledAt': round(self.canceled_at.timestamp() * 1000),
         }
 
 

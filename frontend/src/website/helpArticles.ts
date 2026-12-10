@@ -132,7 +132,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { h: 'Find your calendar link' },
       {
         list: [
-          'Players and parents: go to **Calendar**, then **Settings**. A parent\'s link already includes their children\'s schedules.',
+          'Players and parents: go to **Calendar**. The link is on the **Calendar** tab, under **Add to your calendar app**. A parent\'s link already includes their children\'s schedules.',
           'Coaches: go to **Calendar**. The link is on the **Availability** tab, under **Add to your calendar app**.',
           'A link with only one child\'s schedule, for that child\'s own phone: go to **Account**, pick the child, and find **A calendar link just for Sam** (with your child\'s name).',
         ],
@@ -262,7 +262,15 @@ export const HELP_ARTICLES: HelpArticle[] = [
         p: 'Each event has its own page for families to sign up. Give it a **Link name** for an easy address, like everygamehq.com/event/summer-camp, and share that link.',
       },
       { h: 'See who signed up, or make changes' },
-      { p: 'Open the event\'s page to see everyone signed up. Choose **Edit this event** to change it, or **Delete event** to remove it.' },
+      { p: 'Open the event\'s page to see everyone signed up. Choose **Edit this event** to change it.' },
+      { h: 'Cancel an event' },
+      {
+        p: 'In **Edit this event**, choose **Cancel event**. Everyone signed up is told, and the event stays on their calendars, crossed out. You keep the list of who was signed up, so you can sort out refunds. If you change your mind, choose **Put it back on**. An event nobody has signed up for can be deleted instead.',
+      },
+      { h: 'See who canceled' },
+      {
+        p: 'When someone cancels their spot, you get a notification. Under the event\'s sign-ups, **Canceled** lists who canceled, who did it, when, how long before the start, and when they had signed up. Your **Events** tab has a **Canceled** list of the events you canceled.',
+      },
       { tip: 'You can\'t sign up the players you coach yourself. Their families do that.' },
     ],
   },

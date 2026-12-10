@@ -138,13 +138,13 @@ def coach_travel(coach, schedule):
 
 
 def located_busy(coach, first, last, coach_zone, people=None):
-    """{date: [Stop]} from first to last: the coach's events, and the team events they run that aren't canceled (from
+    """{date: [Stop]} from first to last: the coach's events and the team events they run that aren't canceled (from
     when players arrive), in the coach's time zone, with where each is. A team event is at the coach's location with
     its place's name, if there is one."""
     around = (first - timedelta(days=1), last + timedelta(days=1))
     named = {l.name.strip().lower(): l for l in CoachLocation.objects.filter(coach=coach, archived=False)}
     stops = defaultdict(list)
-    for event in CoachEvent.objects.filter(coach=coach, date__range=around).select_related('location'):
+    for event in CoachEvent.objects.filter(coach=coach, date__range=around, canceled_at__isnull=True).select_related('location'):
         for day, starts, ends in on_schedule(event.date, event.start, event.end, event.timezone or coach_zone, coach_zone):
             stops[day].append(Stop(starts, ends, event.location_id, event.location.name, event.title, f'event-{event.id}'))
     for event, _, runs in family_team_event_list(coach, family(coach) if people is None else people, *around):
@@ -177,7 +177,7 @@ def travel_warning(coach, day, start, end, zone, location, leaving_out=None):
 def calendar(coach, start, days):
     """[{date, ranges, holiday, changed, events, teamEvents, signedUp}] for each date from start, for this many days.
     changed says the coach set this date's hours themselves; override is the same, for phone apps from before it was
-    renamed. events are the ones they run. teamEvents are the practices, games, and other events of the teams they
+    renamed. events are the ones they run, canceled ones included. teamEvents are the practices, games, and other events of the teams they
     run, and of the teams they and their children play on, canceled ones included; youRun says which they run.
     signedUp are the events they and their children signed up for. Ranges are what's left after their events and
     their teams' events that aren't canceled; those times aren't available. Their own and their children's teams and
@@ -203,8 +203,9 @@ def calendar(coach, start, days):
         pieces = on_schedule(event.date, event.start, event.end, event.timezone or coach_zone, coach_zone)
         day, first_start, first_end = pieces[0]
         events[day].append(event.to_json() | {'scheduleTimes': {'start': first_start, 'end': first_end}})
-        for piece in pieces:
-            busy[piece[0]].append(piece[1:])
+        if not event.canceled:
+            for piece in pieces:
+                busy[piece[0]].append(piece[1:])
     people = family(coach)
     for event, players, runs in family_team_event_list(coach, people, *around):
         zone = event.zone()

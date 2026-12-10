@@ -1,10 +1,10 @@
-from datetime import date
+from datetime import date, timedelta
 
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import Link, User
+from accounts.models import Link, Notification, User
 from teams.models import Team, TeamEvent, TeamMember, TeamStaff
 
 from .holidays import HOLIDAYS, days_off, easter, holiday_dates, orthodox_easter, rosh_hashana
@@ -696,6 +696,72 @@ class EventSignupTests(TestCase):
         stranger.force_authenticate(User.objects.create_user('x@example.com', 'pw-12345678'))
         self.assertEqual(stranger.delete(f'/api/events/{event["id"]}/signups/{signup_id}/').status_code, 404)
         self.assertEqual(self.coach_client.delete(f'/api/events/{event["id"]}/signups/{signup_id}/').status_code, 204)
+
+    def test_canceled_signups_are_kept_for_the_coach_who_is_told(self):
+        event = self.add_event()
+        page = self.sign_up(event, self.kid)
+        signup = next(p['signupId'] for p in page['people'] if p['id'] == self.kid.id)
+        res = self.client.delete(f'/api/events/{event["id"]}/signups/{signup}/')
+        self.assertEqual(res.status_code, 204)
+        mine = self.coach_client.get('/api/events/').data[0]
+        self.assertEqual(mine['signups'], [])
+        [canceled] = mine['cancellations']
+        self.assertEqual((canceled['name'], canceled['canceledBy'], canceled['byCoach']), ('Kim', 'Pat', False))
+        self.assertLessEqual(canceled['signedUpAt'], canceled['canceledAt'])
+        note = Notification.objects.get(user=self.coach)
+        self.assertEqual(note.kind, 'event_signup_canceled')
+        self.assertEqual(note.to_json()['canceledSignup']['name'], 'Kim')
+        # The coach removing someone is kept too, but they aren't told about their own change.
+        page = self.sign_up(event, self.kid)
+        signup = next(p['signupId'] for p in page['people'] if p['id'] == self.kid.id)
+        self.coach_client.delete(f'/api/events/{event["id"]}/signups/{signup}/')
+        mine = self.coach_client.get('/api/events/').data[0]
+        self.assertEqual([c['byCoach'] for c in mine['cancellations']], [True, False])
+        self.assertEqual(Notification.objects.filter(user=self.coach).count(), 1)
+        # Families don't see the list.
+        self.assertNotIn('cancellations', self.client.get(f'/api/events/{event["id"]}/page/').data)
+
+    def test_an_event_people_signed_up_for_is_canceled_not_deleted(self):
+        empty = self.add_event(title='Nobody came')
+        self.assertTrue(self.coach_client.get('/api/events/').data[0]['canDelete'])
+        self.assertEqual(self.coach_client.delete(f'/api/events/{empty["id"]}/').status_code, 204)
+
+        event = self.add_event()
+        self.sign_up(event, self.kid)
+        self.assertEqual(self.coach_client.delete(f'/api/events/{event["id"]}/').status_code, 409)
+        res = self.coach_client.post(f'/api/events/{event["id"]}/cancel/')
+        self.assertEqual((res.status_code, res.data['status'], res.data['canceled']), (200, 'canceled', True))
+        self.assertEqual([s['name'] for s in res.data['signups']], ['Kim'])
+        self.assertEqual(self.coach_client.post(f'/api/events/{event["id"]}/cancel/').status_code, 400)
+        # Kim's parent is told, it can't be changed or signed up for, and it's on their calendar, marked canceled.
+        self.assertEqual(list(Notification.objects.filter(user=self.parent).values_list('kind', flat=True)), ['event_canceled'])
+        edit = {'title': 'X', 'date': '2099-06-15', 'start': 840, 'end': 960, 'locationId': self.park}
+        self.assertEqual(self.coach_client.put(f'/api/events/{event["id"]}/', edit, format='json').status_code, 400)
+        self.assertIn('canceled', self.sign_up(event, self.parent, expect=400)['error'])
+        mine = self.client.get('/api/schedule/?start=2099-06-15&end=2099-06-15').data['events']
+        self.assertEqual([(e['title'], e['canceled']) for e in mine], [('Skills Clinic', True)])
+        # Canceled lists.
+        self.assertEqual([e['id'] for e in self.coach_client.get('/api/events/?when=canceled').data], [event['id']])
+        self.assertEqual([e['id'] for e in self.coach_client.get('/api/events/').data], [event['id']])
+        self.assertEqual(self.client.get('/api/schedule/?canceled=1').data['events'], [])  # 2099 is too far off
+        # Its time is free again.
+        day = self.coach_client.get('/api/coach-schedule/calendar/?start=2099-06-15&days=1').data['days'][0]
+        self.assertEqual([e['canceled'] for e in day['events']], [True])
+
+        res = self.coach_client.post(f'/api/events/{event["id"]}/restore/')
+        self.assertEqual((res.status_code, res.data['status']), (200, 'open'))
+        self.assertEqual(
+            list(Notification.objects.filter(user=self.parent).values_list('kind', flat=True)), ['event_restored', 'event_canceled']
+        )
+
+    def test_canceled_list_for_families(self):
+        soon = (timezone.localdate() + timedelta(days=5)).isoformat()
+        event = self.add_event(date=soon)
+        self.sign_up(event, self.kid)
+        self.add_event(date=soon, title='Still on')
+        self.coach_client.post(f'/api/events/{event["id"]}/cancel/')
+        found = self.client.get('/api/schedule/?canceled=1').data
+        self.assertEqual([e['id'] for e in found['events']], [event['id']])
 
     def test_past_events_are_closed(self):
         event = self.add_event(date='2020-01-01')

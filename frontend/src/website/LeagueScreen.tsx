@@ -1,7 +1,7 @@
 // A league's public page, /league/<slug>: what it is, its seasons, and each season's divisions and teams. Anyone
 // can see it. Families sign up their children there (adult players sign up themselves), and see and withdraw their
 // sign-ups. Where teams apply instead, coaches apply with their own teams.
-// The league's admins also get a link to manage it. Also the Leagues section, listing the leagues you run.
+// The league's admins also get a link to manage it. Also the list of leagues you run, at the top of Teams.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
 
@@ -500,8 +500,8 @@ export function LeagueScreen({
   );
 }
 
-// The Leagues section: the leagues you're an admin of.
-export function LeaguesScreen({ user, goTo }: { user: ApiUser; goTo: (path: string) => void }) {
+// The leagues you're an admin of, at the top of the Teams section. Shows nothing if you don't run any.
+export function LeaguesYouRun({ user, goTo }: { user: ApiUser; goTo: (path: string) => void }) {
   const { t } = useTheme();
   // Loaded again, so a league renamed on its manage page shows its new name.
   const [leagues, setLeagues] = useState(user.leaguesRun ?? []);
@@ -509,19 +509,16 @@ export function LeaguesScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
     api.me().then((me) => setLeagues(me.leaguesRun ?? []), () => {});
   }, []);
 
+  if (!leagues.length) return null;
   return (
-    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Leagues</Text>
-      <Card title="Leagues you run">
-        {leagues.length === 0 && <Text style={{ color: t.muted }}>You don't run any leagues.</Text>}
-        {leagues.map((l) => (
-          <View key={l.slug} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid }}>
-            <Text style={{ flex: 1, minWidth: 180, color: t.heading, fontSize: 16, fontWeight: '600' }}>{l.name}</Text>
-            <Button label="Manage" onPress={() => goTo(`${leaguePath(l.slug)}/manage`)} />
-            <Button label="League page" kind="secondary" onPress={() => goTo(leaguePath(l.slug))} />
-          </View>
-        ))}
-      </Card>
-    </View>
+    <Card title="Leagues you run">
+      {leagues.map((l, i) => (
+        <View key={l.slug} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
+          <Text style={{ flex: 1, minWidth: 180, color: t.heading, fontSize: 16, fontWeight: '600' }}>{l.name}</Text>
+          <Button label="Manage" onPress={() => goTo(`${leaguePath(l.slug)}/manage`)} />
+          <Button label="League page" kind="secondary" onPress={() => goTo(leaguePath(l.slug))} />
+        </View>
+      ))}
+    </Card>
   );
 }

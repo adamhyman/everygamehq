@@ -10,6 +10,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
+import { LeaguesYouRun } from './LeagueScreen';
 import { Avatar, GroupPhoto } from './ProfilePhoto';
 import { TeamPhotos } from './TeamPhotos';
 import { TeamSchedule } from './TeamSchedule';
@@ -346,7 +347,7 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
   );
 }
 
-// The Teams section: teams you play on, your children play on, or you help run.
+// The Teams section: the leagues you run, then teams you play on, your children play on, or you help run.
 export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string) => void }) {
   const { t } = useTheme();
   const [teams, setTeams] = useState<MyTeam[] | null>(null);
@@ -404,6 +405,7 @@ export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Teams</Text>
+      <LeaguesYouRun user={user} goTo={goTo} />
       {hasRole(user, 'coach') && !user.juniorCoach && (
         <Card title="Your own team">
           {making ? (

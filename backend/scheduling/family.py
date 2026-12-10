@@ -16,6 +16,15 @@ def family(user):
     return [user, *kids]
 
 
+def told_about(person):
+    """Who hears about a person's sign-ups: a youth's parents, or an adult themselves."""
+    if person.type != User.Type.YOUTH:
+        return [person]
+    return list(User.objects.filter(
+        member_links__member=person, member_links__role=Link.Role.PARENT, member_links__deleted=False,
+    ).distinct())
+
+
 def sign_up_people(user):
     """Who the user can sign up for a coach's event: their children, and themselves if they're a player (an adult
     with the Player role, or a youth, who still needs their parents' OK). Parents and coaches who don't play can't

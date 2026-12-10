@@ -72,7 +72,10 @@ def profile_page(request, role, username):
         )
         return Response(data)
 
-    events = CoachEvent.objects.filter(coach=person, date__gte=timezone.localdate()).select_related('location')
+    # Canceled ones are only on the calendars of the people who signed up.
+    events = CoachEvent.objects.filter(
+        coach=person, date__gte=timezone.localdate(), canceled_at__isnull=True
+    ).select_related('location')
     data['events'] = [e.to_json() for e in events[:COACH_PAGE_EVENTS]]
     if viewer.is_authenticated and viewer.is_parent and viewer != person:
         pending = {
@@ -281,7 +284,8 @@ def waiting_for_answer():
 
 @api_view(['GET'])
 def notifications(request):
-    """Your notifications, newest first, and how many you haven't read."""
+    """Your notifications, newest first, and how many you haven't read. With ?waiting=1, only the requests still
+    waiting for your answer."""
     # A tag on a photo or video that's since been deleted has nothing left to show.
     mine = Notification.objects.filter(user=request.user).exclude(media_tag__media__deleted=True).select_related(
         'coach_request__coach', 'coach_request__youth', 'coach_request__requested_by',
@@ -296,9 +300,12 @@ def notifications(request):
         'team_event__team__league', 'team_event__team__division',
         'team_media__team__league', 'team_media__team__division', 'team_media__media__uploaded_by',
         'pending_photo__user', 'junior_coach_request__youth',
+        'coach_event__coach', 'canceled_signup__person', 'canceled_signup__signed_up_by', 'canceled_signup__canceled_by',
+        'canceled_signup__event',
     )
+    shown = mine.filter(waiting_for_answer()) if request.query_params.get('waiting') else mine
     return Response({
-        'notifications': [n.to_json() for n in mine[:100]],
+        'notifications': [n.to_json() for n in shown[:100]],
         'unread': mine.filter(read=False).count(),
     })
 

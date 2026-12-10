@@ -483,6 +483,11 @@ class Notification(models.Model):
         PROFILE_PHOTO_ANSWERED = 'profile_photo_answered', 'Profile picture answered'
         JUNIOR_COACH_REQUEST = 'junior_coach_request', 'Junior Coach request'
         JUNIOR_COACH_ANSWERED = 'junior_coach_answered', 'Junior Coach request answered'
+        # To a coach: someone canceled a spot in an event they run. canceled_signup says who and when.
+        EVENT_SIGNUP_CANCELED = 'event_signup_canceled', 'Event spot canceled'
+        # To the families (or adult players) signed up for a coach's event: the coach canceled it, or put it back on.
+        EVENT_CANCELED = 'event_canceled', 'Event canceled'
+        EVENT_RESTORED = 'event_restored', 'Canceled event back on'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -514,6 +519,8 @@ class Notification(models.Model):
     team_media = models.ForeignKey('teams.TeamMedia', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     pending_photo = models.ForeignKey('PendingProfilePhoto', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     junior_coach_request = models.ForeignKey('JuniorCoachRequest', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    coach_event = models.ForeignKey('scheduling.CoachEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    canceled_signup = models.ForeignKey('scheduling.CanceledSignup', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -549,6 +556,8 @@ class Notification(models.Model):
             'teamMedia': self.team_media.to_json() if self.team_media else None,
             'pendingPhoto': self.pending_photo.to_json() if self.pending_photo else None,
             'juniorCoachRequest': self.junior_coach_request.to_json() if self.junior_coach_request else None,
+            'coachEvent': self.coach_event.notice_json() if self.coach_event else None,
+            'canceledSignup': self.canceled_signup.to_json() if self.canceled_signup else None,
         }
 
     def parent_invite_json(self):

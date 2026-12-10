@@ -1,18 +1,30 @@
-// The Home page: a welcome, what's waiting on your Notifications page, and a way into each part of the site.
+// The Home page: a welcome, requests waiting for your answer and what else is new, your next week, and a way into each part of the
+// site.
 import { Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import { hasRole, type ApiUser } from './api';
+import { EventList } from './EventList';
+import { NeedsYou } from './NotificationsScreen';
 import { hasSchedule } from './ScheduleScreen';
 import { Button, Card } from './ui';
 
-export type Section = 'home' | 'teams' | 'practice' | 'photos' | 'schedule' | 'leagues' | 'notifications' | 'account';
+export type Section = 'home' | 'teams' | 'practice' | 'photos' | 'schedule' | 'notifications' | 'account';
 
 // What each part of the site is for, as shown on Home.
 function sectionsFor(user: ApiUser): { key: Section; label: string; about: string }[] {
   const coach = hasRole(user, 'coach');
   return [
-    { key: 'teams', label: 'Teams', about: coach ? 'The teams you coach or play on, with their rosters.' : 'Your teams and your children\'s, with their coaches and rosters.' },
+    {
+      key: 'teams',
+      label: 'Teams',
+      about: [
+        user.leaguesRun?.length && 'The leagues you run.',
+        coach ? 'The teams you coach or play on, with their rosters.' : 'Your teams and your children\'s, with their coaches and rosters.',
+      ]
+        .filter(Boolean)
+        .join(' '),
+    },
     { key: 'practice', label: 'Practice', about: 'Record shooting practice and see how it changes over time.' },
     { key: 'photos', label: 'Photos', about: 'Upload photos and videos, and tag the people in them.' },
     ...(hasSchedule(user)
@@ -26,9 +38,6 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
           },
         ]
       : []),
-    ...(user.leaguesRun?.length
-      ? [{ key: 'leagues' as const, label: 'Leagues', about: 'Seasons and divisions for the leagues you run.' }]
-      : []),
     { key: 'notifications', label: 'Notifications', about: 'Requests to answer and news about what you asked.' },
     {
       key: 'account',
@@ -41,20 +50,31 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
   ];
 }
 
-export function HomeScreen({ user, unread, open }: { user: ApiUser; unread: number; open: (section: Section) => void }) {
+export function HomeScreen({
+  user,
+  unread,
+  onUnreadChanged,
+  open,
+  goTo,
+}: {
+  user: ApiUser;
+  unread: number;
+  onUnreadChanged: (count: number) => void;
+  open: (section: Section) => void;
+  goTo: (path: string) => void;
+}) {
   const { t } = useTheme();
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>
         {user.firstName ? `Hi, ${user.firstName}` : 'Welcome'}
       </Text>
-      {unread > 0 && (
-        <Card>
-          <View style={{ gap: 12 }}>
-            <Text style={{ color: t.text, fontSize: 16 }}>
-              You have {unread} {unread === 1 ? 'notification' : 'notifications'} waiting.
-            </Text>
-            <Button label="See notifications" onPress={() => open('notifications')} />
+      <NeedsYou user={user} unread={unread} onUnreadChanged={onUnreadChanged} seeAll={() => open('notifications')} />
+      {hasSchedule(user) && (
+        <Card title="Coming up">
+          <EventList coach={hasRole(user, 'coach')} days={7} goTo={goTo} />
+          <View style={{ flexDirection: 'row', marginTop: 12 }}>
+            <Button label="See your calendar" kind="secondary" onPress={() => open('schedule')} />
           </View>
         </Card>
       )}

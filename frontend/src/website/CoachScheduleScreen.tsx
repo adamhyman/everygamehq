@@ -37,6 +37,7 @@ import {
   type ApiUser,
   type CoachSchedule,
   type CalendarDay,
+  type CanceledSignup,
   type CoachEvent,
   type CoachLocation,
   type EventFields,
@@ -47,7 +48,7 @@ import {
 } from './api';
 import { CalendarFeedCard } from './CalendarFeed';
 import { inkOn, useCalendarColors } from './calendarColors';
-import { zoneName, zoneNote } from './timezones';
+import { momentOf, zoneName, zoneNote } from './timezones';
 import { Button, Card, Checkbox, Choice, confirm, copy, EventZoneField, Field, Message } from './ui';
 
 // The grid shows half hours from 5 AM to 11 PM.
@@ -1178,7 +1179,7 @@ function DayEditor({
   // In the coach's time zone. Team events take time from when players arrive, as they do off the hours.
   const from = ({ start, arrive }: { start: number; arrive: number | null }) => (arrive !== null && arrive < start ? arrive : start);
   const gridEvents: GridEvent[] = [
-    ...day.events.map((e) => ({
+    ...day.events.filter((e) => !e.canceled).map((e) => ({
       key: `event-${e.id}`,
       start: e.scheduleTimes.start,
       end: e.scheduleTimes.end,
@@ -1196,7 +1197,7 @@ function DayEditor({
         color: colors.teamEvent,
         path: teamPath(e.team.id),
       })),
-    ...day.signedUp.map((e) => ({
+    ...day.signedUp.filter((e) => !e.canceled).map((e) => ({
       key: `signup-${e.id}`,
       start: e.scheduleTimes.start,
       end: e.scheduleTimes.end,
@@ -1206,8 +1207,8 @@ function DayEditor({
     })),
   ];
   // Only what the coach runs takes their time. Their own and their children's teams and sign-ups are just to see.
-  const takesTime = day.events.length + day.teamEvents.filter((e) => e.youRun && !e.canceled).length;
-  const justToSee = day.signedUp.length + day.teamEvents.filter((e) => !e.youRun && !e.canceled).length;
+  const takesTime = day.events.filter((e) => !e.canceled).length + day.teamEvents.filter((e) => e.youRun && !e.canceled).length;
+  const justToSee = day.signedUp.filter((e) => !e.canceled).length + day.teamEvents.filter((e) => !e.youRun && !e.canceled).length;
 
   const run = async (key: string, action: () => Promise<CalendarDay>) => {
     setBusy(key);
@@ -1234,9 +1235,13 @@ function DayEditor({
       </Text>
       {/* In the coach's time zone, then for one somewhere else, its own times there. */}
       {day.events.map((e) => (
-        <Text key={e.id} style={{ color: t.text, marginBottom: 6 }}>
+        <Text
+          key={e.id}
+          style={{ color: t.text, marginBottom: 6, opacity: e.canceled ? 0.6 : 1, textDecorationLine: e.canceled ? 'line-through' : 'none' }}
+        >
           📅 {e.title}, {timeLabel(e.scheduleTimes.start)} – {timeLabel(e.scheduleTimes.end)} at {e.locationName}
           {e.timezone !== coachZone && ` (${timeLabel(e.start)} – ${timeLabel(e.end)} ${zoneName(e.timezone)})`}
+          {e.canceled && ' · Canceled'}
         </Text>
       ))}
       {day.teamEvents.map((e) => (
@@ -1252,10 +1257,14 @@ function DayEditor({
         </Text>
       ))}
       {day.signedUp.map((e) => (
-        <Text key={`signup-${e.id}`} style={{ color: t.text, marginBottom: 6 }}>
+        <Text
+          key={`signup-${e.id}`}
+          style={{ color: t.text, marginBottom: 6, opacity: e.canceled ? 0.6 : 1, textDecorationLine: e.canceled ? 'line-through' : 'none' }}
+        >
           ✅ {whose(e.people)}: {e.title}, {timeLabel(e.scheduleTimes.start)} – {timeLabel(e.scheduleTimes.end)} at {e.locationName}
           {e.timezone !== coachZone && ` (${timeLabel(e.start)} – ${timeLabel(e.end)} ${zoneName(e.timezone)})`} · Coach{' '}
           {e.coachName}
+          {e.canceled && ' · Canceled'}
         </Text>
       ))}
       {(takesTime > 0 || justToSee > 0) && (
@@ -1363,7 +1372,7 @@ function SpecificDates({
         end: e.scheduleTimes.end,
         label: e.title,
         color: colors.event,
-        canceled: false,
+        canceled: e.canceled,
       })),
       ...day.teamEvents.map((e) => ({
         key: `team-${e.id}`,
@@ -1379,7 +1388,7 @@ function SpecificDates({
         end: e.scheduleTimes.end,
         label: e.title,
         color: colors.signedUp,
-        canceled: false,
+        canceled: e.canceled,
       })),
     ].sort((a, b) => a.start - b.start);
 
@@ -1520,7 +1529,7 @@ export function ColorKey({ items, note }: { items: { color: string; label: strin
 const whose = (people: { name: string; isYou: boolean }[]) => people.map((p) => (p.isYou ? 'You' : p.name)).join(', ');
 
 export function StatusBadge({ event }: { event: Pick<CoachEvent, 'status' | 'available'> }) {
-  const full = event.status === 'full';
+  const full = event.status === 'full' || event.status === 'canceled';
   return (
     <Text
       style={{
@@ -1584,9 +1593,71 @@ export function EventSignups({ event, onChanged, onError }: { event: CoachEvent;
           </Text>
         </View>
       ))}
+      <Cancellations event={event} />
     </View>
   );
 }
+
+// Like "Dec 3 at 4:12 PM".
+const momentLabel = (ms: number) =>
+  new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+// How long before the event's start someone canceled, like "2 days before the start", for deciding on refunds.
+export function howEarly(event: Pick<CoachEvent, 'date' | 'start' | 'timezone'>, canceledAt: number) {
+  const minutes = Math.floor((momentOf(event.date, event.start, event.timezone) - canceledAt) / 60000);
+  if (minutes <= 0) return 'after the start';
+  const [n, unit] = minutes < 60 ? [minutes, 'minute'] : minutes < 48 * 60 ? [Math.floor(minutes / 60), 'hour'] : [Math.floor(minutes / 1440), 'day'];
+  return `${n} ${unit}${n === 1 ? '' : 's'} before the start`;
+}
+
+/** For the event's coach: the sign-ups that were canceled, newest first, with when, by whom, and how close to the
+ * start, so they can decide on refunds. */
+function Cancellations({ event }: { event: CoachEvent }) {
+  const { t } = useTheme();
+  const list = event.cancellations ?? [];
+  if (!list.length) return null;
+  const back = new Set((event.signups ?? []).map((s) => s.personId));
+  const line = (c: CanceledSignup) =>
+    [
+      c.byCoach ? `Removed by you ${momentLabel(c.canceledAt)}` : `Canceled by ${c.canceledBy} ${momentLabel(c.canceledAt)}`,
+      howEarly(event, c.canceledAt),
+      `had signed up ${momentLabel(c.signedUpAt)}`,
+      back.has(c.personId) && 'signed up again since',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  return (
+    <View style={{ marginTop: 8, gap: 6 }}>
+      <Text style={{ color: t.heading, fontWeight: '700' }}>Canceled ({list.length})</Text>
+      {list.map((c) => (
+        <View key={c.id} style={{ paddingLeft: 12 }}>
+          <Text style={{ color: t.text }}>• {c.name}</Text>
+          <Text style={{ color: t.muted, paddingLeft: 10, fontSize: 13 }}>{line(c)}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+/** Deletes an event nobody ever signed up for, or else cancels it, once the coach says so. What happened, or null if
+ * they changed their mind. */
+export async function cancelOrDelete(event: CoachEvent): Promise<'deleted' | 'canceled' | null> {
+  if (event.canDelete) {
+    if (!(await confirm(`Delete ${event.title} on ${longDate(event.date)}?`, 'Delete'))) return null;
+    await api.deleteEvent(event.id);
+    return 'deleted';
+  }
+  const going = event.taken === 1 ? 'The 1 person signed up is' : `The ${event.taken} people signed up are`;
+  const after = event.taken
+    ? ` ${going} told, and they stay on the list so you can sort out refunds.`
+    : ' It stays on your Events tab, with who canceled.';
+  if (!(await confirm(`Cancel ${event.title} on ${longDate(event.date)}?${after}`, 'Yes, cancel it'))) return null;
+  await api.cancelEvent(event.id);
+  return 'canceled';
+}
+
+// The button that does that.
+export const endLabel = (event: CoachEvent) => (event.canDelete ? 'Delete event' : 'Cancel event');
 
 // A whole number from a form field: null when blank, NaN when it isn't one.
 const count = (text: string) => (!text.trim() ? null : /^\d{1,3}$/.test(text.trim()) ? Number(text) : NaN);
@@ -1598,7 +1669,7 @@ export function EventForm({
   coachZone,
   onSaved,
   onCancel,
-  onDeleted,
+  onEnded,
 }: {
   event?: CoachEvent;
   locations: CoachLocation[];
@@ -1609,8 +1680,8 @@ export function EventForm({
   coachZone: string;
   onSaved: (message: string) => void;
   onCancel: () => void;
-  // With an event being edited, shows Delete.
-  onDeleted?: () => void;
+  // With an event being edited, shows Delete, or Cancel once anyone has signed up.
+  onEnded?: (how: 'deleted' | 'canceled') => void;
 }) {
   const { t, styles } = useTheme();
   const [title, setTitle] = useState(event?.title ?? '');
@@ -1700,15 +1771,13 @@ export function EventForm({
   };
 
   const remove = async () => {
-    if (!event || !onDeleted) return;
-    const going = event.taken === 1 ? '1 person is signed up' : `${event.taken} people are signed up`;
-    const warning = event.taken ? ` ${going}, and their spots go with it.` : '';
-    if (!(await confirm(`Delete ${event.title} on ${longDate(event.date)}?${warning}`, 'Delete'))) return;
+    if (!event || !onEnded) return;
     setDeleting(true);
     setError(null);
     try {
-      await api.deleteEvent(event.id);
-      onDeleted();
+      const how = await cancelOrDelete(event);
+      if (how) onEnded(how);
+      else setDeleting(false);
     } catch (e) {
       setError(errorText(e));
       setDeleting(false);
@@ -1803,9 +1872,9 @@ export function EventForm({
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label={event ? 'Save event' : 'Add event'} onPress={save} busy={busy} />
         <Button label="Cancel" kind="secondary" onPress={onCancel} />
-        {event && onDeleted && (
+        {event && onEnded && (
           <View style={{ marginLeft: 'auto' }}>
-            <Button label="Delete event" kind="danger" onPress={remove} busy={deleting} />
+            <Button label={endLabel(event)} kind="danger" onPress={remove} busy={deleting} />
           </View>
         )}
       </View>

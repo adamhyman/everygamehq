@@ -138,7 +138,8 @@ def calendar_text(user, sport_emoji=False):
         entries.append({
             'uid': f'event-{event.id}',
             'event': event,
-            'summary': event.title,
+            'summary': f'Canceled: {event.title}' if event.canceled else event.title,
+            'canceled': event.canceled,
             'sport': event.location.sport,
             'location': [event.location.name, event.location.address],
             'description': [
@@ -156,10 +157,12 @@ def calendar_text(user, sport_emoji=False):
         going.setdefault(signup.event, []).append(signup.person)
     for event, who in going.items():
         names = first_names(who, user)
+        summary = f'{names}: {event.title}' if names else event.title
         entries.append({
             'uid': f'event-{event.id}',
             'event': event,
-            'summary': f'{names}: {event.title}' if names else event.title,
+            'summary': f'Canceled: {summary}' if event.canceled else summary,
+            'canceled': event.canceled,
             'sport': event.location.sport,
             'location': [event.location.name, event.location.address],
             'description': [

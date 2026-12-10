@@ -1,5 +1,5 @@
 // Your notifications: things to answer, like a parent asking you to coach their child, a player asking you to be
-// their parent or guardian, an invite to follow a youth you were listed as the parent of, a friend request, or a tag in a photo, and news about what you asked or about your child, like another parent removing them. A youth's parent gets and answers the youth's.
+// their parent or guardian, an invite to follow a youth you were listed as the parent of, a friend request, or a tag in a photo, and news about what you asked or about your child, like another parent removing them, or a coach canceling an event they signed up for. A youth's parent gets and answers the youth's.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Text, View } from 'react-native';
 
@@ -18,7 +18,7 @@ import {
   type AppNotification,
   type TeamNotice,
 } from './api';
-import { timeLabel } from './CoachScheduleScreen';
+import { howEarly, timeLabel } from './CoachScheduleScreen';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
 import { zoneNote } from './timezones';
@@ -86,6 +86,84 @@ export function NotificationsScreen({ user, onUnreadChanged }: { user: ApiUser; 
         )}
       </Card>
     </View>
+  );
+}
+
+// How many waiting requests Home shows before sending you to the Notifications page.
+const ON_HOME = 5;
+
+/** Home's requests still waiting for your answer, which you answer right there, and how much else is new. Answered
+ * ones stay, showing how they turned out, until you come back. With nothing waiting or new, it shows nothing. */
+export function NeedsYou({
+  user,
+  unread,
+  onUnreadChanged,
+  seeAll,
+}: {
+  user: ApiUser;
+  unread: number;
+  onUnreadChanged: (count: number) => void;
+  seeAll: () => void;
+}) {
+  const { t } = useTheme();
+  const [list, setList] = useState<AppNotification[] | null>(null);
+  const [answered, setAnswered] = useState<Set<number>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+
+  useEffect(() => {
+    api.notifications(true).then((res) => setList(res.notifications), () => {});
+  }, []);
+
+  const act = async (n: AppNotification, action: () => Promise<unknown>) => {
+    setBusy(n.id);
+    setError(null);
+    try {
+      await action();
+      setAnswered((done) => new Set(done).add(n.id));
+      // Shown again as it is now, with how it turned out.
+      const res = await api.notifications();
+      setList((old) => old && old.map((o) => res.notifications.find((m) => m.id === o.id) ?? o));
+      onUnreadChanged(res.unread);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!list) return null;
+  const waiting = list.length - answered.size;
+  const news = Math.max(0, unread - waiting);
+  if (!list.length && !news) return null;
+  const shown = list.slice(0, ON_HOME);
+  const more = list.length - shown.length;
+  return (
+    <Card title={list.length ? 'Needs you' : undefined}>
+      <Message text={error} />
+      {shown.map((n, i) => (
+        <View key={n.id} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid, gap: 8 }}>
+          <Item n={n} user={user} busy={busy === n.id} act={(action) => act(n, action)} />
+          <Text style={{ color: t.muted, fontSize: 13 }}>{when(n.createdAt)}</Text>
+        </View>
+      ))}
+      <View style={{ gap: 12, paddingTop: list.length ? 12 : 0, borderTopWidth: list.length ? 1 : 0, borderTopColor: t.grid }}>
+        {(more > 0 || news > 0) && (
+          <Text style={{ color: t.text, fontSize: 16 }}>
+            {[
+              more > 0 && `${more} more ${more === 1 ? 'request' : 'requests'} waiting`,
+              news > 0 && `${news} new ${news === 1 ? 'notification' : 'notifications'}`,
+            ]
+              .filter(Boolean)
+              .join(', and ')}
+            .
+          </Text>
+        )}
+        <View style={{ flexDirection: 'row' }}>
+          <Button label="See notifications" kind={list.length ? 'secondary' : 'primary'} onPress={seeAll} />
+        </View>
+      </View>
+    </Card>
   );
 }
 
@@ -489,6 +567,35 @@ function Item({
             See the team
           </Text>
         )}
+      </>
+    );
+  }
+
+  const ce = n.coachEvent;
+  if (ce) {
+    const on = `${mediumDate(ce.date)} at ${timeLabel(ce.start)}${zoneNote(ce.timezone)}`;
+    const c = n.canceledSignup;
+    return (
+      <>
+        <Text style={body}>
+          {n.kind === 'event_signup_canceled' && c ? (
+            <>
+              <Bold>{c.canceledBy}</Bold> canceled {c.canceledBy === c.name ? 'their' : <><Bold>{c.name}</Bold>'s</>} spot
+              in <Bold>{ce.title}</Bold> on {on}, {howEarly(ce, c.canceledAt)}.
+            </>
+          ) : n.kind === 'event_restored' ? (
+            <>
+              {ce.coachName} put <Bold>{ce.title}</Bold> on {on} back on. Everyone who was signed up still has their spot.
+            </>
+          ) : (
+            <>
+              {ce.coachName} canceled <Bold>{ce.title}</Bold> on {on}.
+            </>
+          )}
+        </Text>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(ce.path)}>
+          See the event
+        </Text>
       </>
     );
   }

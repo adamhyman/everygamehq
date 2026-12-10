@@ -5,12 +5,13 @@ from datetime import date, timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts.models import check_timezone, link_name_taken, normalize_link_name
+from accounts.models import Notification, check_timezone, link_name_taken, normalize_link_name
 
 from .coach_schedule import (
     check_times,
@@ -23,9 +24,17 @@ from .coach_schedule import (
     travel_warning,
     without_location,
 )
-from .family import family, family_signups, family_team_event_json, family_team_event_list, sign_up_people, signed_up_json
+from .family import (
+    family,
+    family_signups,
+    family_team_event_json,
+    family_team_event_list,
+    sign_up_people,
+    signed_up_json,
+    told_about,
+)
 from .holidays import HOLIDAYS, PART_OF, holiday_dates
-from .models import CoachEvent, CoachLocation, DateChange, EventSignup, coaching_timezone
+from .models import CanceledSignup, CoachEvent, CoachLocation, DateChange, EventSignup, coaching_timezone
 from .travel import normalize_travel
 
 MAX_CALENDAR_DAYS = 93
@@ -306,15 +315,26 @@ def fits_ages(event, age):
 
 
 def coach_event_json(event):
+    """The event as its coach sees it: who's signed up, who canceled, and whether it can still be deleted."""
     signups = list(event.signups.select_related('person', 'signed_up_by'))
-    return event.to_json(taken=len(signups)) | {'signups': [s.to_json() for s in signups]}
+    return event.to_json(taken=len(signups)) | {'signups': [s.to_json() for s in signups]} | coach_extras(event, signups)
+
+
+def coach_extras(event, signups):
+    canceled = list(event.canceled_signups.select_related('person', 'signed_up_by', 'canceled_by', 'event'))
+    return {
+        'cancellations': [c.to_json() for c in canceled],
+        # Once anyone has signed up, it can only be canceled, so there's a record of it.
+        'canDelete': not signups and not canceled,
+    }
 
 
 @api_view(['GET', 'POST'])
 @coaches_only
 def events(request):
-    """GET ?start=YYYY-MM-DD&end=YYYY-MM-DD (default: every event from today on), or ?when=past for the ones before
-    today, newest first. POST {title, description, date, start, end, timezone, locationId} adds an event; start and
+    """GET ?start=YYYY-MM-DD&end=YYYY-MM-DD (default: every event from today on), ?when=past for the ones before
+    today, newest first, or ?when=canceled for every canceled one, newest first. Canceled events are in the others too,
+    marked canceled. POST {title, description, date, start, end, timezone, locationId} adds an event; start and
     end are minutes after midnight, in timezone if it's somewhere else (left off: the coach's own). Instead of
     locationId, newLocation {name, address, sport} adds a place to the coach's locations for it; sport is one of
     theirs, defaulting to their first."""
@@ -336,6 +356,8 @@ def events(request):
     found = CoachEvent.objects.filter(coach=request.user).select_related('location')
     if request.query_params.get('when') == 'past':
         found = found.filter(date__lt=date.today()).order_by('-date', '-start')
+    elif request.query_params.get('when') == 'canceled':
+        found = found.filter(canceled_at__isnull=False).order_by('-date', '-start')
     else:
         found = found.filter(date__gte=parse_date(request.query_params.get('start')) or date.today())
         end = parse_date(request.query_params.get('end'))
@@ -363,8 +385,16 @@ def event(request, event_id):
     if found is None:
         return error('No such event.', status.HTTP_404_NOT_FOUND)
     if request.method == 'DELETE':
+        if found.signups.exists() or found.canceled_signups.exists():
+            return error(
+                'People have signed up for this event, so cancel it instead. It stays on their calendars, marked '
+                'canceled, and you keep the list of who was going.',
+                status.HTTP_409_CONFLICT,
+            )
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+    if found.canceled:
+        return error('This event is canceled. Put it back on to change it.')
     try:
         fields = event_fields(request, request.data, found)
     except ValueError as e:
@@ -383,6 +413,49 @@ def event(request, event_id):
     return Response(coach_event_json(found))
 
 
+def tell_signed_up(event, kind, actor):
+    """Tells everyone going to the event (or a youth's parents) and whoever signed them up, except actor."""
+    people = set()
+    for signup in event.signups.select_related('person', 'signed_up_by'):
+        people.update(told_about(signup.person))
+        people.add(signup.signed_up_by)
+    people.discard(actor)
+    Notification.objects.bulk_create([Notification(user=u, kind=kind, coach_event=event) for u in people])
+
+
+@api_view(['POST'])
+@coaches_only
+def cancel_event(request, event_id):
+    """Cancels an event: it stays on everyone's calendars, marked canceled, and its time is free again. Everyone signed
+    up keeps their spot on the list, so the coach knows who to refund, and is told if it hasn't happened yet."""
+    found = CoachEvent.objects.filter(coach=request.user, pk=event_id).select_related('location').first()
+    if found is None:
+        return error('No such event.', status.HTTP_404_NOT_FOUND)
+    if found.canceled:
+        return error('It was already canceled.')
+    found.canceled_at = timezone.now()
+    found.save()
+    if found.date >= date.today():
+        tell_signed_up(found, Notification.Kind.EVENT_CANCELED, request.user)
+    return Response(coach_event_json(found))
+
+
+@api_view(['POST'])
+@coaches_only
+def restore_event(request, event_id):
+    """Puts a canceled event back on, with the same people signed up, and tells them if it hasn't happened yet."""
+    found = CoachEvent.objects.filter(coach=request.user, pk=event_id).select_related('location').first()
+    if found is None:
+        return error('No such event.', status.HTTP_404_NOT_FOUND)
+    if not found.canceled:
+        return error("It isn't canceled.")
+    found.canceled_at = None
+    found.save()
+    if found.date >= date.today():
+        tell_signed_up(found, Notification.Kind.EVENT_RESTORED, request.user)
+    return Response(coach_event_json(found))
+
+
 def event_page_json(event, user):
     """What the event's sign-up page shows. With a user, also who they can sign up and whether they are, and for the
     event's coach, everyone who's signed up."""
@@ -396,6 +469,7 @@ def event_page_json(event, user):
     }
     if data['youRun']:
         data['signups'] = [s.to_json() for s in all_signups]
+        data |= coach_extras(event, all_signups)
     if user.is_authenticated:
         data['people'] = [
             {
@@ -450,6 +524,8 @@ def event_signups(request, event_id):
         if person == request.user and not person.answers_for_self:
             return error('Ask a parent to sign you up.', status.HTTP_403_FORBIDDEN)
         name = person.first_name or 'They'
+        if found.canceled:
+            return error('This event was canceled.')
         if found.date < date.today():
             return error('This event has already happened.')
         if found.signups.filter(person=person).exists():
@@ -471,24 +547,34 @@ def event_signups(request, event_id):
 def my_schedule(request):
     """GET ?start=YYYY-MM-DD&end=YYYY-MM-DD (default: the next year): {events, teamEvents}. events are the ones you,
     and the youth players you're a parent of, are signed up for; people says who's going. teamEvents are the
-    practices, games, and other events of the teams you're all on or run, canceled ones included; people says who
-    on the team is yours."""
-    start = parse_date(request.query_params.get('start')) or date.today()
-    end = parse_date(request.query_params.get('end')) or start + timedelta(days=366)
-    if not start <= end <= start + timedelta(days=MAX_SCHEDULE_DAYS):
-        return error(f'Send a start and end at most {MAX_SCHEDULE_DAYS} days apart.')
+    practices, games, and other events of the teams you're all on or run; people says who on the team is yours. Both
+    include canceled ones. With ?canceled=1, only the canceled ones, from a year ago to a year from now."""
+    canceled_only = bool(request.query_params.get('canceled'))
+    if canceled_only:
+        start, end = date.today() - timedelta(days=366), date.today() + timedelta(days=366)
+    else:
+        start = parse_date(request.query_params.get('start')) or date.today()
+        end = parse_date(request.query_params.get('end')) or start + timedelta(days=366)
+        if not start <= end <= start + timedelta(days=MAX_SCHEDULE_DAYS):
+            return error(f'Send a start and end at most {MAX_SCHEDULE_DAYS} days apart.')
     people = family(request.user)
     user = request.user
+    signed_up = family_signups(user, people, start, end)
+    team_events = family_team_event_list(user, people, start, end)
+    if canceled_only:
+        signed_up = [found for found in signed_up if found[0].canceled]
+        team_events = [found for found in team_events if found[0].canceled]
     return Response({
-        'events': [signed_up_json(event, signups, user) for event, signups in family_signups(user, people, start, end)],
-        'teamEvents': [family_team_event_json(*found, user) for found in family_team_event_list(user, people, start, end)],
+        'events': [signed_up_json(event, signups, user) for event, signups in signed_up],
+        'teamEvents': [family_team_event_json(*found, user) for found in team_events],
     })
 
 
 @api_view(['DELETE'])
 def event_signup(request, event_id, signup_id):
     """Cancels a signup. The event's coach, whoever signed them up, the person, or their parents can, but a youth
-    only if their parents let them sign up themselves."""
+    only if their parents let them sign up themselves. It's kept as a CanceledSignup for the coach, who's told unless
+    they removed them."""
     found = EventSignup.objects.filter(pk=signup_id, event_id=event_id).select_related('event', 'person').first()
     allowed = found is not None and (
         request.user.id in (found.event.coach_id, found.signed_up_by_id, found.person_id)
@@ -498,5 +584,15 @@ def event_signup(request, event_id, signup_id):
         return error('No such signup.', status.HTTP_404_NOT_FOUND)
     if request.user.id not in (found.event.coach_id, found.signed_up_by_id) and not request.user.answers_for_self:
         return error('Ask a parent to cancel your spot.', status.HTTP_403_FORBIDDEN)
-    found.delete()
+    with transaction.atomic():
+        record = CanceledSignup.objects.create(
+            event=found.event, person=found.person, signed_up_by_id=found.signed_up_by_id,
+            signed_up_at=found.created_at, canceled_by=request.user,
+        )
+        found.delete()
+        if request.user.id != found.event.coach_id:
+            Notification.objects.create(
+                user_id=found.event.coach_id, kind=Notification.Kind.EVENT_SIGNUP_CANCELED,
+                coach_event=found.event, canceled_signup=record,
+            )
     return Response(status=status.HTTP_204_NO_CONTENT)

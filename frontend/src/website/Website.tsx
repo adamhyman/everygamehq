@@ -13,7 +13,7 @@ import { HELP_PATH, HelpScreen, helpSlugFromUrl, helpTitle } from './HelpScreen'
 import { HomeScreen, type Section } from './HomeScreen';
 import { InviteScreen } from './InviteScreen';
 import { LeagueManageScreen } from './LeagueManageScreen';
-import { LeagueScreen, LeaguesScreen } from './LeagueScreen';
+import { LeagueScreen } from './LeagueScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PersonScreen } from './PersonScreen';
 import { PhotosScreen } from './PhotosScreen';
@@ -30,7 +30,6 @@ const SECTION_PATHS: Record<Section, string> = {
   practice: '/practice',
   photos: '/photos',
   schedule: '/calendar',
-  leagues: '/leagues',
   notifications: '/notifications',
   account: '/account',
 };
@@ -41,7 +40,6 @@ const SECTION_TITLES: Record<Section, string | null> = {
   practice: 'Practice',
   photos: 'Photos',
   schedule: 'Calendar',
-  leagues: 'Leagues',
   notifications: 'Notifications',
   account: 'Account',
 };
@@ -54,6 +52,8 @@ function sectionFromUrl(): Section {
   if (path === '/schedule') return 'schedule';
   // Players became part of Account.
   if (path === '/players') return 'account';
+  // Leagues you run moved to the top of Teams.
+  if (path === '/leagues') return 'teams';
   return (Object.keys(SECTION_PATHS) as Section[]).find((key) => SECTION_PATHS[key] === path) ?? 'home';
 }
 
@@ -251,8 +251,7 @@ export default function Website() {
   else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} onUserChanged={setUser} goTo={goTo} />;
   else if (teamId !== null) page = <TeamScreen key={teamId} id={teamId} goTo={goTo} />;
   else if (view === 'teams') page = <TeamsScreen user={user} goTo={goTo} />;
-  else if (view === 'leagues' && user.leaguesRun?.length) page = <LeaguesScreen user={user} goTo={goTo} />;
-  else page = <HomeScreen user={user} unread={unread} open={show} />;
+  else page = <HomeScreen key={user.id} user={user} unread={unread} onUnreadChanged={onUnreadChanged} open={show} goTo={goTo} />;
 
   const navLink = (key: typeof view, label: string) => (
     <Pressable
@@ -330,7 +329,6 @@ export default function Website() {
                   {navLink('practice', 'Practice')}
                   {navLink('photos', 'Photos')}
                   {hasSchedule(user) && navLink('schedule', 'Calendar')}
-                  {!!user.leaguesRun?.length && navLink('leagues', 'Leagues')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
                   {navLink('account', 'Account')}
                   <Button label="Log out" kind="secondary" onPress={logOut} />

@@ -369,7 +369,10 @@ export type AppNotification = {
     | 'profile_photo_request'
     | 'profile_photo_answered'
     | 'junior_coach_request'
-    | 'junior_coach_answered';
+    | 'junior_coach_answered'
+    | 'event_signup_canceled'
+    | 'event_canceled'
+    | 'event_restored';
   read: boolean;
   createdAt: number;
   coachRequest: CoachRequest | null;
@@ -388,7 +391,12 @@ export type AppNotification = {
   teamMedia: TeamMediaNotice | null;
   pendingPhoto: { id: number; status: 'pending' | 'approved' | 'declined' | 'replaced'; youth: ApiUser; photo: string } | null;
   juniorCoachRequest: { id: number; status: 'pending' | 'approved' | 'declined' | 'canceled'; youth: ApiUser } | null;
+  coachEvent: CoachEventNotice | null;
+  canceledSignup: CanceledSignup | null;
 };
+
+// A coach's event, as a notification about it shows it.
+export type CoachEventNotice = { id: number; title: string; date: string; start: number; timezone: string; path: string; coachName: string };
 
 // An invite to be a youth's parent, as shown on Notifications. id is null once it can't be answered.
 export type ParentInviteNotice = {
@@ -919,14 +927,32 @@ export type CoachEvent = {
   taken: number;
   // Spots left; null for no limit.
   available: number | null;
-  status: 'open' | 'full';
+  status: 'open' | 'full' | 'canceled';
+  // The coach canceled it: it stays on calendars, crossed out. canceledAt is in milliseconds.
+  canceled: boolean;
+  canceledAt: number | null;
   // The website page where people sign up; null if the server doesn't know the website's address.
   signupUrl: string | null;
-  // Only in the coach's own list.
+  // Only for its coach: who's signed up, whose sign-ups were canceled, and whether it can still be deleted (nobody
+  // ever signed up) rather than canceled.
   signups?: EventSignup[];
+  cancellations?: CanceledSignup[];
+  canDelete?: boolean;
 };
 
 export type EventSignup = { id: number; personId: number; name: string; signedUpBy: string };
+
+// A sign-up someone canceled, or the coach removed (byCoach). Times are in milliseconds.
+export type CanceledSignup = {
+  id: number;
+  personId: number;
+  name: string;
+  signedUpBy: string;
+  signedUpAt: number;
+  canceledBy: string;
+  byCoach: boolean;
+  canceledAt: number;
+};
 
 export type EventFields = Pick<
   CoachEvent,
@@ -1136,7 +1162,11 @@ export const api = {
   answerTeamMedia: (id: number, answer: 'approve' | 'decline') => call<TeamMediaPage>(`/api/team-media/${id}/`, { answer }, 'PUT'),
   removeTeamMedia: (id: number) => call<TeamMediaPage>(`/api/team-media/${id}/`, undefined, 'DELETE'),
   rsvp: (eventId: number, playerId: number, answer: RsvpAnswer) => call<TeamSchedule>(`/api/team-events/${eventId}/rsvp/`, { playerId, answer }, 'PUT'),
-  events: (when: 'future' | 'past' = 'future') => call<CoachEvent[]>(when === 'past' ? '/api/events/?when=past' : '/api/events/'),
+  // Upcoming ones, the past ones, or every canceled one.
+  events: (when: 'future' | 'past' | 'canceled' = 'future') =>
+    call<CoachEvent[]>(when === 'future' ? '/api/events/' : `/api/events/?when=${when}`),
+  cancelEvent: (id: number) => call<CoachEvent>(`/api/events/${id}/cancel/`, {}),
+  restoreEvent: (id: number) => call<CoachEvent>(`/api/events/${id}/restore/`, {}),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
   editEvent: (id: number, fields: EventFields) => call<CoachEvent>(`/api/events/${id}/`, fields, 'PUT'),
   deleteEvent: (id: number) => call<void>(`/api/events/${id}/`, undefined, 'DELETE'),
@@ -1147,6 +1177,8 @@ export const api = {
     call<EventPage>(`/api/events/${eventId}/signups/`, { personId, confirmAge }),
   cancelSignup: (eventId: number, signupId: number) => call<void>(`/api/events/${eventId}/signups/${signupId}/`, undefined, 'DELETE'),
   mySchedule: (start: string, end: string) => call<MySchedule>(`/api/schedule/?start=${start}&end=${end}`),
+  // The canceled events and team events on your calendar, from a year ago to a year from now.
+  canceledSchedule: () => call<MySchedule>('/api/schedule/?canceled=1'),
   // personId: a child of yours, for theirs; left off for your own.
   calendarFeed: (personId?: number) => call<CalendarFeed>(`/api/calendar-feed/${personId ? `?person=${personId}` : ''}`),
   newCalendarFeed: (personId?: number) => call<CalendarFeed>('/api/calendar-feed/', personId ? { person: personId } : {}),
@@ -1165,7 +1197,9 @@ export const api = {
   answerGuardianRequest: (id: number, answer: 'accept' | 'deny') =>
     call<GuardianRequest>(`/api/guardian-requests/${id}/`, { answer }),
   cancelGuardianRequest: (id: number) => call<GuardianRequest>(`/api/guardian-requests/${id}/`, undefined, 'DELETE'),
-  notifications: () => call<{ notifications: AppNotification[]; unread: number }>('/api/notifications/'),
+  // waiting: only the requests still waiting for your answer.
+  notifications: (waiting = false) =>
+    call<{ notifications: AppNotification[]; unread: number }>(`/api/notifications/${waiting ? '?waiting=1' : ''}`),
   markNotificationsRead: () => call<void>('/api/notifications/read/', {}),
   friends: () => call<{ friends: Friend[]; sent: Friendship[] }>('/api/friends/'),
   // By username, or by id from a person's page.
@@ -1230,6 +1264,7 @@ export function agesLabel({ minAge, maxAge }: Pick<CoachEvent, 'minAge' | 'maxAg
 
 // "Open · 4 spots left", "Full", or just "Open" with no limit.
 export function spotsLabel(event: Pick<CoachEvent, 'status' | 'available'>) {
+  if (event.status === 'canceled') return 'Canceled';
   if (event.status === 'full') return 'Full';
   if (event.available === null) return 'Open';
   return `Open · ${event.available} ${event.available === 1 ? 'spot' : 'spots'} left`;

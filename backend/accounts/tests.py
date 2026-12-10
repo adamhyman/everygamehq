@@ -1305,6 +1305,14 @@ class ProfilePageAndCoachRequestTests(TestCase):
         self.assertEqual(self.ask().status_code, 400)
         self.assertEqual(self.answer(note['coachRequest']['id'], 'deny').status_code, 409)
 
+    def test_waiting_lists_only_requests_still_to_answer(self):
+        request_id = self.ask().data['id']
+        waiting = lambda: client_for(self.coach).get('/api/notifications/?waiting=1').data['notifications']
+        self.assertEqual([n['kind'] for n in waiting()], ['coach_request'])
+        self.answer(request_id, 'deny')
+        self.assertEqual(waiting(), [])
+        self.assertEqual(len(self.notifications(self.coach)['notifications']), 1)
+
     def test_coach_denies(self):
         request_id = self.ask().data['id']
         self.assertEqual(self.answer(request_id, 'deny').data['status'], 'denied')

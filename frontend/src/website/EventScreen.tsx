@@ -1,4 +1,4 @@
-// An event's sign-up page: /events/123, or /event/<link name> if the coach gave it one. Anyone can see it; logging in lets you sign up yourself or your children (coaches can't sign up the players they coach). Its coach can edit it here too.
+// An event's sign-up page: /events/123, or /event/<link name> if the coach gave it one. Anyone can see it; logging in lets you sign up yourself or your children (coaches can't sign up the players they coach). Its coach can edit, cancel, or delete it here too, and put a canceled one back on.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
@@ -81,6 +81,21 @@ export function EventScreen({
     run(person, () => api.cancelSignup(event.id, person.signupId!), `${person.isYou ? 'Your' : `${person.name}'s`} spot is cancelled.`);
   };
 
+  const restore = async () => {
+    if (!(await confirm(`Put ${event.title} on ${longDate(event.date)} back on? Everyone signed up is told.`, 'Put it back on'))) return;
+    setOpening(true);
+    setError(null);
+    try {
+      await api.restoreEvent(event.id);
+      setNote('Event back on. Everyone signed up was told.');
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setOpening(false);
+    }
+  };
+
   const startEditing = async () => {
     setOpening(true);
     setError(null);
@@ -131,8 +146,8 @@ export function EventScreen({
             coachZone={editing.coachZone}
             onSaved={saved}
             onCancel={() => setEditing(null)}
-            // The page is gone, so back to their calendar.
-            onDeleted={() => goTo('/calendar')}
+            // A deleted event's page is gone, so back to their calendar.
+            onEnded={(how) => (how === 'deleted' ? goTo('/calendar') : saved('Event canceled. Everyone signed up was told.'))}
           />
         </Card>
       ) : (
@@ -153,7 +168,11 @@ export function EventScreen({
           {!!event.description && <Text style={[line, { color: t.text, marginTop: 12 }]}>{event.description}</Text>}
           {event.youRun && (
             <View style={{ flexDirection: 'row', marginTop: 16 }}>
-              <Button label="Edit this event" kind="secondary" onPress={startEditing} busy={opening} />
+              {event.canceled ? (
+                <Button label="Put it back on" kind="secondary" onPress={restore} busy={opening} />
+              ) : (
+                <Button label="Edit this event" kind="secondary" onPress={startEditing} busy={opening} />
+              )}
             </View>
           )}
         </Card>
@@ -172,7 +191,9 @@ export function EventScreen({
           />
         </Card>
       )}
-      {event.past ? (
+      {event.canceled ? (
+        <Message kind="info" text={`${event.coachName} canceled this event.`} />
+      ) : event.past ? (
         <Message kind="info" text="This event has already happened." />
       ) : !user || !event.people ? (
         <AuthScreen onSignedIn={onSignedIn} intro="Log in or create an account to sign up." />
