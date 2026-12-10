@@ -1,0 +1,412 @@
+// The Help articles, at /help/<slug>. Each says how to do one thing on EveryGameHQ, in the words the site's buttons use.
+// In the text, **Button name** is shown in bold, and [words](/help/other-article) links to another page of the site.
+// Each heading can be linked to: /help/calendar-app#android-phones opens that article at "Android phones".
+
+export type HelpAudience = 'parents' | 'coaches' | 'players';
+
+export type HelpBlock =
+  | { h: string }
+  | { p: string }
+  // Numbered steps.
+  | { steps: string[] }
+  // A bulleted list.
+  | { list: string[] }
+  // A tip or warning, set apart from the rest.
+  | { tip: string };
+
+export type HelpArticle = {
+  slug: string;
+  title: string;
+  summary: string;
+  for: HelpAudience[];
+  body: HelpBlock[];
+};
+
+export const HELP_AUDIENCES: { key: HelpAudience; label: string }[] = [
+  { key: 'parents', label: 'Parents' },
+  { key: 'coaches', label: 'Coaches' },
+  { key: 'players', label: 'Players' },
+];
+
+const EVERYONE: HelpAudience[] = ['parents', 'coaches', 'players'];
+
+export const HELP_ARTICLES: HelpArticle[] = [
+  {
+    slug: 'getting-started',
+    title: 'Create an account and log in',
+    summary: 'Sign up as a player, parent, or coach, and log in with a code instead of a password.',
+    for: EVERYONE,
+    body: [
+      { p: 'EveryGameHQ has no passwords. Each time you log in, we send a 6-digit code to your phone or email.' },
+      { h: 'Create an account' },
+      {
+        steps: [
+          'Go to everygamehq.com and choose **Don\'t have an account? Create one**.',
+          'Pick what best describes you: **Player**, **Parent / Guardian**, or **Coach**. You can add more roles later on your Account page.',
+          'Enter your name, date of birth, and phone number, then choose **Send me a code**.',
+          'Type the code we text you and choose **Finish signing up**.',
+        ],
+      },
+      {
+        tip: 'Players 14 and under can\'t make their own account. A parent or guardian signs up first and then adds them. The sign-up page offers a link the player can text to their parent.',
+      },
+      { h: 'Log in' },
+      {
+        steps: [
+          'Enter your email or phone number and choose **Send me a code**.',
+          'Type the 6-digit code and choose **Log in**.',
+        ],
+      },
+      { tip: 'Codes can take a minute to arrive. If an email code doesn\'t show up, check your spam folder, or choose **Send a new code**.' },
+      { h: 'Next steps' },
+      {
+        list: [
+          'Parents: [add your child](/help/add-your-child).',
+          'Coaches: [set your hours and locations](/help/coach-availability) or [make a team](/help/make-a-team).',
+          'Everyone: [add your calendar to your phone](/help/calendar-app).',
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'add-your-child',
+    title: 'Add your child or a youth player',
+    summary: 'Add a player under 18 to your account so you can manage their schedule, sign-ups, and photos.',
+    for: ['parents', 'coaches'],
+    body: [
+      { p: 'Youth players don\'t sign up themselves. A parent, guardian, or coach adds them, and then manages their account until they\'re 18.' },
+      {
+        steps: [
+          'Go to **Account**.',
+          'Choose **+ Add a youth player**.',
+          'Coaches: check whether you\'re their **Coach**, **Family (parent or guardian)**, or both. Parents: pick how you\'re related to them.',
+          'Enter their first name, last name, and date of birth.',
+          'Optionally, give them a username (for their own player page), and their own email or phone.',
+          'Choose **Add player**.',
+        ],
+      },
+      { p: 'They now appear in your list of players on the Account page. Pick their name to edit their profile, see who follows them, and more.' },
+      {
+        tip: 'If you\'re a coach adding a player, invite their parent or guardian next. Once a parent joins, they take over the player\'s profile. See [invite a parent or guardian](/help/invite-a-parent).',
+      },
+      { h: 'Letting your child use the app' },
+      {
+        p: 'Parents can make a one-time login link so a child can use EveryGameHQ on their own phone. On the Account page, pick your child, then under **Log Sam in on their device** (with your child\'s name), choose **Make a login link**. The link works once and expires after 7 days.',
+      },
+      { h: 'Removing a player' },
+      { p: 'Pick the player, then choose **Remove from my players**. Their stats stay on their account. If they have other parents or guardians, those people are told.' },
+    ],
+  },
+  {
+    slug: 'invite-a-parent',
+    title: 'Invite another parent or guardian',
+    summary: 'Give a co-parent, grandparent, or guardian access to your child\'s account.',
+    for: ['parents', 'coaches'],
+    body: [
+      { p: 'Each parent or guardian who accepts an invite can see the child\'s schedule and stats, sign them up for events, and manage their account.' },
+      {
+        steps: [
+          'Go to **Account** and pick the child.',
+          'Under **Invite a parent or guardian**, choose how they\'re related to your child.',
+          'Enter their email or phone number and choose **Invite**.',
+          'An email invite is sent for you. For a phone number, choose **Copy message** or **Open in Messages** and send the text from your own phone.',
+        ],
+      },
+      { p: 'Invites that haven\'t been accepted yet are listed under **Waiting to accept**, where you can send one again or cancel it.' },
+      {
+        tip: 'A coach can invite a player\'s parent only until the player has a parent or guardian on EveryGameHQ. After that, the family invites anyone else.',
+      },
+      { h: 'Players who run their own account' },
+      {
+        p: 'Players under 19 who have their own account can ask someone to be their parent or guardian. On **Account**, under **Parents and guardians**, they pick how the person is related to them, enter that person\'s username, and choose **Send invitation**.',
+      },
+    ],
+  },
+  {
+    slug: 'calendar-app',
+    title: 'See your schedule in Google, Apple, or Outlook Calendar',
+    summary: 'Subscribe once and your practices, games, and events show up in your phone\'s calendar.',
+    for: EVERYONE,
+    body: [
+      { p: 'Your EveryGameHQ calendar has its own private link. Add it to your calendar app once, and new events and changes appear there by themselves.' },
+      { h: 'Find your calendar link' },
+      {
+        list: [
+          'Players and parents: go to **Calendar**, then **Settings**. A parent\'s link already includes their children\'s schedules.',
+          'Coaches: go to **Calendar**. The link is on the **Availability** tab, under **Add to your calendar app**.',
+          'A link with only one child\'s schedule, for that child\'s own phone: go to **Account**, pick the child, and find **A calendar link just for Sam** (with your child\'s name).',
+        ],
+      },
+      { h: 'Apple Calendar (iPhone, iPad, Mac) or Outlook' },
+      { p: 'Choose **Apple or Outlook Calendar**. Your device asks whether to subscribe. Say yes.' },
+      { h: 'Google Calendar' },
+      { p: 'Choose **Google Calendar**. Google Calendar opens with the link filled in. Choose **Add**.' },
+      { h: 'Android phones' },
+      {
+        p: 'Use the **Google Calendar** button. The Google Calendar app on Android can\'t add a calendar from a link, so do this on a computer, signed in to the same Google account. The calendar then shows up in the app on your phone. If it doesn\'t, open the Google Calendar app, go to Settings, pick the EveryGameHQ calendar, and turn on **Sync**.',
+      },
+      { tip: 'No computer handy? In your phone\'s browser, turn on **Desktop site** before choosing the Google Calendar button.' },
+      { h: 'How quickly changes show up' },
+      {
+        p: 'Apple and Outlook check for changes about every hour. Google can take up to a day. Last-minute changes, like a cancelled practice, also come as notifications on EveryGameHQ, so check there too.',
+      },
+      { h: 'Keep the link private' },
+      {
+        p: 'Anyone with the link can see the schedule, so only share it with family. If it gets shared by mistake, choose **Get a new link**. The old link stops working, so add the new one to your calendar app again.',
+      },
+    ],
+  },
+  {
+    slug: 'team-schedule',
+    title: 'Say who\'s coming to practices and games',
+    summary: 'Answer Going, Maybe, or Can\'t go for each of your team\'s events.',
+    for: ['parents', 'players'],
+    body: [
+      {
+        steps: [
+          'Go to **Teams** and open the team.',
+          'In **Schedule**, find the practice or game.',
+          'Choose **Going**, **Maybe**, or **Can\'t go**.',
+        ],
+      },
+      { p: 'Your team\'s coaches see everyone\'s answers. You\'re told when an event is added, moved, or cancelled.' },
+      { tip: 'Your team\'s events are also on your **Calendar**, and in your phone\'s calendar if you [subscribe to it](/help/calendar-app).' },
+      { h: 'Joining a team' },
+      { p: 'When a coach invites your child to a team, an invitation shows on the team\'s page. Choose **Say yes** or **No thanks**.' },
+    ],
+  },
+  {
+    slug: 'event-sign-up',
+    title: 'Sign up for a coach\'s event',
+    summary: 'Save a spot at a clinic, camp, or class for yourself or your children.',
+    for: ['parents', 'players'],
+    body: [
+      { p: 'Coaches share a link to each event\'s page. Anyone can see the page. You log in to sign up.' },
+      {
+        steps: [
+          'Open the event link the coach sent you, or find the event on the coach\'s page.',
+          'Log in if you aren\'t already.',
+          'Under **Who\'s going?**, choose **Sign up** next to yourself or each child who\'s going.',
+        ],
+      },
+      { p: 'To give up a spot, choose **Cancel** next to that person.' },
+      {
+        list: [
+          'If the event is for certain ages and we don\'t know a child\'s date of birth, you\'re asked to confirm they\'ll be the right age.',
+          'When every spot is taken, the page says the event is full.',
+          'Youth players ask a parent to sign them up, unless their parent has let them sign up on their own.',
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'ask-a-coach',
+    title: 'Ask a coach to coach your child',
+    summary: 'Connect your child with a coach so the coach can see their schedule and record their practice.',
+    for: ['parents'],
+    body: [
+      {
+        steps: [
+          'If you haven\'t yet, [add your child](/help/add-your-child) on your Account page.',
+          'Open the coach\'s page. The coach can send you its address, which looks like everygamehq.com/coach/their-username.',
+          'Choose **Ask to coach** next to your child.',
+        ],
+      },
+      { p: 'The coach answers on their Notifications page, and you\'re told what they decide. Until then, you can choose **Take back**.' },
+    ],
+  },
+  {
+    slug: 'coach-availability',
+    title: 'Set your coaching hours, locations, and days off',
+    summary: 'Tell families where and when you coach. Change single days when plans change.',
+    for: ['coaches'],
+    body: [
+      { p: 'Everything here is on your **Calendar** page. Times are in your time zone, which is shown at the top of the page.' },
+      { h: 'Set it up once' },
+      { p: 'On the **Settings** tab:' },
+      {
+        list: [
+          '**Locations**: the gyms, fields, and courts where you coach.',
+          '**Travel time**: how long it takes to get between your locations.',
+          '**Weekly hours**: the hours you\'re usually available each day of the week, and where. Choose **Save weekly hours**.',
+          '**Days off**: the holidays you don\'t work. Choose **Save days off**.',
+        ],
+      },
+      { h: 'Change a single day' },
+      {
+        steps: [
+          'On the **Availability** tab, pick the date.',
+          'Change the hours and choose **Save this date**, or choose **Unavailable all day**.',
+          'To undo a change, choose **Use usual hours**.',
+        ],
+      },
+      { tip: 'Switch between **Month** and **Week** views at the top of the calendar.' },
+    ],
+  },
+  {
+    slug: 'coach-events',
+    title: 'Create an event that families can sign up for',
+    summary: 'Run clinics, camps, and classes with a sign-up page you can share.',
+    for: ['coaches'],
+    body: [
+      {
+        steps: [
+          'Go to **Calendar** and the **Events** tab.',
+          'Choose **+ Add an event**.',
+          'Give it a title, date, and time, and pick one of your locations or a new place.',
+          'Optionally, set the number of people, reserved spots, the youngest and oldest ages, and a description.',
+          'Save the event.',
+        ],
+      },
+      {
+        p: 'Each event has its own page for families to sign up. Give it a **Link name** for an easy address, like everygamehq.com/event/summer-camp, and share that link.',
+      },
+      { h: 'See who signed up, or make changes' },
+      { p: 'Open the event\'s page to see everyone signed up. Choose **Edit this event** to change it, or **Delete event** to remove it.' },
+      { tip: 'You can\'t sign up the players you coach yourself. Their families do that.' },
+    ],
+  },
+  {
+    slug: 'make-a-team',
+    title: 'Make a team and keep its schedule',
+    summary: 'Create your team, invite players and coaches, and add practices and games.',
+    for: ['coaches'],
+    body: [
+      { h: 'Make the team' },
+      {
+        steps: [
+          'Go to **Teams**.',
+          'Under **Your own team**, choose **Make a team**.',
+          'Enter the team\'s name and choose **Make the team**.',
+        ],
+      },
+      { h: 'Add players and coaches' },
+      {
+        list: [
+          'Under **Add players**, choose **Invite** next to players you coach, or invite someone else by their email or username. Families answer the invite, and each player joins once they say yes.',
+          'Under **Coaches**, choose **Add a coach or team manager**.',
+        ],
+      },
+      { h: 'Add practices and games' },
+      {
+        steps: [
+          'In the team\'s **Schedule**, choose **Add an event**.',
+          'Pick **Practice**, **Game**, or **Other**, and fill in the date, time, and place. For a game, you can add the opponent and whether it\'s home or away.',
+          'To repeat it, set **Repeat every week until**.',
+        ],
+      },
+      {
+        p: 'The team is told about new events, changes to when or where, and cancellations. Each event shows how many players are going, maybe, or can\'t go.',
+      },
+      { h: 'Team settings and photos' },
+      {
+        p: 'The team\'s **Settings** tab has its name, where it plays, and its photo. Photos and videos that families add to the team\'s page wait for a coach to choose **Approve** before the team sees them.',
+      },
+    ],
+  },
+  {
+    slug: 'photos',
+    title: 'Share photos and videos',
+    summary: 'Upload photos and videos, tag players and coaches, and approve tags of your children.',
+    for: EVERYONE,
+    body: [
+      {
+        steps: [
+          'Go to **Photos** and choose **Choose a photo or video**. Photos can be up to 15 MB and videos up to 100 MB.',
+          'Add a caption if you like.',
+          'Under **Tag people**, pick who\'s in it. You can tag yourself, your children, players you coach, your children\'s coaches, and your friends.',
+          'Choose **Upload**.',
+        ],
+      },
+      { p: 'A tag shows once the person accepts it on their Notifications page. For a youth player, their parent accepts it.' },
+      {
+        list: [
+          'Anyone with a photo\'s link can see it.',
+          'A youth player\'s uploads wait for a parent to approve them.',
+          'To take down your own upload, choose **Delete**.',
+          'If a photo of you or your child is inappropriate, choose **Report as abuse**. It\'s hidden while we review it.',
+        ],
+      },
+      { tip: 'To share with just your team, add photos on the team\'s page instead. A coach approves them first.' },
+    ],
+  },
+  {
+    slug: 'notifications',
+    title: 'Notifications and requests',
+    summary: 'Where you answer requests and hear about changes.',
+    for: EVERYONE,
+    body: [
+      { p: 'The **Notifications** page lists things waiting for your answer, and news about what you asked for. The number next to **Notifications** at the top of the site shows how many are new.' },
+      { p: 'Things you might answer there:' },
+      {
+        list: [
+          'A parent asking you to coach their child.',
+          'A player asking you to be their parent or guardian.',
+          'An invite to follow a youth player you were listed as the parent of.',
+          'Friend requests, and tags in photos.',
+          'A youth player\'s requests, such as friend requests or to become a Junior Coach, which their parent answers.',
+        ],
+      },
+      { tip: 'Parents get and answer their children\'s notifications.' },
+    ],
+  },
+  {
+    slug: 'your-page-and-friends',
+    title: 'Your player page and friends',
+    summary: 'Pick a username for your own public page, and add friends.',
+    for: ['players', 'coaches'],
+    body: [
+      { h: 'Your page' },
+      {
+        p: 'Pick a username on your **Account** page, under **Profile**, and you get your own page: everygamehq.com/player/your-username for players, or /coach/your-username for coaches. It shows photos and videos you\'re tagged in, and a coach\'s upcoming events. Share it so people can find you.',
+      },
+      { h: 'Friends' },
+      {
+        list: [
+          'On **Account**, under **Friends**, enter someone\'s username and choose **Send request**. Or choose **Add friend** on their page.',
+          'Friends can tag each other in photos.',
+          'A youth player\'s friend requests wait for a parent\'s OK, and requests to a youth player go to their parents.',
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'growing-up',
+    title: 'Junior Coach at 16, your own account at 18',
+    summary: 'How youth players start coaching and take over their own account.',
+    for: ['players', 'parents'],
+    body: [
+      { h: 'Become a Junior Coach (16 and older)' },
+      {
+        p: 'On **Account**, choose **Ask to be a Junior Coach**. A parent approves it. Junior Coaches can coach younger players whose parents ask them to. They, or their parent, can turn it off at any time.',
+      },
+      { h: 'Switch to your own adult account (18 and older)' },
+      { p: 'You need a verified email or phone number. If you don\'t have one, ask a parent to add your email, then verify it on your Account page.' },
+      {
+        steps: [
+          'On **Account**, choose **Switch to an adult account**.',
+          'Check what you are: player, parent, coach, or more than one.',
+          'Save.',
+        ],
+      },
+      {
+        p: 'Once you have an adult account, you decide who follows you. Under **Following you**, you can remove a parent or guardian. Your calendar link is replaced when you switch, so add the new one to your calendar app.',
+      },
+    ],
+  },
+];
+
+export const helpArticle = (slug: string) => HELP_ARTICLES.find((a) => a.slug === slug);
+
+// The words of an article, for searching.
+export function helpText(article: HelpArticle) {
+  const parts = [article.title, article.summary];
+  for (const b of article.body) {
+    if ('h' in b) parts.push(b.h);
+    else if ('p' in b) parts.push(b.p);
+    else if ('tip' in b) parts.push(b.tip);
+    else if ('steps' in b) parts.push(...b.steps);
+    else parts.push(...b.list);
+  }
+  return parts.join(' ').replace(/\*\*|\[|\]\([^)]*\)/g, '').toLowerCase();
+}

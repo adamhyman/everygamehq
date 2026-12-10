@@ -18,8 +18,9 @@ MAX_PIXELS = 60_000_000
 JPEG_QUALITY = 85
 
 
-def prepare_photo(file):
-    """(bytes, content type, file extension) for an uploaded photo. Raises ValueError if it can't be read."""
+def prepare_photo(file, max_side=MAX_SIDE):
+    """(bytes, content type, file extension) for an uploaded photo, at most max_side pixels on its longest side.
+    Raises ValueError if it can't be read."""
     try:
         image = Image.open(file)
         if image.width * image.height > MAX_PIXELS:
@@ -29,10 +30,10 @@ def prepare_photo(file):
             return file.read(), 'image/gif', 'gif'
         source_format = image.format
         # Only loads what's needed for the smaller size, for JPEGs. Other kinds ignore it.
-        image.draft('RGB', (MAX_SIDE, MAX_SIDE))
+        image.draft('RGB', (max_side, max_side))
         icc_profile = image.info.get('icc_profile')
         image = ImageOps.exif_transpose(image)
-        image.thumbnail((MAX_SIDE, MAX_SIDE))
+        image.thumbnail((max_side, max_side))
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as e:
         raise ValueError("That photo couldn't be read. Try saving it as a JPEG first.") from e
 

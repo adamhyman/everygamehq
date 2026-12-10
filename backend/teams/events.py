@@ -19,7 +19,7 @@ from scheduling.models import CoachLocation
 from scheduling.views import parse_date, text_field
 
 from .models import Team, TeamEvent, TeamEventRsvp
-from .views import can_see, error, family_and_self, manages
+from .views import archived, can_see, error, family_and_self, manages
 
 # A repeating event is added at most this many weeks ahead.
 MAX_REPEATS = 52
@@ -96,6 +96,8 @@ def event_json(event, user, players, answers, keeper):
     for rsvp in answers.values():
         counts[rsvp.answer] += 1
     mine = set(family_and_self(user))
+    if not user.answers_for_self:
+        mine.discard(user.pk)
     data = {
         'id': event.id,
         'kind': event.kind,
@@ -136,12 +138,14 @@ def schedule_json(team, user, past=False):
         rsvps.setdefault(rsvp.event_id, {})[rsvp.player_id] = rsvp
     keeper = schedules(user, team)
     data = {
-        'youSchedule': keeper,
+        # Nobody changes an archived team's schedule or answers for its events.
+        'youSchedule': keeper and not team.archived_at,
+        'archived': team.archived_at is not None,
         # Where the team plays: its events' time zone, unless one says otherwise.
         'timezone': team.timezone,
         'events': [event_json(e, user, players, rsvps.get(e.id, {}), keeper) for e in events],
     }
-    if keeper:
+    if data['youSchedule']:
         data['places'] = saved_places(team, user)
     return data
 
@@ -178,6 +182,8 @@ def team_events(request, team_id):
         return Response(schedule_json(found, request.user, past=request.query_params.get('past') == '1'))
     if not schedules(request.user, found):
         return error("Only the team's coaches and manager can change its schedule.", status.HTTP_403_FORBIDDEN)
+    if refused := archived(found):
+        return refused
     event = TeamEvent(team=found, created_by=request.user)
     try:
         apply_event(event, request.data)
@@ -224,6 +230,8 @@ def team_event(request, event_id):
     team = found.team
     if not schedules(request.user, team):
         return error("Only the team's coaches and manager can change its schedule.", status.HTTP_403_FORBIDDEN)
+    if refused := archived(team):
+        return refused
     upcoming = found.date >= timezone.localdate()
     if request.method == 'DELETE':
         if found.canceled:
@@ -255,6 +263,8 @@ def team_timezone(request, team_id):
         return refused
     if not schedules(request.user, found):
         return error("Only the team's coaches and manager can change its schedule.", status.HTTP_403_FORBIDDEN)
+    if refused := archived(found):
+        return refused
     try:
         found.timezone = check_timezone(request.data.get('timezone'))
     except ValueError as e:
@@ -267,14 +277,18 @@ def team_timezone(request, team_id):
 
 @api_view(['PUT'])
 def rsvp(request, event_id):
-    """PUT {playerId, answer (going, maybe, or not_going)}: a player's family, or an adult player, says whether they're
-    coming. Not for canceled or past events."""
+    """PUT {playerId, answer (going, maybe, or not_going)}: a player's family, an adult player, or a youth player
+    their parents let RSVP (canRsvp) says whether they're coming. Not for canceled or past events."""
     found, refused = find_event(request, event_id)
     if refused:
         return refused
     player = next((p for p in players_on(found.team) if p.id == parse_id(request.data.get('playerId'))), None)
-    if player is None or request.user not in family_of(player):
+    if player == request.user and not player.answers_for_self:
+        return error('Ask a parent to answer for you.', status.HTTP_403_FORBIDDEN)
+    if player is None or (player != request.user and request.user not in family_of(player)):
         return error('You can answer for yourself, or your children on the team.', status.HTTP_403_FORBIDDEN)
+    if refused := archived(found.team):
+        return refused
     answer = request.data.get('answer')
     if answer not in TeamEventRsvp.Answer.values:
         return error('Answer going, maybe, or not going.')

@@ -266,7 +266,8 @@ function TeamZone({ teamId, zone, onSaved }: { teamId: number; zone: string; onS
   );
 }
 
-export function TeamSchedule({ teamId }: { teamId: number }) {
+// zoneInSettings: where the team plays is changed in its Settings tab (a coach's own team), not here.
+export function TeamSchedule({ teamId, zoneInSettings = false }: { teamId: number; zoneInSettings?: boolean }) {
   const { t } = useTheme();
   const [past, setPast] = useState(false);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
@@ -314,7 +315,7 @@ export function TeamSchedule({ teamId }: { teamId: number }) {
   const row = { paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 4 };
 
   const card = (e: TeamEvent) => {
-    const upcoming = !past && !e.canceled;
+    const upcoming = !past && !e.canceled && !schedule!.archived;
     const { going, maybe, not_going: notGoing, none } = e.counts;
     return (
       <View key={e.id} style={[row, e.canceled && { opacity: 0.6 }]}>
@@ -393,9 +394,12 @@ export function TeamSchedule({ teamId }: { teamId: number }) {
         />
         {schedule?.youSchedule && editing !== 'new' && !past && <Button label="Add an event" onPress={() => setEditing('new')} />}
       </View>
-      {schedule?.youSchedule && (
-        <TeamZone teamId={teamId} zone={schedule.timezone} onSaved={(next) => saved(next, `Saved. Times are in ${zoneName(next.timezone)}.`)} />
-      )}
+      {schedule?.youSchedule &&
+        (zoneInSettings ? (
+          <Text style={{ color: t.mutedStrong, marginBottom: 8 }}>The team plays in {zoneName(schedule.timezone)}. You can change it in Settings.</Text>
+        ) : (
+          <TeamZone teamId={teamId} zone={schedule.timezone} onSaved={(next) => saved(next, `Saved. Times are in ${zoneName(next.timezone)}.`)} />
+        ))}
       {editing === 'new' && schedule && (
         <EventForm teamId={teamId} teamZone={schedule.timezone} places={schedule.places ?? []} onSaved={saved} onCancel={() => setEditing(null)} />
       )}

@@ -16,6 +16,7 @@ import {
   fullName,
   LEAGUE_GENDERS,
   leaguePath,
+  mediaUrl,
   mediumDate,
   placementValue,
   showCurrentLeagueAddress,
@@ -83,7 +84,7 @@ function SignUpForm({
     return (
       <View style={{ marginTop: 12, gap: 8 }}>
         <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>
-          Everyone you can sign up is already signed up. To sign up a child, add them on the Players page first.
+          Everyone you can sign up is already signed up. To sign up a child, add them on your Account page first.
         </Text>
         <View style={{ flexDirection: 'row' }}>
           <Button label="Close" kind="secondary" onPress={onCancel} />
@@ -166,7 +167,7 @@ function SignUpForm({
         </>
       )}
 
-      {missingYouthBirthDate && <Message text={`Add ${name}'s date of birth on the Players page first, so we can find their division.`} />}
+      {missingYouthBirthDate && <Message text={`Add ${name}'s date of birth on your Account page first, so we can find their division.`} />}
       {asksBirthDate && (
         <Field label="Your date of birth" value={birthDate} onChangeText={(v) => setBirthDate(typeDate(v))} placeholder="MM/DD/YYYY" inputMode="numeric" />
       )}
@@ -365,7 +366,7 @@ export function LeagueScreen({
       <Card>
         {!!league.photo && (
           <Image
-            source={{ uri: league.photo }}
+            source={{ uri: mediaUrl(league.photo) }}
             resizeMode="contain"
             style={{ width: '100%', height: 260, borderRadius: 8, backgroundColor: t.chip, marginBottom: 12 }}
             accessibilityLabel={`Photo of ${league.name}`}
@@ -392,7 +393,7 @@ export function LeagueScreen({
         const mine = (league.yourRegistrations ?? []).filter((r) => r.seasonId === season.id);
         const left = (league.youCanRegister ?? []).filter((p) => !mine.some((r) => r.player.id === p.id));
         const canSignUp = season.registrationOpen && season.divisions.length > 0;
-        const eligible = ownTeams.filter((team) => team.yourRole === 'head_coach' && !team.league && team.sport === league.sport);
+        const eligible = ownTeams.filter((team) => team.yourRole === 'head_coach' && !team.league && !team.archived && team.sport === league.sport);
         return (
           <Card key={season.id} title={season.name}>
             <Text style={{ color: t.text }}>{seasonDates(season)}</Text>

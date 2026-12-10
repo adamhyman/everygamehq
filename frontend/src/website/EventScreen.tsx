@@ -1,11 +1,11 @@
-// An event's sign-up page: /events/123, or /event/<link name> if the coach gave it one. Anyone can see it; logging in lets you sign up yourself or your children (coaches can't sign up the players they coach).
+// An event's sign-up page: /events/123, or /event/<link name> if the coach gave it one. Anyone can see it; logging in lets you sign up yourself or your children (coaches can't sign up the players they coach). Its coach can edit it here too.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { agesLabel, api, ApiError, type ApiUser, type EventPage } from './api';
+import { activeSports, agesLabel, api, ApiError, type ApiUser, type CoachLocation, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
-import { longDate, StatusBadge, timeLabel } from './CoachScheduleScreen';
+import { EventForm, EventSignups, longDate, StatusBadge, timeLabel } from './CoachScheduleScreen';
 import { zoneName } from './timezones';
 import { Button, Card, confirm, Message } from './ui';
 
@@ -17,21 +17,28 @@ export function EventScreen({
   eventKey,
   user,
   onSignedIn,
+  goTo,
 }: {
   // The id, or the link name.
   eventKey: number | string;
   user: ApiUser | null;
   onSignedIn: (user: ApiUser) => void;
+  goTo: (path: string) => void;
 }) {
   const { t } = useTheme();
   const [event, setEvent] = useState<EventPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
+  // The coach's places and time zone, which the form needs, while they edit the event.
+  const [editing, setEditing] = useState<{ locations: CoachLocation[]; coachZone: string } | null>(null);
+  const [opening, setOpening] = useState(false);
+  // The address the page loads from. Changing the event's link name changes it.
+  const [pageKey, setPageKey] = useState(eventKey);
 
   const load = useCallback(() => {
-    api.eventPage(eventKey).then(setEvent, (e) => setError(errorText(e)));
-  }, [eventKey]);
+    api.eventPage(pageKey).then(setEvent, (e) => setError(errorText(e)));
+  }, [pageKey]);
 
   // Again after logging in, to get who you can sign up.
   useEffect(load, [load, user?.id]);
@@ -74,34 +81,112 @@ export function EventScreen({
     run(person, () => api.cancelSignup(event.id, person.signupId!), `${person.isYou ? 'Your' : `${person.name}'s`} spot is cancelled.`);
   };
 
+  const startEditing = async () => {
+    setOpening(true);
+    setError(null);
+    setNote(null);
+    try {
+      const [schedule, locations] = await Promise.all([api.coachSchedule(), api.locations()]);
+      setEditing({ locations, coachZone: schedule.timezone });
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const saved = async (message: string) => {
+    setEditing(null);
+    setNote(message);
+    // Reloaded by id, since the link name may have changed; the address then shows the new one.
+    try {
+      const found = await api.eventPage(event.id);
+      setEvent(found);
+      const key = found.slug ?? found.id;
+      if (key !== pageKey) {
+        window.history.replaceState(null, '', found.slug ? `/event/${encodeURIComponent(found.slug)}` : `/events/${found.id}`);
+        setPageKey(key);
+      }
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
   const line = { color: t.mutedStrong, marginTop: 4, lineHeight: 20 };
 
   return (
     <View style={{ maxWidth: 560, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Card>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{event.title}</Text>
-          <StatusBadge event={event} />
+      {(error || note) && (
+        <View>
+          <Message text={error} />
+          {note && <Message kind="success" text={note} />}
         </View>
-        <Text style={line}>With {event.coachName}</Text>
-        <Text style={line}>
-          {longDate(event.date)}, {timeLabel(event.start)} – {timeLabel(event.end)} ({zoneName(event.timezone)})
-        </Text>
-        <Text style={line}>
-          {event.locationName}
-          {event.locationAddress ? `, ${event.locationAddress}` : ''}
-        </Text>
-        {ages && <Text style={line}>{ages}</Text>}
-        {!!event.description && <Text style={[line, { color: t.text, marginTop: 12 }]}>{event.description}</Text>}
-      </Card>
+      )}
+      {editing ? (
+        <Card title="Edit this event">
+          <EventForm
+            event={event}
+            locations={editing.locations}
+            sports={user ? activeSports(user) : []}
+            coachZone={editing.coachZone}
+            onSaved={saved}
+            onCancel={() => setEditing(null)}
+            // The page is gone, so back to their calendar.
+            onDeleted={() => goTo('/calendar')}
+          />
+        </Card>
+      ) : (
+        <Card>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{event.title}</Text>
+            <StatusBadge event={event} />
+          </View>
+          <Text style={line}>With {event.coachName}</Text>
+          <Text style={line}>
+            {longDate(event.date)}, {timeLabel(event.start)} – {timeLabel(event.end)} ({zoneName(event.timezone)})
+          </Text>
+          <Text style={line}>
+            {event.locationName}
+            {event.locationAddress ? `, ${event.locationAddress}` : ''}
+          </Text>
+          {ages && <Text style={line}>{ages}</Text>}
+          {!!event.description && <Text style={[line, { color: t.text, marginTop: 12 }]}>{event.description}</Text>}
+          {event.youRun && (
+            <View style={{ flexDirection: 'row', marginTop: 16 }}>
+              <Button label="Edit this event" kind="secondary" onPress={startEditing} busy={opening} />
+            </View>
+          )}
+        </Card>
+      )}
+      {event.signups && (
+        <Card title={`Signed up (${event.signups.length})`}>
+          {event.signups.length === 0 && <Text style={{ color: t.muted }}>No one has signed up yet.</Text>}
+          <EventSignups
+            event={event}
+            onChanged={(message) => {
+              setError(null);
+              setNote(message);
+              load();
+            }}
+            onError={setError}
+          />
+        </Card>
+      )}
       {event.past ? (
         <Message kind="info" text="This event has already happened." />
       ) : !user || !event.people ? (
         <AuthScreen onSignedIn={onSignedIn} intro="Log in or create an account to sign up." />
       ) : (
         <Card title="Who's going?">
-          <Message text={error} />
-          {note && <Message kind="success" text={note} />}
+          {event.people.length === 0 && (
+            <Text style={{ color: t.muted, lineHeight: 20 }}>
+              Only players can sign up. Add your children on your{' '}
+              <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => goTo('/account')}>
+                Account
+              </Text>{' '}
+              page, or add Player to your account to sign yourself up.
+            </Text>
+          )}
           {event.people.map((p) => {
             const outOfRange = p.age !== null && !fits(p.age);
             return (
@@ -122,7 +207,9 @@ export function EventScreen({
                     </Text>
                   ) : null}
                 </View>
-                {p.signupId !== null ? (
+                {p.askParent ? (
+                  <Text style={{ color: t.muted }}>Ask a parent to {p.signupId !== null ? 'cancel your spot' : 'sign you up'}.</Text>
+                ) : p.signupId !== null ? (
                   <Button label="Cancel" kind="secondary" onPress={() => cancel(p)} busy={busy === p.id} />
                 ) : (
                   <Button label="Sign up" onPress={() => signUp(p)} busy={busy === p.id} disabled={outOfRange || event.status === 'full'} />

@@ -8,8 +8,8 @@ import { DARK_THEME, LIGHT_THEME, ThemeContext } from '../theme';
 import { api, restoreSession, saveToken, TEST_ACCOUNTS, TEST_LOGIN, whenSignedOut, type ApiUser, type PageRole, type Role } from './api';
 import { AccountScreen } from './AccountScreen';
 import { AuthScreen } from './AuthScreen';
-import { PlayersScreen } from './PlayersScreen';
 import { EventScreen } from './EventScreen';
+import { HELP_PATH, HelpScreen, helpSlugFromUrl, helpTitle } from './HelpScreen';
 import { HomeScreen, type Section } from './HomeScreen';
 import { InviteScreen } from './InviteScreen';
 import { LeagueManageScreen } from './LeagueManageScreen';
@@ -26,7 +26,6 @@ import { Button } from './ui';
 // Each part of the site in the header has its own address, so it can be bookmarked and reloaded.
 const SECTION_PATHS: Record<Section, string> = {
   home: '/',
-  players: '/players',
   teams: '/teams',
   practice: '/practice',
   photos: '/photos',
@@ -38,14 +37,13 @@ const SECTION_PATHS: Record<Section, string> = {
 
 const SECTION_TITLES: Record<Section, string | null> = {
   home: null,
-  players: 'Players',
   teams: 'Teams',
   practice: 'Practice',
   photos: 'Photos',
   schedule: 'Calendar',
   leagues: 'Leagues',
   notifications: 'Notifications',
-  account: 'My account',
+  account: 'Account',
 };
 
 // The part of the site this address is for. Any other address shows Home.
@@ -54,6 +52,8 @@ function sectionFromUrl(): Section {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   // The calendar's address before it was renamed.
   if (path === '/schedule') return 'schedule';
+  // Players became part of Account.
+  if (path === '/players') return 'account';
   return (Object.keys(SECTION_PATHS) as Section[]).find((key) => SECTION_PATHS[key] === path) ?? 'home';
 }
 
@@ -109,18 +109,20 @@ export default function Website() {
   const [inviteToken, setInviteToken] = useState(inviteTokenFromUrl);
   const [view, setView] = useState(sectionFromUrl);
   const [legalPage, setLegalPage] = useState<LegalPage | null>(legalPageFromUrl);
+  const [helpSlug, setHelpSlug] = useState(helpSlugFromUrl);
   const [eventKey, setEventKey] = useState(eventKeyFromUrl);
   const [person, setPerson] = useState(personFromUrl);
   const [league, setLeague] = useState(leagueFromUrl);
   const [teamId, setTeamId] = useState(teamFromUrl);
   const [unread, setUnread] = useState(0);
   // Pages with their own address, which the nav links leave.
-  const ownPage = !!(legalPage || eventKey !== null || person || league || teamId !== null);
+  const ownPage = !!(legalPage || helpSlug !== null || eventKey !== null || person || league || teamId !== null);
 
-  // The legal pages have their own addresses, so they can be linked to and the back button works.
+  // The legal and help pages have their own addresses, so they can be linked to and the back button works.
   useEffect(() => {
     const onPop = () => {
       setLegalPage(legalPageFromUrl());
+      setHelpSlug(helpSlugFromUrl());
       setEventKey(eventKeyFromUrl());
       setPerson(personFromUrl());
       setLeague(leagueFromUrl());
@@ -134,6 +136,7 @@ export default function Website() {
   const goTo = (path: string) => {
     window.history.pushState(null, '', path);
     setLegalPage(legalPageFromUrl());
+    setHelpSlug(helpSlugFromUrl());
     setEventKey(eventKeyFromUrl());
     setPerson(personFromUrl());
     setLeague(leagueFromUrl());
@@ -170,9 +173,17 @@ export default function Website() {
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const title =
-      legalPage === 'privacy' ? 'Privacy Policy' : legalPage === 'terms' ? 'Terms of Service' : ownPage ? null : SECTION_TITLES[view];
+      legalPage === 'privacy'
+        ? 'Privacy Policy'
+        : legalPage === 'terms'
+          ? 'Terms of Service'
+          : helpSlug !== null
+            ? helpTitle(helpSlug)
+            : ownPage
+              ? null
+              : SECTION_TITLES[view];
     document.title = title ? `${title} · ${APP_NAME}` : APP_NAME;
-  }, [legalPage, ownPage, view]);
+  }, [legalPage, helpSlug, ownPage, view]);
 
   const logOut = async () => {
     await api.logout().catch(() => {});
@@ -201,6 +212,7 @@ export default function Website() {
 
   let page;
   if (legalPage) page = <LegalScreen page={legalPage} />;
+  else if (helpSlug !== null) page = <HelpScreen slug={helpSlug} goTo={goTo} />;
   else if (!ready) page = <ActivityIndicator size="large" style={{ marginTop: 48 }} />;
   else if (person)
     page = (
@@ -211,13 +223,13 @@ export default function Website() {
         user={user}
         onSignedIn={setUser}
         goTo={goTo}
-        onOpenPlayers={() => show('players')}
+        onOpenAccount={() => show('account')}
       />
     );
   else if (league && !league.manage) page = <LeagueScreen key={league.slug} slug={league.slug} user={user} onSignedIn={setUser} goTo={goTo} />;
   else if (league && user) page = <LeagueManageScreen key={league.slug} slug={league.slug} goTo={goTo} />;
   else if (league) page = <AuthScreen onSignedIn={setUser} intro="Log in to manage your league." />;
-  else if (eventKey !== null) page = <EventScreen key={eventKey} eventKey={eventKey} user={user} onSignedIn={setUser} />;
+  else if (eventKey !== null) page = <EventScreen key={eventKey} eventKey={eventKey} user={user} onSignedIn={setUser} goTo={goTo} />;
   else if (inviteToken) page = <InviteScreen token={inviteToken} user={user} onSignedIn={setUser} onDone={inviteDone} />;
   else if (!user) {
     const signUpRole = signUpRoleFromUrl();
@@ -232,12 +244,11 @@ export default function Website() {
       />
     );
   }
-  else if (view === 'account') page = <AccountScreen user={user} onUserChanged={setUser} />;
+  else if (view === 'account') page = <AccountScreen key={user.id} user={user} onUserChanged={setUser} />;
   else if (view === 'notifications') page = <NotificationsScreen user={user} onUnreadChanged={onUnreadChanged} />;
   else if (view === 'photos') page = <PhotosScreen user={user} />;
   else if (view === 'practice') page = <PracticeScreen key={user.id} user={user} />;
-  else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} goTo={goTo} />;
-  else if (view === 'players') page = <PlayersScreen key={user.id} user={user} />;
+  else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} onUserChanged={setUser} goTo={goTo} />;
   else if (teamId !== null) page = <TeamScreen key={teamId} id={teamId} goTo={goTo} />;
   else if (view === 'teams') page = <TeamsScreen user={user} goTo={goTo} />;
   else if (view === 'leagues' && user.leaguesRun?.length) page = <LeaguesScreen user={user} goTo={goTo} />;
@@ -315,14 +326,13 @@ export default function Website() {
               {user && !inviteToken && (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 8 }}>
                   {navLink('home', 'Home')}
-                  {navLink('players', 'Players')}
                   {navLink('teams', 'Teams')}
                   {navLink('practice', 'Practice')}
                   {navLink('photos', 'Photos')}
                   {hasSchedule(user) && navLink('schedule', 'Calendar')}
                   {!!user.leaguesRun?.length && navLink('leagues', 'Leagues')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
-                  {navLink('account', 'My account')}
+                  {navLink('account', 'Account')}
                   <Button label="Log out" kind="secondary" onPress={logOut} />
                 </View>
               )}
@@ -342,6 +352,9 @@ export default function Website() {
                 }}
               >
                 <Text style={{ color: t.muted }}>© 2026 {BRAND_NAME}</Text>
+                <Pressable onPress={() => goTo(HELP_PATH)} accessibilityRole="link">
+                  <Text style={{ color: t.accent }}>Help</Text>
+                </Pressable>
                 <Pressable onPress={() => goTo(LEGAL_PATHS.privacy)} accessibilityRole="link">
                   <Text style={{ color: t.accent }}>Privacy Policy</Text>
                 </Pressable>

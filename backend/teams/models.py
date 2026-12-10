@@ -25,6 +25,9 @@ class Team(models.Model):
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     # For a league's team: when its division's teams were first announced with it. Until then only admins see it.
     announced_at = models.DateTimeField(null=True, blank=True)
+    # For a coach's own team: when its head coaches archived it, like after its last season. Everyone who could see
+    # it still can, but nothing about it changes, and its events leave calendars, until they unarchive it.
+    archived_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

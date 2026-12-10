@@ -1,34 +1,38 @@
-// What's coming up in the next two weeks, under a calendar: a short row for each thing, opening to its details.
+// Lists of what's on a calendar: a short row for each thing, opening to its details. A player's or parent's next two
+// weeks, under their calendar, and a coach's Events tab.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
+import { useCalendarColors, type EventColorKey } from './calendarColors';
 import {
   addDays,
-  EVENT_COLOR,
+  EventForm,
+  EventSignups,
   longDate,
   MapLinks,
   MONTHS,
-  SIGNED_UP_COLOR,
-  TEAM_EVENT_COLOR,
+  StatusBadge,
   timeLabel,
   todayIso,
   weekdayOf,
+  type EventsTabProps,
 } from './CoachScheduleScreen';
 import {
+  agesLabel,
   api,
   ApiError,
   eventPath,
-  spotsLabel,
   teamEventName,
   teamPath,
   WEB_URL,
   type CoachEvent,
   type MyEvent,
+  type MySchedule,
   type MyTeamEvent,
 } from './api';
 import { momentOf, zoneNote } from './timezones';
-import { Button, Message } from './ui';
+import { Button, Card, Choice, confirm, Message } from './ui';
 
 const DAYS = 14;
 
@@ -111,18 +115,47 @@ export function TeamEventDetails({ event, goTo }: { event: MyTeamEvent; goTo?: (
   );
 }
 
-// An event the coach runs.
-function RunEventDetails({ event, goTo }: { event: CoachEvent; goTo?: (path: string) => void }) {
+// An event the coach runs, with what they can change: its details, and who's signed up.
+function RunEventDetails({
+  event,
+  coachZone,
+  onEdit,
+  onDelete,
+  onChanged,
+  onError,
+  goTo,
+}: {
+  event: CoachEvent;
+  coachZone: string;
+  onEdit: () => void;
+  onDelete: () => void;
+  onChanged: (message: string) => void;
+  onError: (text: string) => void;
+  goTo?: (path: string) => void;
+}) {
   const { t } = useTheme();
   return (
     <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 2 }}>
-      <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading }}>{event.title}</Text>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <Pressable onPress={() => openPage(eventPath(event), goTo)} accessibilityRole="link">
+          <Text style={{ fontSize: 16, fontWeight: '700', color: t.accent }}>{event.title}</Text>
+        </Pressable>
+        <StatusBadge event={event} />
+      </View>
       <Text style={{ color: t.text }}>
         {longDate(event.date)} · {timeLabel(event.start)} to {timeLabel(event.end)}
-        {zoneNote(event.timezone)}
+        {zoneNote(event.timezone, coachZone)}
       </Text>
       <Text style={{ color: t.mutedStrong }}>
-        You run this · {event.taken} signed up · {spotsLabel(event)}
+        {[
+          'You run this',
+          event.capacity === null ? 'No limit' : `${event.capacity} people`,
+          event.reserved ? `${event.reserved} reserved` : null,
+          `${event.taken} signed up`,
+          agesLabel(event),
+        ]
+          .filter(Boolean)
+          .join(' · ')}
       </Text>
       <Text style={{ color: t.text, marginTop: 4 }}>{event.locationName}</Text>
       {!!event.locationAddress && (
@@ -131,9 +164,12 @@ function RunEventDetails({ event, goTo }: { event: CoachEvent; goTo?: (path: str
           <MapLinks address={event.locationAddress} />
         </>
       )}
-      <Pressable onPress={() => openPage(eventPath(event), goTo)} accessibilityRole="link" style={{ marginTop: 6 }}>
-        <Text style={{ color: t.accent }}>Event page</Text>
-      </Pressable>
+      {!!event.description && <Text style={{ color: t.mutedStrong, marginTop: 4, lineHeight: 20 }}>{event.description}</Text>}
+      <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+        <Button label="Edit" kind="secondary" onPress={onEdit} />
+        <Button label="Delete" kind="secondary" onPress={onDelete} />
+      </View>
+      <EventSignups event={event} onChanged={onChanged} onError={onError} />
     </View>
   );
 }
@@ -147,9 +183,12 @@ type Upcoming = {
   timezone: string;
   label: string;
   who: string | null;
-  color: string;
+  // Which calendar color it has.
+  color: EventColorKey;
   canceled: boolean;
   details: React.ReactNode;
+  // Shown instead of the row, like the form for changing it.
+  replacedBy?: React.ReactNode;
 };
 
 const signedUp = (e: MyEvent): Upcoming => ({
@@ -160,7 +199,7 @@ const signedUp = (e: MyEvent): Upcoming => ({
   timezone: e.timezone,
   label: e.title,
   who: whoLabel(e),
-  color: EVENT_COLOR,
+  color: 'event',
   canceled: false,
   details: <EventDetails event={e} />,
 });
@@ -173,13 +212,31 @@ const teamEvent = (e: MyTeamEvent, goTo?: (path: string) => void): Upcoming => (
   timezone: e.timezone,
   label: `${e.team.name}: ${teamEventName(e)}`,
   who: e.people.length ? whoLabel(e) : null,
-  color: TEAM_EVENT_COLOR,
+  color: 'teamEvent',
   canceled: e.canceled,
   details: <TeamEventDetails event={e} goTo={goTo} />,
 });
 
-function UpcomingList({ items, error, onRetry }: { items: Upcoming[] | null; error: string | null; onRetry: () => void }) {
+function UpcomingList({
+  items,
+  error,
+  onRetry,
+  show,
+  empty,
+  zone,
+}: {
+  items: Upcoming[] | null;
+  error: string | null;
+  onRetry: () => void;
+  // What hasn't finished yet, soonest first; everything, soonest first; or everything, newest first.
+  show: 'unfinished' | 'soonest' | 'newest';
+  // What's said when there's nothing.
+  empty: string;
+  // Times in another time zone than this say which. Left off: the device's.
+  zone?: string;
+}) {
   const { t } = useTheme();
+  const colors = useCalendarColors();
   const [open, setOpen] = useState<string | null>(null);
   if (!items) {
     return error ? (
@@ -191,18 +248,18 @@ function UpcomingList({ items, error, onRetry }: { items: Upcoming[] | null; err
       <ActivityIndicator style={{ marginVertical: 16 }} />
     );
   }
-  // What hasn't finished yet, soonest first.
   const now = Date.now();
   const shown = items
     .map((item) => ({ item, starts: momentOf(item.date, item.start, item.timezone) }))
-    .filter(({ item }) => momentOf(item.date, item.end, item.timezone) > now)
-    .sort((a, b) => a.starts - b.starts)
+    .filter(({ item }) => show !== 'unfinished' || momentOf(item.date, item.end, item.timezone) > now)
+    .sort((a, b) => (show === 'newest' ? b.starts - a.starts : a.starts - b.starts))
     .map(({ item }) => item);
-  if (!shown.length) return <Text style={{ color: t.muted }}>Nothing in the next two weeks.</Text>;
+  if (!shown.length) return <Text style={{ color: t.muted }}>{empty}</Text>;
   return (
     <View>
       {shown.map((item) => {
         const isOpen = open === item.key;
+        if (item.replacedBy) return <View key={item.key}>{item.replacedBy}</View>;
         return (
           <View key={item.key} style={{ borderTopWidth: 1, borderTopColor: t.grid }}>
             <Pressable
@@ -211,7 +268,7 @@ function UpcomingList({ items, error, onRetry }: { items: Upcoming[] | null; err
               accessibilityState={{ expanded: isOpen }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }}
             >
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: item.color, opacity: item.canceled ? 0.5 : 1 }} />
+              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors[item.color], opacity: item.canceled ? 0.5 : 1 }} />
               <View style={{ flex: 1 }}>
                 <Text
                   numberOfLines={1}
@@ -226,7 +283,7 @@ function UpcomingList({ items, error, onRetry }: { items: Upcoming[] | null; err
                 </Text>
                 <Text numberOfLines={1} style={{ color: t.muted, fontSize: 13 }}>
                   {shortDate(item.date)} · {timeLabel(item.start)}
-                  {zoneNote(item.timezone)}
+                  {zoneNote(item.timezone, zone)}
                   {item.who ? ` · ${item.who}` : ''}
                   {item.canceled ? ' · Canceled' : ''}
                 </Text>
@@ -261,47 +318,150 @@ export function MyComingUp({ goTo }: { goTo?: (path: string) => void }) {
     load();
   }, [load]);
 
-  return <UpcomingList items={items} error={error} onRetry={load} />;
+  return <UpcomingList items={items} error={error} onRetry={load} show="unfinished" empty="Nothing in the next two weeks." />;
 }
 
-/** A coach's next two weeks: the events they run, their teams' events (and their own and their children's), and the
- * events they and their children signed up for. version changes when their events do, to load it again. */
-export function CoachComingUp({ version, goTo }: { version: number; goTo?: (path: string) => void }) {
-  const [items, setItems] = useState<Upcoming[] | null>(null);
+type Note = { text: string; kind: 'error' | 'success' } | null;
+
+/** A coach's Events tab: the events they run, which they add and change here, their teams' events (and their own and
+ * their children's), and the events they and their children signed up for. Upcoming ones, or the past year's. */
+export function CoachEvents({
+  locations,
+  sports,
+  coachZone,
+  version,
+  onChanged,
+  goTo,
+}: EventsTabProps & { goTo?: (path: string) => void }) {
+  const { t } = useTheme();
+  const [when, setWhen] = useState<'future' | 'past'>('future');
+  const [found, setFound] = useState<{ run: CoachEvent[]; family: MySchedule } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<number | 'new' | null>(null);
+  const [note, setNote] = useState<Note>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const { days } = await api.coachScheduleCalendar(todayIso(), DAYS);
-      setItems(
-        days.flatMap((day) => [
-          ...day.events.map(
-            (e): Upcoming => ({
-              key: `run-${e.id}`,
-              date: e.date,
-              start: e.start,
-              end: e.end,
-              timezone: e.timezone,
-              label: e.title,
-              who: `${e.taken} signed up`,
-              color: EVENT_COLOR,
-              canceled: false,
-              details: <RunEventDetails event={e} goTo={goTo} />,
-            }),
-          ),
-          ...day.teamEvents.map((e) => teamEvent(e, goTo)),
-          ...day.signedUp.map((e) => ({ ...signedUp(e), color: SIGNED_UP_COLOR })),
-        ]),
-      );
+      const today = todayIso();
+      const [run, family] = await Promise.all([
+        api.events(when),
+        when === 'past' ? api.mySchedule(addDays(today, -366), addDays(today, -1)) : api.mySchedule(today, addDays(today, 365)),
+      ]);
+      setFound({ run, family });
     } catch (e) {
       setError(errorText(e));
     }
-  }, [goTo]);
+  }, [when]);
 
   useEffect(() => {
     load();
   }, [load, version]);
 
-  return <UpcomingList items={items} error={error} onRetry={load} />;
+  const saved = (message: string) => {
+    // A new event is most likely upcoming, so show the upcoming ones.
+    if (editing === 'new') setWhen('future');
+    setEditing(null);
+    setNote({ text: message, kind: 'success' });
+    onChanged();
+  };
+  const failed = (text: string) => setNote({ text, kind: 'error' });
+
+  const remove = async (event: CoachEvent) => {
+    if (!(await confirm(`Delete ${event.title} on ${longDate(event.date)}?`, 'Delete'))) return;
+    try {
+      await api.deleteEvent(event.id);
+      saved('Event deleted.');
+    } catch (e) {
+      failed(errorText(e));
+    }
+  };
+
+  const runIds = new Set(found?.run.map((e) => e.id));
+  const items =
+    found &&
+    [
+      ...found.run.map(
+        (e): Upcoming => ({
+          key: `run-${e.id}`,
+          date: e.date,
+          start: e.start,
+          end: e.end,
+          timezone: e.timezone,
+          label: e.title,
+          who: `${e.taken} signed up`,
+          color: 'event',
+          canceled: false,
+          details: (
+            <RunEventDetails
+              event={e}
+              coachZone={coachZone}
+              onEdit={() => {
+                setEditing(e.id);
+                setNote(null);
+              }}
+              onDelete={() => remove(e)}
+              onChanged={saved}
+              onError={failed}
+              goTo={goTo}
+            />
+          ),
+          replacedBy:
+            editing === e.id ? (
+              <EventForm
+                event={e}
+                locations={locations}
+                sports={sports}
+                coachZone={coachZone}
+                onSaved={saved}
+                onCancel={() => setEditing(null)}
+                onDeleted={() => saved('Event deleted.')}
+              />
+            ) : undefined,
+        }),
+      ),
+      ...found.family.teamEvents.map((e) => teamEvent(e, goTo)),
+      // Their own events are listed once, as ones they run.
+      ...found.family.events.filter((e) => !runIds.has(e.id)).map((e) => ({ ...signedUp(e), color: 'signedUp' as const })),
+    ];
+
+  return (
+    <Card title="Events">
+      {note && <Message text={note.text} kind={note.kind} />}
+      <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
+        Clinics, camps, and other sessions you run at a set time and place. Their times come off your availability. Your
+        teams' events, and events your family signed up for, are here too.
+      </Text>
+      {editing === 'new' ? (
+        <EventForm locations={locations} sports={sports} coachZone={coachZone} onSaved={saved} onCancel={() => setEditing(null)} />
+      ) : (
+        <View style={{ marginBottom: 12 }}>
+          <Button
+            label="+ Add an event"
+            kind="secondary"
+            onPress={() => {
+              setEditing('new');
+              setNote(null);
+            }}
+          />
+        </View>
+      )}
+      <Choice
+        options={[{ key: 'future', label: 'Upcoming' }, { key: 'past', label: 'Past' }]}
+        value={when}
+        onChange={(value) => {
+          setFound(null);
+          setWhen(value);
+        }}
+      />
+      <UpcomingList
+        items={items}
+        error={error}
+        onRetry={load}
+        show={when === 'past' ? 'newest' : 'soonest'}
+        empty={when === 'past' ? 'No past events.' : 'No upcoming events.'}
+        zone={coachZone}
+      />
+    </Card>
+  );
 }

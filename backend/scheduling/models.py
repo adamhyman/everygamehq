@@ -24,6 +24,9 @@ class CoachSchedule(models.Model):
     weekly = models.JSONField(default=dict)
     # Keys from scheduling.holidays.HOLIDAYS.
     days_off = models.JSONField(default=list)
+    # Minutes to get between two of their locations, either way: [[locationId, locationId, minutes], ...] with the
+    # smaller id first. See scheduling/travel.py.
+    travel = models.JSONField(default=list)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):

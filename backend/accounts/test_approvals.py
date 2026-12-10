@@ -1,8 +1,10 @@
-import base64
+import shutil
+import tempfile
 from datetime import date
 from io import BytesIO
 
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
@@ -10,6 +12,7 @@ from rest_framework.test import APIClient
 from sync.models import next_version
 
 from .models import CoachRequest, Link, ProfilePhoto, User
+from .tests import MEDIA_ROOT, photo_at
 
 T = 2_000_000_000_000
 
@@ -27,7 +30,7 @@ def link(manager, member, role=Link.Role.PARENT):
 def photo(color='red'):
     out = BytesIO()
     Image.new('RGB', (20, 20), color).save(out, 'JPEG')
-    return 'data:image/jpeg;base64,' + base64.b64encode(out.getvalue()).decode()
+    return SimpleUploadedFile('photo.jpg', out.getvalue())
 
 
 def years_ago(years):
@@ -35,7 +38,13 @@ def years_ago(years):
     return date(today.year - years, 1, 1)
 
 
+@override_settings(MEDIA_ROOT=MEDIA_ROOT)
 class YouthApprovalTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(MEDIA_ROOT, ignore_errors=True)
+
     def setUp(self):
         self.parent = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True)
         self.grandma = User.objects.create_user('gran@example.com', None, first_name='Gran', is_parent=True)
@@ -73,29 +82,32 @@ class YouthApprovalTests(TestCase):
         self.assertEqual((self.kid.email, self.kid.phone, self.kid.sports), ('kim2@example.com', '+15551234567', ['soccer']))
 
     def test_a_youths_new_picture_waits_for_a_parent(self):
-        res = self.kid_client.put('/api/auth/photo/', {'photo': photo()}, format='json')
+        res = self.kid_client.put('/api/auth/photo/', {'photo': photo()}, format='multipart')
         self.assertEqual((res.data['photo'], res.data['waiting']), (None, True))
         self.assertEqual((self.kinds(self.parent), self.kinds(self.grandma)), (['profile_photo_request'], ['profile_photo_request']))
         self.assertTrue(self.kid_client.get('/api/auth/me/').data['photoWaiting'])
         # A newer one replaces it.
-        self.kid_client.put('/api/auth/photo/', {'photo': photo('blue')}, format='json')
+        self.kid_client.put('/api/auth/photo/', {'photo': photo('blue')}, format='multipart')
         notes = client_for(self.parent).get('/api/notifications/').data['notifications']
         newest = notes[0]['pendingPhoto']
         self.assertEqual([n['pendingPhoto']['status'] for n in notes], ['pending', 'replaced'])
         self.assertEqual(client_for(self.kid).post(f'/api/auth/photo-requests/{newest["id"]}/', {'answer': 'approve'}, format='json').status_code, 404)
         client_for(self.grandma).post(f'/api/auth/photo-requests/{newest["id"]}/', {'answer': 'approve'}, format='json')
-        self.assertIsNotNone(self.kid_client.get('/api/auth/photo/').data['photo'])
+        # It's a copy of the picture they chose, at an address of its own.
+        approved = self.kid_client.get('/api/auth/photo/').data['photo']
+        self.assertNotEqual(approved, newest['photo'])
+        self.assertEqual(photo_at(approved), photo_at(newest['photo']))
         self.assertEqual(self.kinds(self.kid), ['profile_photo_answered'])
         # Once answered, it doesn't wait for the other parent anymore.
         self.assertEqual(client_for(self.parent).get('/api/notifications/').data['unread'], 0)
 
     def test_parents_set_a_youths_picture_right_away(self):
-        client_for(self.parent).put(f'/api/auth/photo/?userId={self.kid.pk}', {'photo': photo()}, format='json')
+        client_for(self.parent).put(f'/api/auth/photo/?userId={self.kid.pk}', {'photo': photo()}, format='multipart')
         self.assertTrue(ProfilePhoto.objects.filter(user=self.kid).exists())
 
     def test_a_youth_without_a_parent_cant_change_their_picture(self):
         Link.objects.filter(member=self.kid).update(deleted=True)
-        self.assertIn('Ask a parent to join', self.kid_client.put('/api/auth/photo/', {'photo': photo()}, format='json').data['error'])
+        self.assertIn('Ask a parent to join', self.kid_client.put('/api/auth/photo/', {'photo': photo()}, format='multipart').data['error'])
 
 
 class JuniorCoachTests(TestCase):

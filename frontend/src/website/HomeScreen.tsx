@@ -6,17 +6,12 @@ import { hasRole, type ApiUser } from './api';
 import { hasSchedule } from './ScheduleScreen';
 import { Button, Card } from './ui';
 
-export type Section = 'home' | 'players' | 'teams' | 'practice' | 'photos' | 'schedule' | 'leagues' | 'notifications' | 'account';
+export type Section = 'home' | 'teams' | 'practice' | 'photos' | 'schedule' | 'leagues' | 'notifications' | 'account';
 
 // What each part of the site is for, as shown on Home.
 function sectionsFor(user: ApiUser): { key: Section; label: string; about: string }[] {
   const coach = hasRole(user, 'coach');
   return [
-    {
-      key: 'players',
-      label: 'Players',
-      about: coach || hasRole(user, 'parent') ? 'Stats and heat maps for your players, and adding new ones.' : 'Your stats and heat maps.',
-    },
     { key: 'teams', label: 'Teams', about: coach ? 'The teams you coach or play on, with their rosters.' : 'Your teams and your children\'s, with their coaches and rosters.' },
     { key: 'practice', label: 'Practice', about: 'Record shooting practice and see how it changes over time.' },
     { key: 'photos', label: 'Photos', about: 'Upload photos and videos, and tag the people in them.' },
@@ -35,7 +30,14 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
       ? [{ key: 'leagues' as const, label: 'Leagues', about: 'Seasons and divisions for the leagues you run.' }]
       : []),
     { key: 'notifications', label: 'Notifications', about: 'Requests to answer and news about what you asked.' },
-    { key: 'account', label: 'My account', about: 'Your profile, username, and family.' },
+    {
+      key: 'account',
+      label: 'Account',
+      about:
+        coach || hasRole(user, 'parent')
+          ? 'Your profile and family, and your players: adding them, and their stats and heat maps.'
+          : 'Your profile, family, and friends, and your stats and heat maps.',
+    },
   ];
 }
 

@@ -10,6 +10,7 @@ import {
   ApiError,
   fullName,
   pagePath,
+  RELATIONSHIP_OPTIONS,
   RELATIONSHIPS,
   hasBeta,
   showDate,
@@ -27,7 +28,7 @@ import {
 } from './api';
 import { CalendarFeedLinks } from './CalendarFeed';
 import { ProfilePhoto } from './ProfilePhoto';
-import { Button, Card, Checkbox, Choice, confirm, copy, Field, Message, NameLink, SportCheckboxes } from './ui';
+import { Button, Card, Checkbox, confirm, copy, Dropdown, Field, Message, NameLink, SportCheckboxes } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -59,12 +60,13 @@ export function YouthForm({
   const [email, setEmail] = useState(youth?.email ?? '');
   const [phone, setPhone] = useState(youth?.phone ?? '');
   const [sports, setSports] = useState<Sport[]>(youth?.sports ?? []);
+  const [canRsvp, setCanRsvp] = useState(youth?.canRsvp ?? false);
   // Youth trying out more than one sport say which they play. A new youth doesn't have the beta yet.
   const chooseSports = hasBeta(youth ?? null, 'multisport');
   // A coach starts as just their coach (or family, if they're a parent too); anyone else is family.
   const [asCoach, setAsCoach] = useState(isCoach && !isParent);
   const [asFamily, setAsFamily] = useState(!isCoach || isParent);
-  const [relationship, setRelationship] = useState<Relationship>(link?.relationship ?? 'parent');
+  const [relationship, setRelationship] = useState<Relationship | ''>(link?.relationship ?? '');
   const asParent = youth ? link?.role === 'parent' : asFamily;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,20 +86,26 @@ export function YouthForm({
       setError("Check whether you're their coach, family, or both.");
       return;
     }
+    if (!youth && asParent && !relationship) {
+      setError("Choose how you're related to them.");
+      return;
+    }
     const isoBirthDate = toIsoDate(birthDate);
     if (!isoBirthDate) {
       setError('Enter the date of birth as MM/DD/YYYY.');
       return;
     }
     const fields = { firstName, lastName, username, birthDate: isoBirthDate, email, phone, ...(chooseSports && { sports }) };
+    // Only their parents change it, once the player is added.
+    const rsvpField = youth && asParent ? { canRsvp } : {};
     try {
       let id: number;
       let res;
       if (youth) {
         id = youth.id;
-        const relationshipChanged = link && asParent && relationship !== (link.relationship ?? 'parent');
+        const relationshipChanged = link && asParent && relationship && relationship !== link.relationship;
         res = await api.save({
-          users: [{ id, type: 'youth', ...fields, updatedAt: Date.now() }],
+          users: [{ id, type: 'youth', ...fields, ...rsvpField, updatedAt: Date.now() }],
           ...(relationshipChanged && { links: [{ id: link.id, relationship, updatedAt: Date.now() }] }),
         });
         const rejected = res.rejected.find((r) => (r.type === 'users' && r.id === id) || (r.type === 'links' && r.id === link?.id));
@@ -107,7 +115,7 @@ export function YouthForm({
         }
       } else {
         const roles: ApiLink['role'][] = [...(asCoach ? ['coach' as const] : []), ...(asFamily ? ['parent' as const] : [])];
-        id = (await api.addYouth(fields, roles, asParent ? relationship : undefined)).user.id;
+        id = (await api.addYouth(fields, roles, asParent ? relationship || undefined : undefined)).user.id;
         res = await api.load();
       }
       onSaved(res.changes, id);
@@ -136,7 +144,7 @@ export function YouthForm({
       {asParent && (
         <View style={{ marginBottom: 12 }}>
           <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>How are you related to them?</Text>
-          <Choice options={RELATIONSHIPS} value={relationship} onChange={setRelationship} />
+          <Dropdown options={RELATIONSHIP_OPTIONS} value={relationship} onChange={setRelationship} label="How are you related to them?" />
         </View>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
@@ -183,6 +191,16 @@ export function YouthForm({
           <SportCheckboxes value={sports} onChange={setSports} />
         </>
       )}
+      {youth && asParent && (
+        <View style={{ marginBottom: 12 }}>
+          <Checkbox
+            checked={canRsvp}
+            label="Can sign up and RSVP on their own"
+            detail="They can sign up for coaching and other events, and say whether they're going to their teams' practices and games. You always can for them."
+            onPress={() => setCanRsvp((v) => !v)}
+          />
+        </View>
+      )}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label={youth ? 'Save changes' : 'Add player'} onPress={save} busy={busy} />
         {onCancel && <Button label="Cancel" kind="secondary" onPress={onCancel} />}
@@ -194,7 +212,7 @@ export function YouthForm({
 // How someone is linked to a youth, like "Grandparent", "Parent and coach", or "Coach".
 function linkText(person: YouthPerson) {
   if (person.role === 'coach') return 'Coach';
-  const label = RELATIONSHIPS.find((r) => r.key === person.relationship)?.label ?? 'Parent';
+  const label = RELATIONSHIPS.find((r) => r.key === person.relationship)?.label ?? 'Parent or guardian';
   return person.alsoCoach ? `${label} and coach` : label;
 }
 
@@ -218,10 +236,11 @@ function YouthPeople({ people, error, empty }: { people: YouthPerson[] | null; e
   );
 }
 
-// Where an invite went, and whether that email or phone already has an account.
+// Where an invite went, how they're related, and whether that email or phone already has an account.
 function inviteText(invite: ParentInvite) {
   const address = invite.email ?? invite.phone;
-  return `${address} · ${invite.hasAccount ? 'Has an account' : 'No account yet'}`;
+  const related = RELATIONSHIPS.find((r) => r.key === invite.relationship)?.label;
+  return [address, related, invite.hasAccount ? 'Has an account' : 'No account yet'].filter(Boolean).join(' · ');
 }
 
 // Invites this youth's parents or guardians by email or phone, and lists the invites they haven't accepted yet.
@@ -230,6 +249,7 @@ function ParentInvites({ youth, titleStyle }: { youth: ApiUser; titleStyle: obje
   const kid = youth.firstName || 'this player';
   const [invites, setInvites] = useState<ParentInvite[] | null>(null);
   const [address, setAddress] = useState('');
+  const [relationship, setRelationship] = useState<Relationship | ''>('');
   const [text, setText] = useState<{ phone: string; message: string } | null>(null);
   const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -256,16 +276,29 @@ function ParentInvites({ youth, titleStyle }: { youth: ApiUser; titleStyle: obje
     }
   };
 
-  // An email gets the invite from us. For a phone, you text it from your own phone.
-  const send = (to: string, key: string) =>
-    run(key, async () => {
+  // An email gets the invite from us. For a phone, you text it from your own phone. Sending an invite again
+  // keeps how they're related.
+  const send = (to: string, key: string) => {
+    if (key === 'add' && !relationship) {
+      setNote({ text: `Choose how they're related to ${kid}.`, kind: 'error' });
+      return;
+    }
+    return run(key, async () => {
       setText(null);
-      const res = await api.inviteParent(youth.id, to.includes('@') ? { email: to } : { phone: to });
+      const res = await api.inviteParent(
+        youth.id,
+        to.includes('@') ? { email: to } : { phone: to },
+        key === 'add' ? relationship || undefined : undefined,
+      );
       if (res.message) setText({ phone: res.phone!, message: res.message });
       else setNote({ text: res.detail ?? 'Invite sent.', kind: 'success' });
-      if (key === 'add') setAddress('');
+      if (key === 'add') {
+        setAddress('');
+        setRelationship('');
+      }
       await load();
     });
+  };
 
   const cancel = async (invite: ParentInvite) => {
     if (!(await confirm(`Cancel the invite to ${invite.email ?? invite.phone}? Its link will stop working.`, 'Cancel invite')))
@@ -304,6 +337,13 @@ function ParentInvites({ youth, titleStyle }: { youth: ApiUser; titleStyle: obje
         {canAdd && (
           <>
             <Text style={body}>Once they accept, they can see {kid}'s stats and manage their account.</Text>
+            <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>How are they related to {kid}?</Text>
+            <Dropdown
+              options={RELATIONSHIP_OPTIONS}
+              value={relationship}
+              onChange={setRelationship}
+              label={`How are they related to ${kid}?`}
+            />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', columnGap: 8 }}>
               <Field
                 label="Their email or phone"

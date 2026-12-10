@@ -1,16 +1,15 @@
-// The website, in the app: My account, Players, and Schedule. It uses the same account as the website.
+// The website, in the app: Account and Calendar. It uses the same account as the website.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, ScrollView, View } from 'react-native';
 
 import { api, ApiError, fullName, restoreSession, saveToken, whenSignedOut, type ApiUser } from '../website/api';
 import { AccountScreen } from '../website/AccountScreen';
 import { AuthScreen } from '../website/AuthScreen';
-import { PlayersScreen } from '../website/PlayersScreen';
 import { LegalScreen, type LegalPage } from '../website/LegalScreen';
 import { hasSchedule, ScheduleScreen } from '../website/ScheduleScreen';
 import { Button, Choice, Message } from '../website/ui';
 
-type Section = 'account' | 'players' | 'schedule';
+type Section = 'account' | 'schedule';
 
 export function AccountTabScreen({
   loginToken = null,
@@ -59,7 +58,6 @@ export function AccountTabScreen({
 
   const sections: { key: Section; label: string }[] = [
     { key: 'account', label: 'Account' },
-    { key: 'players', label: 'Players' },
     // As on the website: coaches' hours and events, and players' and parents' own calendars.
     ...(user && hasSchedule(user) ? [{ key: 'schedule' as const, label: 'Calendar' }] : []),
   ];
@@ -78,14 +76,13 @@ export function AccountTabScreen({
           <Choice options={sections} value={shown} onChange={setSection} />
           {shown === 'account' && (
             <>
-              <AccountScreen user={user} onUserChanged={setUser} heading={false} />
+              <AccountScreen key={user.id} user={user} onUserChanged={setUser} />
               <View style={{ alignSelf: 'center' }}>
                 <Button label="Log out" kind="secondary" onPress={logOut} />
               </View>
             </>
           )}
-          {shown === 'players' && <PlayersScreen key={user.id} user={user} />}
-          {shown === 'schedule' && <ScheduleScreen user={user} />}
+          {shown === 'schedule' && <ScheduleScreen user={user} onUserChanged={setUser} />}
         </>
       ) : (
         <AuthScreen onSignedIn={setUser} openLegal={setLegalPage} />

@@ -4,6 +4,7 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
+import type { CalendarColors } from './calendarColors';
 import { deviceZone } from './timezones';
 
 // On a phone, localhost is the phone itself, so while developing use the computer Expo is serving from.
@@ -46,6 +47,8 @@ export type ApiUser = {
   claimed?: boolean;
   // Youth only, as YYYY-MM-DD.
   birthDate?: string | null;
+  // A youth's: whether they sign up for events and RSVP themselves. Only their parents change it.
+  canRsvp?: boolean;
   // The sports a player plays, in the order src/sports.ts lists them. Empty unless they have the multisport beta.
   sports?: Sport[];
   updatedAt?: number;
@@ -53,6 +56,8 @@ export type ApiUser = {
   betaFeatures?: BetaFeature[];
   // Only on your own account: where you live, like America/Denver, or null until it's set from your device.
   timezone?: string | null;
+  // Only on your own account: the colors you picked for your calendar.
+  calendarColors?: CalendarColors;
   // Only on your own account: the leagues you're an admin of.
   leaguesRun?: { slug: string; name: string }[];
   // A youth of 16 or older whose parent let them coach. They also have the coach role.
@@ -72,20 +77,41 @@ export const activeSports = (user: ApiUser): Sport[] =>
   hasBeta(user, 'multisport') && user.sports?.length ? user.sports : ['basketball'];
 
 // For a parent or guardian: how they're related to the youth. It only describes them; all can do the same things.
-export type Relationship = 'parent' | 'legal_guardian' | 'grandparent' | 'older_sibling' | 'aunt_uncle' | 'other_family';
+// Family who haven't said yet have none, and are shown as a parent or guardian.
+export type Relationship =
+  | 'father'
+  | 'mother'
+  | 'stepfather'
+  | 'stepmother'
+  | 'guardian'
+  | 'grandfather'
+  | 'grandmother'
+  | 'aunt'
+  | 'uncle'
+  | 'older_brother'
+  | 'older_sister'
+  | 'family_member';
 export const RELATIONSHIPS: { key: Relationship; label: string; their: string }[] = [
-  { key: 'parent', label: 'Parent', their: 'parent' },
-  { key: 'legal_guardian', label: 'Legal guardian', their: 'legal guardian' },
-  { key: 'grandparent', label: 'Grandparent', their: 'grandparent' },
-  { key: 'older_sibling', label: 'Older sibling', their: 'older sibling' },
-  { key: 'aunt_uncle', label: 'Aunt or uncle', their: 'aunt or uncle' },
-  { key: 'other_family', label: 'Other family', their: 'family' },
+  { key: 'father', label: 'Father', their: 'father' },
+  { key: 'mother', label: 'Mother', their: 'mother' },
+  { key: 'stepfather', label: 'Stepfather', their: 'stepfather' },
+  { key: 'stepmother', label: 'Stepmother', their: 'stepmother' },
+  { key: 'guardian', label: 'Guardian', their: 'guardian' },
+  { key: 'grandfather', label: 'Grandfather', their: 'grandfather' },
+  { key: 'grandmother', label: 'Grandmother', their: 'grandmother' },
+  { key: 'aunt', label: 'Aunt', their: 'aunt' },
+  { key: 'uncle', label: 'Uncle', their: 'uncle' },
+  { key: 'older_brother', label: 'Older brother', their: 'older brother' },
+  { key: 'older_sister', label: 'Older sister', their: 'older sister' },
+  { key: 'family_member', label: 'Family member', their: 'family' },
 ];
+// The relationship dropdown, which starts on "Choose one" until they pick.
+export const RELATIONSHIP_OPTIONS: { key: Relationship | ''; label: string }[] = [{ key: '', label: 'Choose one' }, ...RELATIONSHIPS];
 
 // "You are their coach", or for family, how they're related, like "You are their coach and grandparent".
 export function yourLinkText(link: Pick<ApiLink, 'role' | 'relationship' | 'alsoCoach'>) {
   if (link.role === 'coach') return 'You are their coach';
-  const their = RELATIONSHIPS.find((r) => r.key === link.relationship)?.their ?? 'parent';
+  const their = RELATIONSHIPS.find((r) => r.key === link.relationship)?.their ?? 'parent or guardian';
   if (link.alsoCoach) return `You are their coach and ${their}`;
   return their === 'family' ? 'You are family' : `You are their ${their}`;
 }
@@ -184,6 +210,8 @@ export type ParentInvite = {
   // One of the two: where the invite went.
   email: string | null;
   phone: string | null;
+  // How the inviter said they're related to the youth, given to them when they accept. Null if not said.
+  relationship: Relationship | null;
   // Whether the address already belongs to someone's account, so they can log in rather than sign up.
   hasAccount: boolean;
   invitedBy: ApiUser;
@@ -235,7 +263,7 @@ export type GuardianRequest = {
   status: 'pending' | 'accepted' | 'denied' | 'canceled';
   player: ApiUser;
   parent: ApiUser;
-  relationship: Relationship;
+  relationship: Relationship | '';
   createdAt: number;
 };
 
@@ -370,7 +398,7 @@ export type ParentInviteNotice = {
   invitedBy: ApiUser;
 };
 
-// A friend, as listed on My account.
+// A friend, as listed on your Account page.
 export type Friend = ApiUser & { friendshipId: number };
 
 // Usernames and event link names, matching the server's rules.
@@ -578,7 +606,7 @@ export type League = {
   slug: string;
   name: string;
   description: string;
-  // The photo at the top of its page, as a data URI, or null.
+  // The photo at the top of its page, as a path on the API (use mediaUrl() to show it), or null.
   photo: string | null;
   sport: Sport;
   teamMode: TeamMode;
@@ -652,23 +680,26 @@ export type Contact = { name: string; email: string | null; phone: string | null
 export type TeamPage = {
   id: number;
   name: string;
-  // The photo at the top of its page, as a data URI, or null.
+  // The photo at the top of its page, as a path on the API (use mediaUrl() to show it), or null.
   photo: string | null;
   sport: Sport;
   league: { slug: string; name: string } | null;
   season: string | null;
   division: string | null;
   announced: boolean;
-  // photo is each one's profile picture as a data URI, or null.
+  // photo is each one's profile picture as a path on the API (use mediaUrl() to show it), or null.
   staff: (TeamStaff & { photo: string | null })[];
   // canRemove: you can take them off (a head coach of a coach's own team), or take your own player off.
   roster: { id: number; player: ApiUser; photo: string | null; contacts?: Contact[]; canRemove?: boolean }[];
   youRunIt: boolean;
   // Whether you can change its name, coaches, and players: a league's admins, or a coach's own team's head coaches.
   youManage: boolean;
-  // A coach's own team: the leagues it plays in, its invites waiting for an answer (for families, just their own),
-  // and, for its head coaches, its applications to leagues.
+  // A coach's own team: where it plays, the leagues it plays in, its invites waiting for an answer (for families, just
+  // their own), and, for its head coaches, its applications to leagues.
   independent?: boolean;
+  // Archived by its head coaches: it stays as it was, but nothing about it changes and its events leave calendars.
+  archived?: boolean;
+  timezone?: string;
   playsIn?: TeamApplication[];
   invites?: TeamInvite[];
   applications?: TeamApplication[];
@@ -731,7 +762,8 @@ export type TeamEvent = {
 export type Place = { name: string; address: string };
 // timezone is where the team plays. places: for whoever keeps the schedule, their own coaching locations and places
 // already on the team's schedule.
-export type TeamSchedule = { youSchedule: boolean; timezone: string; events: TeamEvent[]; places?: Place[] };
+// archived: the team is archived, so its schedule can't change and nobody answers for its events.
+export type TeamSchedule = { youSchedule: boolean; archived: boolean; timezone: string; events: TeamEvent[]; places?: Place[] };
 // timezone is only for an event somewhere else; the team's own, or null, follows the team's.
 export type TeamEventFields = Pick<
   TeamEvent,
@@ -768,6 +800,7 @@ export type TeamApplicationNotice = Pick<TeamApplication, 'id' | 'status' | 'lea
 export type MyTeam = Pick<TeamPage, 'id' | 'name' | 'sport' | 'league' | 'season' | 'division'> & {
   yourRole: TeamRole | null;
   player: ApiUser | null;
+  archived: boolean;
 };
 
 // A team as a notification shows it.
@@ -898,7 +931,7 @@ export type EventSignup = { id: number; personId: number; name: string; signedUp
 export type EventFields = Pick<
   CoachEvent,
   'title' | 'slug' | 'description' | 'date' | 'start' | 'end' | 'capacity' | 'reserved' | 'minAge' | 'maxAge'
-> & { timezone: string | null } &
+> & { timezone: string | null; travelOk?: boolean } &
   // One of the coach's locations, or a new place, which is added to their locations.
   ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport } });
 
@@ -906,7 +939,9 @@ export type EventFields = Pick<
 export type EventPage = CoachEvent & {
   coachName: string;
   past: boolean;
-  people?: { id: number; name: string; isYou: boolean; age: number | null; signupId: number | null }[];
+  // You're its coach, so you can edit it here.
+  youRun: boolean;
+  people?: { id: number; name: string; isYou: boolean; age: number | null; signupId: number | null; askParent: boolean }[];
 };
 
 // An event on your own calendar. people is who's going: you, or youth players you're a parent of.
@@ -920,7 +955,13 @@ export type CoachSchedule = {
   // Monday is "0", Sunday is "6".
   weekly: Record<string, Ranges>;
   daysOff: string[];
+  // Minutes to get between two of their locations, either way: [locationId, locationId, minutes], smaller id first.
+  travel: [number, number, number][];
 };
+
+// The time to get from one of a coach's events to the next one somewhere else, from when the first ends. tooClose
+// says the next one starts before they'd get there.
+export type TravelBlock = { start: number; end: number; minutes: number; fromId: number; toId: number; tooClose: boolean };
 
 // A coach's date. events are the ones they run. teamEvents are the practices, games, and other events of the teams
 // they run, and of the teams they and their children play on, canceled ones included. signedUp are the events they and
@@ -930,6 +971,9 @@ export type CoachSchedule = {
 export type CalendarDay = {
   date: string;
   ranges: Ranges;
+  // The ranges with time taken out to get to and from their events somewhere else: when they can really be booked.
+  openRanges: Ranges;
+  travel: TravelBlock[];
   holiday: string | null;
   changed: boolean;
   events: (CoachEvent & { scheduleTimes: { start: number; end: number } })[];
@@ -986,10 +1030,11 @@ export const api = {
   redeemLoginLink: (token: string) => call<Session>('/api/auth/login-links/use/', { token, timezone: deviceZone() }),
   me: () => call<ApiUser>('/api/auth/me/'),
   setTimezone: (timezone: string) => call<ApiUser>('/api/auth/me/', { timezone }, 'PUT'),
+  setCalendarColors: (calendarColors: CalendarColors) => call<ApiUser>('/api/auth/me/', { calendarColors }, 'PUT'),
   // Your profile picture as a data URI, or null. With a userId, a youth player's you coach or parent.
   photo: (userId?: number) => call<{ photo: string | null }>(photoPath(userId)),
   // A youth's own new picture waits for a parent: waiting is true, and photo is still their current one.
-  setPhoto: (photo: string, userId?: number) => call<{ photo: string | null; waiting?: boolean }>(photoPath(userId), { photo }, 'PUT'),
+  setPhoto: (photo: FormData, userId?: number) => call<{ photo: string | null; waiting?: boolean }>(photoPath(userId), photo, 'PUT'),
   answerPhotoRequest: (id: number, answer: 'approve' | 'decline') => call<unknown>(`/api/auth/photo-requests/${id}/`, { answer }),
   askJuniorCoach: () => call<ApiUser>('/api/auth/junior-coach/', {}),
   // Turns Junior Coach off, or takes back the request: your own, or with userId, your child's.
@@ -1011,8 +1056,13 @@ export const api = {
   addYouth: (fields: YouthFields, roles: ApiLink['role'][], relationship?: Relationship) =>
     call<{ user: ApiUser; link: ApiLink }>('/api/auth/youth/', { ...fields, roles, relationship }),
   // Invites, or invites again, a youth's parent or guardian at one address.
-  inviteParent: (youthId: number, address: { email: string } | { phone: string }) =>
-    call<{ detail?: string; phone?: string; message?: string; url?: string }>('/api/auth/parent-invites/', { youthId, ...address }),
+  // With no relationship, sending again keeps the one chosen before.
+  inviteParent: (youthId: number, address: { email: string } | { phone: string }, relationship?: Relationship) =>
+    call<{ detail?: string; phone?: string; message?: string; url?: string }>('/api/auth/parent-invites/', {
+      youthId,
+      ...address,
+      ...(relationship && { relationship }),
+    }),
   parentInvites: (youthId: number) => call<{ invites: ParentInvite[] }>(`/api/auth/youth/${youthId}/parent-invites/`),
   cancelParentInvite: (id: number) => call<void>(`/api/auth/parent-invites/${id}/cancel/`, {}),
   inviteInfo: (inviteToken: string) => call<InviteInfo>('/api/auth/parent-invites/info/', { token: inviteToken }),
@@ -1033,7 +1083,7 @@ export const api = {
   removeLocation: (id: number) => call<void>(`/api/locations/${id}/`, undefined, 'DELETE'),
   league: (slug: string) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`),
   updateLeague: (slug: string, settings: LeagueSettings) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`, settings, 'PUT'),
-  setLeaguePhoto: (slug: string, photo: string) => call<{ photo: string | null }>(`/api/leagues/${encodeURIComponent(slug)}/photo/`, { photo }, 'PUT'),
+  setLeaguePhoto: (slug: string, photo: FormData) => call<{ photo: string | null }>(`/api/leagues/${encodeURIComponent(slug)}/photo/`, photo, 'PUT'),
   removeLeaguePhoto: (slug: string) => call<{ photo: string | null }>(`/api/leagues/${encodeURIComponent(slug)}/photo/`, undefined, 'DELETE'),
   addSeason: (slug: string, fields: SeasonFields) => call<Season>(`/api/leagues/${encodeURIComponent(slug)}/seasons/`, fields),
   editSeason: (id: number, fields: SeasonFields) => call<Season>(`/api/seasons/${id}/`, fields, 'PUT'),
@@ -1055,12 +1105,16 @@ export const api = {
   placePlayer: (registrationId: number, teamId: number | null) => call<Board>(`/api/registrations/${registrationId}/placement/`, { teamId }, 'PUT'),
   announceDivision: (divisionId: number) => call<Board & { announced: number }>(`/api/divisions/${divisionId}/announce/`, {}),
   team: (id: number) => call<TeamPage>(`/api/teams/${id}/`),
-  setTeamPhoto: (id: number, photo: string) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, { photo }, 'PUT'),
+  setTeamPhoto: (id: number, photo: FormData) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, photo, 'PUT'),
   removeTeamPhoto: (id: number) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, undefined, 'DELETE'),
   myTeams: () => call<MyTeam[]>('/api/teams/'),
   createTeam: (name: string, sport: Sport) => call<TeamPage>('/api/teams/', { name, sport }),
   // The same changes as a league's, for a coach's own team, which answer with the team's page.
-  renameOwnTeam: (id: number, name: string) => call<TeamPage>(`/api/teams/${id}/`, { name }, 'PUT'),
+  // A coach's own team's coaches and team manager change its name and where it plays.
+  updateOwnTeam: (id: number, settings: { name: string; timezone: string }) => call<TeamPage>(`/api/teams/${id}/`, settings, 'PUT'),
+  // A coach's own team's head coaches archive it, and unarchive it.
+  archiveTeam: (id: number) => call<TeamPage>(`/api/teams/${id}/archive/`, {}),
+  unarchiveTeam: (id: number) => call<TeamPage>(`/api/teams/${id}/archive/`, undefined, 'DELETE'),
   addOwnTeamStaff: (teamId: number, identifier: string, role: TeamRole) => call<TeamPage>(`/api/teams/${teamId}/staff/`, { identifier, role }),
   removeOwnTeamStaff: (id: number) => call<TeamPage>(`/api/team-staff/${id}/`, undefined, 'DELETE'),
   invitable: (teamId: number) => call<{ id: number; name: string; player: ApiUser }[]>(`/api/teams/${teamId}/invitable/`),

@@ -54,7 +54,7 @@ const TABS: [Tab, string][] = [
   ['practice', 'Shot Practice'],
   ['practiceCharts', 'Practice Charts'],
   ['nbaLive', 'NBA Live'],
-  ['account', 'My account'],
+  ['account', 'Account'],
   ['settings', 'Settings'],
 ];
 
@@ -79,7 +79,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('shots');
   const [loaded, setLoaded] = useState(false);
   const [savingBlocked, setSavingBlocked] = useState(false);
-  // A login link waiting to be used, and a count that starts the My account tab over for each new one.
+  // A login link waiting to be used, and a count that starts the Account tab over for each new one.
   const [loginLink, setLoginLink] = useState<{ token: string | null; count: number }>({ token: null, count: 0 });
 
   useEffect(() => {

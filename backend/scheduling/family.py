@@ -16,6 +16,14 @@ def family(user):
     return [user, *kids]
 
 
+def sign_up_people(user):
+    """Who the user can sign up for a coach's event: their children, and themselves if they're a player (an adult
+    with the Player role, or a youth, who still needs their parents' OK). Parents and coaches who don't play can't
+    sign themselves up."""
+    me, *kids = family(user)
+    return [me, *kids] if me.type == User.Type.YOUTH or me.is_player else kids
+
+
 def family_signups(user, people, start, end):
     """The events these people signed up for from start to end, by date, as (event, their signups with the user's
     first)."""
@@ -48,7 +56,10 @@ def family_team_event_list(user, people, start, end):
     for member in TeamMember.objects.filter(player__in=people, left_at__isnull=True).select_related('player'):
         on_team.setdefault(member.team_id, []).append(member.player)
     run = set(TeamStaff.objects.filter(user=user).values_list('team_id', flat=True))
-    found = TeamEvent.objects.filter(team_id__in=set(on_team) | run, date__range=(start, end)).select_related('team')
+    # An archived team's events leave calendars.
+    found = TeamEvent.objects.filter(
+        team_id__in=set(on_team) | run, team__archived_at__isnull=True, date__range=(start, end)
+    ).select_related('team')
     return [
         (event, sorted(on_team.get(event.team_id, []), key=lambda p: p.id != user.id), event.team_id in run)
         for event in found

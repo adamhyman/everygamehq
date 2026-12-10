@@ -40,13 +40,13 @@ ACCOUNTS = [
      'type': User.Type.YOUTH, 'birth_date': date(2010, 1, 15), 'is_coach': True, 'is_junior_coach': True},
 ]
 LINKS = [
-    ('parent', 'kid', Link.Role.PARENT, Link.Relationship.PARENT),
-    ('grandparent', 'kid', Link.Role.PARENT, Link.Relationship.GRANDPARENT),
+    ('parent', 'kid', Link.Role.PARENT, Link.Relationship.MOTHER),
+    ('grandparent', 'kid', Link.Role.PARENT, Link.Relationship.GRANDMOTHER),
     ('coach', 'kid', Link.Role.COACH, ''),
-    ('parent2', 'youth2', Link.Role.PARENT, Link.Relationship.PARENT),
-    ('ParentMS', 'YouthMS', Link.Role.PARENT, Link.Relationship.PARENT),
-    ('ParentMS', 'YouthMS2', Link.Role.PARENT, Link.Relationship.PARENT),
-    ('parent', 'JuniorCoach', Link.Role.PARENT, Link.Relationship.PARENT),
+    ('parent2', 'youth2', Link.Role.PARENT, Link.Relationship.FATHER),
+    ('ParentMS', 'YouthMS', Link.Role.PARENT, Link.Relationship.MOTHER),
+    ('ParentMS', 'YouthMS2', Link.Role.PARENT, Link.Relationship.MOTHER),
+    ('parent', 'JuniorCoach', Link.Role.PARENT, Link.Relationship.MOTHER),
 ]
 FRIENDS = [('player', 'parent')]
 # Leagues, and who runs each: a basketball league, a soccer one (a beta league) run by the multi-sport coach, and one

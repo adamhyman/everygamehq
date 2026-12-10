@@ -23,7 +23,7 @@ from scheduling.models import CalendarFeed
 from sync.models import next_version
 
 from .login_links import create_link, use_link
-from .photos import MAX_PROFILE_PHOTO_BYTES, read_photo
+from .photos import PROFILE_PHOTO_SIDE, photo_url, read_photo, replace_photo
 from .models import (
     Link,
     Notification,
@@ -37,7 +37,7 @@ from .models import (
     normalize_phone,
     public_json,
 )
-from .profiles import ADULT_ACCOUNT_AGE, OWN_ACCOUNT_AGE, apply_profile, parse_birth_date, parse_id
+from .profiles import ADULT_ACCOUNT_AGE, OWN_ACCOUNT_AGE, apply_profile, parse_birth_date, parse_calendar_colors, parse_id
 
 
 logger = logging.getLogger(__name__)
@@ -209,13 +209,24 @@ def logout(request):
 @api_view(['GET', 'PUT'])
 def me(request):
     """GET your account. PUT {timezone} says where you live, like America/Denver. The website and app send it from
-    the device when it isn't set yet."""
+    the device when it isn't set yet. PUT {calendarColors} sets the colors you picked for your calendar. Only what's
+    sent changes."""
     if request.method == 'PUT':
-        try:
-            request.user.timezone = check_timezone(request.data.get('timezone'))
-        except ValueError as e:
-            return error(str(e))
-        request.user.save(update_fields=['timezone'])
+        fields = []
+        if 'timezone' in request.data:
+            try:
+                request.user.timezone = check_timezone(request.data.get('timezone'))
+            except ValueError as e:
+                return error(str(e))
+            fields.append('timezone')
+        if 'calendarColors' in request.data:
+            try:
+                request.user.calendar_colors = parse_calendar_colors(request.data['calendarColors'], request.user)
+            except ValidationError as e:
+                return error(e.messages[0])
+            fields.append('calendar_colors')
+        if fields:
+            request.user.save(update_fields=fields)
     return Response(request.user.own_json())
 
 
@@ -332,7 +343,7 @@ def youth_create(request):
     birthDate (YYYY-MM-DD), email and phone. Their parents are invited afterwards, with parent-invites/.
     roles says whether you're their coach, their parent or guardian, or both (older apps send one role). A coach can
     be family too, which adds Parent to their account. A parent or guardian can say how they're related
-    (relationship, default parent)."""
+    (relationship, from Link.Relationship)."""
     user = request.user
     if user.is_junior_coach:
         return error("Junior Coaches can't add players. A parent can ask you to coach their child from your coach page.", status.HTTP_403_FORBIDDEN)
@@ -352,8 +363,8 @@ def youth_create(request):
     also_coach = role == Link.Role.PARENT and Link.Role.COACH in wanted
     relationship = ''
     if role == Link.Role.PARENT:
-        relationship = request.data.get('relationship') or Link.Relationship.PARENT
-        if relationship not in Link.Relationship.values:
+        relationship = request.data.get('relationship') or ''
+        if relationship and relationship not in Link.Relationship.values:
             return error('Choose how you are related to them.')
     # They most likely live where the adult adding them does.
     youth = User(type=User.Type.YOUTH, created_by=user, timezone=user.timezone)
@@ -447,6 +458,9 @@ def parent_invite_create(request):
         return error(e.messages[0])
     if not email and not phone:
         return error("Enter the parent's email or phone number.")
+    relationship = request.data.get('relationship') or ''
+    if relationship not in ('', *Link.Relationship.values):
+        return error("Choose how they're related to the player.")
     kid = youth.first_name or 'this player'
     address = {'email': email} if email else {'phone': phone}
     already_invited = ParentInvite.objects.filter(youth=youth, **address).exists()
@@ -464,12 +478,12 @@ def parent_invite_create(request):
         if ParentInvite.objects.filter(youth=youth).count() >= invites.MOST_PER_YOUTH:
             return error(f'{kid} has {invites.MOST_PER_YOUTH} invites out. Cancel one before inviting someone else.')
     if email:
-        if not invites.email_invite(request, youth, request.user, email):
+        if not invites.email_invite(request, youth, request.user, email, relationship):
             return error('An invite was sent less than a minute ago.', status.HTTP_429_TOO_MANY_REQUESTS)
         return Response({'detail': f'Invite sent to {email}.'}, status=status.HTTP_201_CREATED)
-    token, expires_at = invites.create_invite(youth, request.user, phone=phone)
+    token, expires_at, relationship = invites.create_invite(youth, request.user, phone=phone, relationship=relationship)
     url = invites.invite_url(request, token)
-    _, message = invites.invite_message(youth, request.user, url, invites.has_account(phone=phone))
+    _, message = invites.invite_message(youth, request.user, url, invites.has_account(phone=phone), relationship)
     return Response(
         {'phone': phone, 'message': message, 'url': url, 'expiresAt': round(expires_at.timestamp() * 1000)},
         status=status.HTTP_201_CREATED,
@@ -556,8 +570,8 @@ def parent_invite_page(request, token):
 
 @api_view(['GET', 'PUT', 'DELETE'])
 def photo(request):
-    """GET {photo}: your profile picture as a data URI, or null. PUT {photo} sets it from a JPEG or PNG data
-    URI or plain base64; a youth's own new picture waits for a parent to approve it instead, and the answer has
+    """GET {photo}: your profile picture's address (see photos.py), or null. PUT multipart {photo} sets it from an
+    uploaded photo; a youth's own new picture waits for a parent to approve it instead, and the answer has
     {waiting: true}. DELETE removes it. ?userId= does the same for a youth player you coach or parent; once they have
     a parent or guardian, only family can change it."""
     user = request.user
@@ -577,15 +591,13 @@ def photo(request):
             )
     if request.method == 'PUT':
         try:
-            fields = read_photo(request.data.get('photo'), MAX_PROFILE_PHOTO_BYTES)
+            fields = read_photo(request.FILES.get('photo'), PROFILE_PHOTO_SIDE)
             if user == request.user and user.type == User.Type.YOUTH:
                 ask_for_photo(user, fields)
-                found = ProfilePhoto.objects.filter(user=user).first()
-                return Response({'photo': found.data_uri() if found else None, 'waiting': True})
+                return Response({'photo': photo_url(ProfilePhoto.objects.filter(user=user).first()), 'waiting': True})
         except ValueError as e:
             return error(str(e))
-        ProfilePhoto.objects.update_or_create(user=user, defaults=fields)
+        replace_photo(ProfilePhoto, **fields, user=user)
     elif request.method == 'DELETE':
         ProfilePhoto.objects.filter(user=user).delete()
-    found = ProfilePhoto.objects.filter(user=user).first()
-    return Response({'photo': found.data_uri() if found else None})
+    return Response({'photo': photo_url(ProfilePhoto.objects.filter(user=user).first())})

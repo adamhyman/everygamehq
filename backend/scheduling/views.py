@@ -20,11 +20,13 @@ from .coach_schedule import (
     normalize_ranges,
     normalize_weekly,
     schedule_for,
+    travel_warning,
     without_location,
 )
-from .family import family, family_signups, family_team_event_json, family_team_event_list, signed_up_json
+from .family import family, family_signups, family_team_event_json, family_team_event_list, sign_up_people, signed_up_json
 from .holidays import HOLIDAYS, PART_OF, holiday_dates
 from .models import CoachEvent, CoachLocation, DateChange, EventSignup, coaching_timezone
+from .travel import normalize_travel
 
 MAX_CALENDAR_DAYS = 93
 MAX_SCHEDULE_DAYS = 400
@@ -56,13 +58,14 @@ def location_ids(coach):
 
 
 def schedule_json(schedule):
-    return {'timezone': schedule.timezone, 'weekly': schedule.weekly, 'daysOff': schedule.days_off}
+    return {'timezone': schedule.timezone, 'weekly': schedule.weekly, 'daysOff': schedule.days_off, 'travel': schedule.travel}
 
 
 @api_view(['GET', 'PUT'])
 @coaches_only
 def coach_schedule(request):
-    """GET the coach's weekly hours, holidays off, and time zone. PUT any of weekly, daysOff, timezone."""
+    """GET the coach's weekly hours, holidays off, time zone, and travel times. PUT any of weekly, daysOff, timezone,
+    travel."""
     schedule = schedule_for(request.user)
     if request.method == 'PUT':
         data = request.data
@@ -73,6 +76,8 @@ def coach_schedule(request):
                 schedule.days_off = normalize_days_off(data['daysOff'])
             if 'timezone' in data:
                 schedule.timezone = check_timezone(data['timezone'])
+            if 'travel' in data:
+                schedule.travel = normalize_travel(data['travel'], location_ids(request.user))
         except ValueError as e:
             return error(str(e))
         schedule.save()
@@ -213,6 +218,7 @@ def location(request, location_id):
         if schedule.pk:
             weekly = {day: without_location(ranges, found.pk) for day, ranges in schedule.weekly.items()}
             schedule.weekly = {day: ranges for day, ranges in weekly.items() if ranges}
+            schedule.travel = [t for t in schedule.travel if found.pk not in t[:2]]
             schedule.save()
         for change in DateChange.objects.filter(coach=request.user, date__gte=date.today()):
             change.ranges = without_location(change.ranges, found.pk)
@@ -317,6 +323,8 @@ def events(request):
             fields = event_fields(request, request.data)
         except ValueError as e:
             return error(str(e))
+        if warning := too_far(request, fields):
+            return warning
         try:
             with transaction.atomic():
                 if fields['location'].pk is None:
@@ -336,6 +344,18 @@ def events(request):
     return Response([coach_event_json(event) for event in found])
 
 
+def too_far(request, fields, leaving_out=None):
+    """A 409 response saying the coach can't get between this event and another of theirs somewhere else in time,
+    unless they sent travelOk to save it anyway. None if it's fine."""
+    if request.data.get('travelOk') is True:
+        return None
+    zone = fields['timezone'] or schedule_for(request.user).timezone
+    warning = travel_warning(
+        request.user, fields['date'], fields['start'], fields['end'], zone, fields['location'], leaving_out
+    )
+    return error(warning, status.HTTP_409_CONFLICT) if warning else None
+
+
 @api_view(['PUT', 'DELETE'])
 @coaches_only
 def event(request, event_id):
@@ -349,6 +369,8 @@ def event(request, event_id):
         fields = event_fields(request, request.data, found)
     except ValueError as e:
         return error(str(e))
+    if warning := too_far(request, fields, f'event-{found.pk}'):
+        return warning
     for name, value in fields.items():
         setattr(found, name, value)
     try:
@@ -362,12 +384,18 @@ def event(request, event_id):
 
 
 def event_page_json(event, user):
-    """What the event's sign-up page shows. With a user, also who they can sign up and whether they are."""
-    signups = {s.person_id: s.id for s in event.signups.all()}
+    """What the event's sign-up page shows. With a user, also who they can sign up and whether they are, and for the
+    event's coach, everyone who's signed up."""
+    all_signups = list(event.signups.select_related('person', 'signed_up_by'))
+    signups = {s.person_id: s.id for s in all_signups}
     data = event.to_json(taken=len(signups)) | {
         'coachName': event.coach.full_name or 'Your coach',
         'past': event.date < date.today(),
+        # Its coach can edit it from the page.
+        'youRun': user.is_authenticated and user.id == event.coach_id,
     }
+    if data['youRun']:
+        data['signups'] = [s.to_json() for s in all_signups]
     if user.is_authenticated:
         data['people'] = [
             {
@@ -376,8 +404,10 @@ def event_page_json(event, user):
                 'isYou': person == user,
                 'age': age_on(person.birth_date, event.date) if person.birth_date else None,
                 'signupId': signups.get(person.id),
+                # A youth whose parents haven't let them sign up themselves.
+                'askParent': person == user and not user.answers_for_self,
             }
-            for person in family(user)
+            for person in sign_up_people(user)
         ]
     return data
 
@@ -404,16 +434,21 @@ def event_page_by_slug(request, slug):
 
 @api_view(['POST'])
 def event_signups(request, event_id):
-    """POST {personId, confirmAge} signs up you or a youth player you're a parent of. confirmAge is needed for an
-    event with ages when the person has no date of birth."""
+    """POST {personId, confirmAge} signs up you (if you're a player) or a youth player you're a parent of. A youth signs up themselves
+    only if their parents let them (canRsvp). confirmAge is needed for an event with ages when the person has no date
+    of birth."""
     with transaction.atomic():
         # Locked, so two people can't both take the last spot.
         found = CoachEvent.objects.select_for_update().filter(pk=event_id).first()
         if found is None:
             return error('No such event.', status.HTTP_404_NOT_FOUND)
-        person = next((p for p in family(request.user) if p.id == request.data.get('personId')), None)
+        person = next((p for p in sign_up_people(request.user) if p.id == request.data.get('personId')), None)
+        if person is None and request.data.get('personId') == request.user.id:
+            return error('Only players can sign up for events. Add Player to your account to sign yourself up.', status.HTTP_403_FORBIDDEN)
         if person is None:
             return error('You can only sign up yourself or your children.', status.HTTP_403_FORBIDDEN)
+        if person == request.user and not person.answers_for_self:
+            return error('Ask a parent to sign you up.', status.HTTP_403_FORBIDDEN)
         name = person.first_name or 'They'
         if found.date < date.today():
             return error('This event has already happened.')
@@ -452,13 +487,16 @@ def my_schedule(request):
 
 @api_view(['DELETE'])
 def event_signup(request, event_id, signup_id):
-    """Cancels a signup. The event's coach, whoever signed them up, the person, or their parents can."""
-    found = EventSignup.objects.filter(pk=signup_id, event_id=event_id).select_related('event').first()
+    """Cancels a signup. The event's coach, whoever signed them up, the person, or their parents can, but a youth
+    only if their parents let them sign up themselves."""
+    found = EventSignup.objects.filter(pk=signup_id, event_id=event_id).select_related('event', 'person').first()
     allowed = found is not None and (
         request.user.id in (found.event.coach_id, found.signed_up_by_id, found.person_id)
         or found.person in family(request.user)
     )
     if not allowed:
         return error('No such signup.', status.HTTP_404_NOT_FOUND)
+    if request.user.id not in (found.event.coach_id, found.signed_up_by_id) and not request.user.answers_for_self:
+        return error('Ask a parent to cancel your spot.', status.HTTP_403_FORBIDDEN)
     found.delete()
     return Response(status=status.HTTP_204_NO_CONTENT)

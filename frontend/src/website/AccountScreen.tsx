@@ -1,744 +1,232 @@
-import { useEffect, useState } from 'react';
-import { Linking, Platform, Text, View } from 'react-native';
+// The Account page: you and the players you coach or are family to, with their profiles, stats, and heat maps.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, Pressable, Text, View, useWindowDimensions } from 'react-native';
 
-import { type Sport } from '../sports';
+import { type FreeThrow, type Player, type Rebound, type ReboundKind, type Shot, type ShotResult } from '../model';
 import { useTheme } from '../theme';
-import {
-  ageOn,
-  api,
-  ApiError,
-  fullName,
-  GUARDIAN_REQUEST_AGE,
-  hasBeta,
-  hasRole,
-  pagePath,
-  RELATIONSHIPS,
-  rolesLabel,
-  showDate,
-  sportsLabel,
-  USERNAME_RULES,
-  validUsername,
-  type ApiLink,
-  type ApiUser,
-  type Friend,
-  type Friendship,
-  type GuardianRequest,
-  type Relationship,
-  type Role,
-  type SyncData,
-} from './api';
-import { ProfilePhoto } from './ProfilePhoto';
-import { DEFAULT_ZONE, zoneName } from './timezones';
-import { Button, Card, Choice, confirm, Field, Message, RoleCheckboxes, SportCheckboxes, TimeZoneField } from './ui';
+import { type Rotation } from '../court/geometry';
+import { StatsScreen } from '../screens/StatsScreen';
+import { HeatMapScreen } from '../screens/HeatMapScreen';
+import { api, ApiError, fullName, hasRole, yourLinkText, type ApiLink, type ApiStat, type ApiUser, type SyncData } from './api';
+import { ManageYouth, YouthForm } from './ManageYouth';
+import { Button, Card, Choice, Message } from './ui';
+import { YourAccount } from './YourAccount';
 
-// Matches the server: a youth this old, with a verified email or phone, may switch to an adult account. A player this
-// old, with an adult account, may remove their parents and guardians.
-const ADULT_ACCOUNT_AGE = 18;
-// Matches the server: a youth this old can ask to be a Junior Coach.
-const JUNIOR_COACH_AGE = 16;
+type Entry = { user: ApiUser; link: ApiLink | null; label: string };
 
-// What a youth still needs before switching to an adult account; empty when they can switch.
-function youthNeeds(user: ApiUser) {
-  if (user.type !== 'youth') return [];
-  const age = user.birthDate ? ageOn(user.birthDate) : null;
-  const verified = !!(user.email && user.emailVerified) || !!(user.phone && user.phoneVerified);
-  const needs: string[] = [];
-  if (age === null) needs.push('your coach or parent to add your date of birth');
-  else if (age < ADULT_ACCOUNT_AGE) needs.push(`to be ${ADULT_ACCOUNT_AGE}`);
-  if (!verified) needs.push(user.email ? 'to verify your email (below)' : 'a parent to add your email address, for you to verify');
-  return needs;
+// You, and a youth you coach or parent, open on Account, the profile; everyone else on Stats.
+type Section = 'account' | 'stats' | 'heat';
+
+// Basketball stats in the shapes the phone app's screens use, with text ids since the server's are numbers.
+function basketballRecords(stats: ApiStat[]) {
+  const shots: Shot[] = [];
+  const freeThrows: FreeThrow[] = [];
+  const rebounds: Rebound[] = [];
+  for (const s of stats) {
+    if (s.sport !== 'basketball') continue;
+    const base = { id: String(s.id), playerId: String(s.playerId), date: s.date };
+    if (s.kind === 'shot') shots.push({ ...base, x: s.x ?? 0, y: s.y ?? 0, result: s.outcome as ShotResult });
+    else if (s.kind === 'free_throw') freeThrows.push({ ...base, made: s.outcome === 'made' });
+    else if (s.kind === 'rebound') rebounds.push({ ...base, kind: (s.outcome as ReboundKind | null) ?? undefined });
+  }
+  return { shots, freeThrows, rebounds };
 }
 
-// The pages a username gives: a player page for players and youth, and a coach page for coaches.
-const pageRoles = (user: ApiUser) =>
-  (['player', 'coach'] as const).filter((role) => (role === 'player' && user.type === 'youth') || hasRole(user, role));
-
-const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
-
-type Note = { text: string; kind: 'error' | 'success' } | null;
-
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+export function AccountScreen({ user, onUserChanged }: { user: ApiUser; onUserChanged: (user: ApiUser) => void }) {
   const { t } = useTheme();
-  return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid }}>
-      <Text style={{ width: 160, color: t.muted, fontWeight: '600' }}>{label}</Text>
-      <View style={{ flex: 1, minWidth: 200 }}>{children}</View>
-    </View>
-  );
-}
+  const { width } = useWindowDimensions();
+  const wide = width >= 860;
+  const [data, setData] = useState<SyncData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [section, setSection] = useState<Section>('account');
+  const [rotation, setRotation] = useState<Rotation>(0);
 
-function Badge({ ok, text }: { ok: boolean; text: string }) {
-  return (
-    <Text
-      style={{
-        alignSelf: 'flex-start',
-        marginTop: 4,
-        paddingHorizontal: 8,
-        paddingVertical: 2,
-        borderRadius: 10,
-        fontSize: 12,
-        fontWeight: '700',
-        backgroundColor: ok ? '#d3f9d8' : '#fff3bf',
-        color: ok ? '#2b8a3e' : '#8a5a00',
-      }}
-    >
-      {text}
-    </Text>
-  );
-}
-
-function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
-  const { t } = useTheme();
-  const [editing, setEditing] = useState(false);
-  const [firstName, setFirstName] = useState(user.firstName);
-  const [lastName, setLastName] = useState(user.lastName);
-  const [username, setUsername] = useState(user.username ?? '');
-  const [email, setEmail] = useState(user.email ?? '');
-  const [phone, setPhone] = useState(user.phone ?? '');
-  // A youth's boxes start empty: checking one switches them to an adult account. (A Junior Coach has the coach role.)
-  const startingRoles = user.type === 'youth' ? [] : (user.roles ?? []);
-  const [roles, setRoles] = useState<Role[]>(startingRoles);
-  const [sports, setSports] = useState<Sport[]>(user.sports ?? []);
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState(false);
-
-  const youth = user.type === 'youth';
-  const needs = youthNeeds(user);
-  // Players and coaches trying out more than one sport say which they play or coach.
-  const plays = youth || hasRole(user, 'player');
-  const coaches = hasRole(user, 'coach');
-  const picksSports = hasBeta(user, 'multisport') && (plays || coaches);
-  const sportsQuestion = `Sports you ${[plays && 'play', coaches && 'coach'].filter(Boolean).join(' or ')}`;
-  // A youth checking any box switches to an adult account.
-  const switching = youth && roles.length > 0;
-  const rolesChanged = roles.join() !== startingRoles.join();
-
-  const startEditing = () => {
-    setFirstName(user.firstName);
-    setLastName(user.lastName);
-    setUsername(user.username ?? '');
-    setEmail(user.email ?? '');
-    setPhone(user.phone ?? '');
-    setRoles(startingRoles);
-    setSports(user.sports ?? []);
-    setNote(null);
-    setEditing(true);
-  };
-
-  const save = async () => {
-    if (youth) {
-      // A youth's only change is switching to an adult account; a parent or coach edits the rest.
-      if (!switching) return setEditing(false);
-      setBusy(true);
-      setNote(null);
-      try {
-        onSaved(await api.changeAccountType(roles));
-        setEditing(false);
-        setNote({ text: 'Saved.', kind: 'success' });
-      } catch (e) {
-        setNote({ text: errorText(e), kind: 'error' });
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    if (user.phone && !phone.trim()) {
-      setNote({ text: 'Keep a phone number on your account. You can change it, but not remove it.', kind: 'error' });
-      return;
-    }
-    if (!email.trim() && !phone.trim()) {
-      setNote({ text: 'Keep an email or phone number, so you can log in.', kind: 'error' });
-      return;
-    }
-    if (username && !validUsername(username)) {
-      setNote({ text: `Usernames are ${USERNAME_RULES.toLowerCase()}`, kind: 'error' });
-      return;
-    }
-    if (!roles.length) {
-      setNote({ text: 'Check Player, Coach, Parent, or more than one.', kind: 'error' });
-      return;
-    }
-    setBusy(true);
-    setNote(null);
+  const load = useCallback(async () => {
+    setError(null);
+    // The free server sleeps when nobody's used it for a while and takes up to a minute to wake.
+    const timer = setTimeout(() => setSlow(true), 4000);
     try {
-      // The account type first: it's the change most likely to be refused.
-      if (rolesChanged) onSaved(await api.changeAccountType(roles));
-      const res = await api.save({
-        users: [{ id: user.id, firstName, lastName, username, email, phone, ...(picksSports && { sports }), updatedAt: Date.now() }],
-      });
-      const rejected = res.rejected.find((r) => r.id === user.id);
-      if (rejected) {
-        setNote({ text: rejected.reason, kind: 'error' });
-        return;
-      }
-      onSaved(await api.me());
-      setEditing(false);
-      setNote({ text: 'Saved.', kind: 'success' });
+      setData((await api.load()).changes);
     } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
+      setError(e instanceof ApiError ? e.message : 'Something went wrong.');
     } finally {
-      setBusy(false);
+      clearTimeout(timer);
+      setSlow(false);
     }
-  };
-
-  const text = { color: t.text, fontSize: 16 };
-  const body = { color: t.mutedStrong, marginBottom: 12, lineHeight: 20 };
-  const empty = <Text style={{ color: t.muted, fontSize: 16 }}>Not added</Text>;
-
-  return (
-    <Card title="Profile">
-      <ProfilePhoto user={user} />
-      {note && <Message text={note.text} kind={note.kind} />}
-      {editing ? (
-        <>
-          {/* A youth only gets here to switch to an adult account; a parent or coach edits the rest of their profile. */}
-          {!youth && (
-            <>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
-                <Field label="First name" value={firstName} onChangeText={setFirstName} autoComplete="given-name" />
-                <Field label="Last name" value={lastName} onChangeText={setLastName} autoComplete="family-name" />
-              </View>
-              <Field
-                label="Username"
-                value={username}
-                // Spaces can't be typed; capitals are kept lowercase.
-                onChangeText={(text) => setUsername(text.replace(/\s/g, '').toLowerCase())}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="username"
-                maxLength={30}
-                placeholder="e.g. sam_lee"
-                hint={`Your page's address ends with it. ${USERNAME_RULES}`}
-              />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
-                <Field
-                  label="Email"
-                  value={email}
-                  onChangeText={setEmail}
-                  autoCapitalize="none"
-                  inputMode="email"
-                  autoComplete="email"
-                  hint={email.trim().toLowerCase() !== (user.email ?? '') ? "You'll need to verify the new address." : undefined}
-                />
-                <Field label="Phone" value={phone} onChangeText={setPhone} inputMode="tel" autoComplete="tel" />
-              </View>
-              {picksSports && (
-                <>
-                  <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 2 }}>{sportsQuestion}</Text>
-                  <SportCheckboxes value={sports} onChange={setSports} />
-                </>
-              )}
-            </>
-          )}
-          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 2 }}>Account type{youth ? '' : ' (check all that apply)'}</Text>
-          {youth && <Text style={body}>You're a youth player. To switch to your own adult account, check what you are:</Text>}
-          <RoleCheckboxes value={roles} onChange={setRoles} />
-          {youth && switching && (
-            <Text style={body}>
-              Your coaches and parents will still see your stats, but they won't manage your account anymore. You'll log in
-              with a code sent to your email or phone. You can't switch back. Afterwards, you can remove a parent or guardian
-              under Following you.
-            </Text>
-          )}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Button label="Save" onPress={save} busy={busy} />
-            <Button label="Cancel" kind="secondary" onPress={() => setEditing(false)} />
-          </View>
-        </>
-      ) : (
-        <>
-          <Row label="Name">
-            <Text style={text}>{fullName(user)}</Text>
-          </Row>
-          <Row label="Username">
-            {user.username ? (
-              <>
-                <Text style={text}>{user.username}</Text>
-                {pageRoles(user).map((role) => {
-                  const url = pagePath(role, user.username!);
-                  return (
-                    <Text key={role} style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
-                      Your {role} page:{' '}
-                      {/* On the website, a link that opens in a new tab. The app only knows the path, so it's plain text there. */}
-                      {Platform.OS === 'web' ? (
-                        <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => Linking.openURL(url)}>
-                          {url}
-                        </Text>
-                      ) : (
-                        <Text selectable>{url}</Text>
-                      )}
-                    </Text>
-                  );
-                })}
-              </>
-            ) : (
-              <Text style={{ color: t.muted, fontSize: 16 }}>Not added. Pick one to get your own page.</Text>
-            )}
-          </Row>
-          <Row label="Email">
-            {user.email ? (
-              <>
-                <Text style={text}>{user.email}</Text>
-                <Badge ok={!!user.emailVerified} text={user.emailVerified ? 'Verified' : 'Not verified'} />
-              </>
-            ) : (
-              empty
-            )}
-          </Row>
-          <Row label="Phone">{user.phone ? <Text style={text}>{user.phone}</Text> : empty}</Row>
-          <Row label="Account type">
-            <Text style={text}>
-              {rolesLabel(user)}
-              {user.juniorCoach ? ' · Junior Coach' : ''}
-            </Text>
-          </Row>
-          {youth && (
-            <Row label="Junior Coach">
-              <JuniorCoach user={user} onChanged={onSaved} />
-            </Row>
-          )}
-          {picksSports && <Row label="Sports">{user.sports?.length ? <Text style={text}>{sportsLabel(user.sports)}</Text> : empty}</Row>}
-          {user.type === 'youth' && (
-            <Row label="Date of birth">
-              <Text style={text}>{user.birthDate ? `${showDate(user.birthDate)} (age ${ageOn(user.birthDate)})` : 'Not added'}</Text>
-            </Row>
-          )}
-          {youth && (
-            <Text style={[body, { marginTop: 4 }]}>
-              Ask a parent to change your name, username, email, phone number, or sports.
-              {needs.length > 0 &&
-                ` At ${ADULT_ACCOUNT_AGE} you can switch to your own Player, Coach, or Parent account. You'll need ${needs.join(' and ')}.`}
-            </Text>
-          )}
-          {(!youth || needs.length === 0) && (
-            <View style={{ marginTop: 12 }}>
-              <Button label={youth ? 'Switch to an adult account' : 'Edit profile'} kind="secondary" onPress={startEditing} />
-            </View>
-          )}
-        </>
-      )}
-    </Card>
-  );
-}
-
-// A youth of 16 or older asks to be a Junior Coach, and a parent approves; they, or a parent, can turn it off.
-function JuniorCoach({ user, onChanged }: { user: ApiUser; onChanged: (user: ApiUser) => void }) {
-  const { t } = useTheme();
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState(false);
-  const age = user.birthDate ? ageOn(user.birthDate) : null;
-
-  const run = async (action: () => Promise<ApiUser>, done: string) => {
-    setBusy(true);
-    setNote(null);
-    try {
-      onChanged(await action());
-      setNote({ text: done, kind: 'success' });
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const turnOff = async () => {
-    if (!(await confirm("Stop being a Junior Coach? You'll stop coaching the players you coach now.", 'Stop'))) return;
-    run(() => api.stopJuniorCoach(), "You're not a Junior Coach anymore.");
-  };
-
-  const line = { color: t.text, fontSize: 16, lineHeight: 22 };
-  const muted = { color: t.mutedStrong, lineHeight: 20, marginTop: 4 };
-  return (
-    <View>
-      {note && <Message text={note.text} kind={note.kind} />}
-      {user.juniorCoach ? (
-        <>
-          <Text style={line}>You're a Junior Coach.</Text>
-          <Text style={muted}>
-            Parents can ask you to coach their children from your coach page, and teams can add you as an assistant coach.
-          </Text>
-          <View style={{ flexDirection: 'row', marginTop: 8 }}>
-            <Button label="Stop being a Junior Coach" kind="secondary" onPress={turnOff} busy={busy} />
-          </View>
-        </>
-      ) : user.juniorCoachWaiting ? (
-        <>
-          <Text style={line}>Waiting for a parent to approve.</Text>
-          <View style={{ flexDirection: 'row', marginTop: 8 }}>
-            <Button label="Take back" kind="secondary" onPress={() => run(() => api.stopJuniorCoach(), 'Taken back.')} busy={busy} />
-          </View>
-        </>
-      ) : age !== null && age >= JUNIOR_COACH_AGE ? (
-        <>
-          <Text style={muted}>
-            As a Junior Coach, you can coach younger players whose parents ask you to, and help coach teams. A parent
-            approves it first.
-          </Text>
-          <View style={{ flexDirection: 'row', marginTop: 8 }}>
-            <Button label="Ask to be a Junior Coach" onPress={() => run(() => api.askJuniorCoach(), 'Your parent has been asked.')} busy={busy} />
-          </View>
-        </>
-      ) : (
-        <Text style={muted}>At {JUNIOR_COACH_AGE}, you can ask to be a Junior Coach and coach younger players.</Text>
-      )}
-    </View>
-  );
-}
-
-function Friends({ user }: { user: ApiUser }) {
-  const { t } = useTheme();
-  const [list, setList] = useState<{ friends: Friend[]; sent: Friendship[] } | null>(null);
-  const [username, setUsername] = useState('');
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const load = () => api.friends().then(setList, (e) => setNote({ text: errorText(e), kind: 'error' }));
-
-  useEffect(() => {
-    load();
-  }, [user.id]);
-
-  const run = async (key: string, action: () => Promise<string>) => {
-    setBusy(key);
-    setNote(null);
-    try {
-      setNote({ text: await action(), kind: 'success' });
-      await load();
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const ask = () =>
-    run('ask', async () => {
-      const sent = await api.requestFriend({ username: username.trim() });
-      setUsername('');
-      return sent.fromApproved
-        ? `Friend request sent to ${sent.to.firstName || fullName(sent.to)}.`
-        : 'Your parent will be asked to approve it first.';
-    });
-
-  const unfriend = async (f: Friend) => {
-    if (!(await confirm(`Remove ${fullName(f)} from your friends?`, 'Remove'))) return;
-    run(`end-${f.friendshipId}`, async () => {
-      await api.endFriendship(f.friendshipId);
-      return `${fullName(f)} is no longer your friend.`;
-    });
-  };
-
-  const takeBack = (f: Friendship) =>
-    run(`end-${f.id}`, async () => {
-      await api.endFriendship(f.id);
-      return 'Request taken back.';
-    });
-
-  const row = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.grid };
-
-  return (
-    <Card title="Friends">
-      {note && <Message text={note.text} kind={note.kind} />}
-      <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
-        Friends can tag each other in photos and videos. Requests to you show up on your Notifications page.
-      </Text>
-      {list?.friends.length === 0 && <Text style={{ color: t.muted, marginBottom: 8 }}>No friends yet.</Text>}
-      {list?.friends.map((f) => (
-        <View key={f.id} style={row}>
-          <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{fullName(f)}</Text>
-          <Button label="Remove" kind="secondary" onPress={() => unfriend(f)} busy={busy === `end-${f.friendshipId}`} />
-        </View>
-      ))}
-      {list?.sent.map((f) => (
-        <View key={f.id} style={row}>
-          <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{fullName(f.to)}</Text>
-          <Text style={{ color: t.muted }}>{f.fromApproved ? 'Waiting for them' : 'Waiting for your parent'}</Text>
-          <Button label="Take back" kind="secondary" onPress={() => takeBack(f)} busy={busy === `end-${f.id}`} />
-        </View>
-      ))}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 8, marginTop: 8 }}>
-        <Field
-          label="Add a friend by username"
-          value={username}
-          onChangeText={(text) => setUsername(text.replace(/\s/g, '').toLowerCase())}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="e.g. sam_lee"
-          onSubmitEditing={ask}
-        />
-        <View style={{ marginBottom: 12 }}>
-          <Button label="Send request" onPress={ask} busy={busy === 'ask'} disabled={!username.trim()} />
-        </View>
-      </View>
-    </Card>
-  );
-}
-
-// Players under 19 can add a parent or guardian, who can then sign them up for coaching and events.
-const canAddGuardian = (user: ApiUser) =>
-  user.type === 'adult' && hasRole(user, 'player') && !!user.birthDate && ageOn(user.birthDate) < GUARDIAN_REQUEST_AGE;
-
-function Guardians({ user }: { user: ApiUser }) {
-  const { t } = useTheme();
-  const [sent, setSent] = useState<GuardianRequest[] | null>(null);
-  const [username, setUsername] = useState('');
-  const [relationship, setRelationship] = useState<Relationship>('parent');
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const load = () => api.guardianRequests().then((res) => setSent(res.requests), (e) => setNote({ text: errorText(e), kind: 'error' }));
-
-  useEffect(() => {
-    load();
-  }, [user.id]);
-
-  const run = async (key: string, action: () => Promise<string>) => {
-    setBusy(key);
-    setNote(null);
-    try {
-      setNote({ text: await action(), kind: 'success' });
-      await load();
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const invite = () =>
-    run('invite', async () => {
-      const res = await api.requestGuardian(username.trim(), relationship);
-      setUsername('');
-      return `Invitation sent to ${res.parent.firstName || fullName(res.parent)}. They'll see it on their Notifications page.`;
-    });
-
-  const takeBack = (r: GuardianRequest) =>
-    run(`cancel-${r.id}`, async () => {
-      await api.cancelGuardianRequest(r.id);
-      return 'Invitation taken back.';
-    });
-
-  const row = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.grid };
-
-  return (
-    <Card title="Parents and guardians">
-      {note && <Message text={note.text} kind={note.kind} />}
-      <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
-        Add a parent or guardian so they can sign you up for coaching, leagues, and events. Once they accept, they can
-        also see your stats and record for you.
-      </Text>
-      {sent?.map((r) => (
-        <View key={r.id} style={row}>
-          <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{fullName(r.parent)}</Text>
-          <Text style={{ color: t.muted }}>Waiting for them</Text>
-          <Button label="Take back" kind="secondary" onPress={() => takeBack(r)} busy={busy === `cancel-${r.id}`} />
-        </View>
-      ))}
-      <Text style={{ color: t.mutedStrong, fontWeight: '600', marginTop: 8, marginBottom: 6 }}>How are they related to you?</Text>
-      <Choice options={RELATIONSHIPS} value={relationship} onChange={setRelationship} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 8 }}>
-        <Field
-          label="Their username"
-          value={username}
-          onChangeText={(text) => setUsername(text.replace(/\s/g, '').toLowerCase())}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="e.g. pat_lee"
-          onSubmitEditing={invite}
-        />
-        <View style={{ marginBottom: 12 }}>
-          <Button label="Send invitation" onPress={invite} busy={busy === 'invite'} disabled={!username.trim()} />
-        </View>
-      </View>
-    </Card>
-  );
-}
-
-function VerifyEmail({ user, onVerified }: { user: ApiUser; onVerified: (user: ApiUser) => void }) {
-  const { t } = useTheme();
-  const [sent, setSent] = useState(false);
-  const [code, setCode] = useState('');
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState(false);
-
-  const run = async (action: () => Promise<void>) => {
-    setBusy(true);
-    setNote(null);
-    try {
-      await action();
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const send = () =>
-    run(async () => {
-      await api.verifyEmailStart();
-      setSent(true);
-      setNote({ text: `We emailed a code to ${user.email}. It expires in 15 minutes.`, kind: 'success' });
-    });
-
-  const confirm = () => run(async () => onVerified(await api.verifyEmailConfirm(code)));
-
-  return (
-    <Card title="Verify your email">
-      {note && <Message text={note.text} kind={note.kind} />}
-      <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
-        Confirm that {user.email} is yours, so it can be used to reach you.
-      </Text>
-      {sent ? (
-        <>
-          <Field label="Code" value={code} onChangeText={setCode} inputMode="numeric" autoComplete="one-time-code" onSubmitEditing={confirm} />
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Button label="Verify" onPress={confirm} busy={busy} />
-            <Button label="Send a new code" kind="secondary" onPress={send} />
-          </View>
-        </>
-      ) : (
-        <Button label="Email me a code" onPress={send} busy={busy} />
-      )}
-    </Card>
-  );
-}
-
-// The coaches and parents following you. From 18, with your own adult account, you can remove a parent or guardian.
-function Followers({ user }: { user: ApiUser }) {
-  const { t } = useTheme();
-  const [followers, setFollowers] = useState<ApiUser[] | null>(null);
-  const [links, setLinks] = useState<ApiLink[]>([]);
-  const [busy, setBusy] = useState<number | null>(null);
-  const [note, setNote] = useState<Note>(null);
-
-  const show = (changes: SyncData) => {
-    setFollowers(changes.followers);
-    setLinks(changes.links.filter((l) => l.memberId === user.id && !l.deleted));
-  };
-
-  useEffect(() => {
-    api.load().then(
-      (res) => show(res.changes),
-      () => setFollowers([]),
-    );
   }, []);
 
-  const canRemove = user.type === 'adult' && !!user.birthDate && ageOn(user.birthDate) >= ADULT_ACCOUNT_AGE;
-  const remove = async (f: ApiUser, link: ApiLink) => {
-    const message = `Remove ${fullName(f)} as your parent or guardian? They won't see your stats or manage your account anymore.`;
-    if (!(await confirm(message, 'Remove'))) return;
-    setBusy(link.id);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const entries = useMemo<Entry[]>(() => {
+    if (!data) return [];
+    const users = new Map(data.users.map((u) => [u.id, u]));
+    const mine = data.links.filter((l) => l.managerId === user.id && !l.deleted && users.has(l.memberId));
+    const list: Entry[] = mine
+      .map((l) => ({ user: users.get(l.memberId)!, link: l, label: yourLinkText(l) }))
+      .sort((a, b) => fullName(a.user).localeCompare(fullName(b.user)));
+    list.unshift({ user, link: null, label: 'You' });
+    return list;
+  }, [data, user]);
+
+  const records = useMemo(() => data && basketballRecords(data.stats), [data]);
+
+  // Junior Coaches coach the players parents ask them to, but don't add players.
+  const canAdd = (hasRole(user, 'coach') || hasRole(user, 'parent')) && !user.juniorCoach;
+  // With nobody else to pick, there's no list: the page is just your own account.
+  const listed = entries.length > 1 || canAdd;
+  const current = entries.find((e) => e.user.id === selected) ?? (wide || !listed ? entries[0] : undefined);
+
+  const select = (id: number) => {
+    setSelected(id);
+    setAdding(false);
     setNote(null);
-    try {
-      const res = await api.save({ links: [{ id: link.id, deleted: true, updatedAt: Date.now() }] });
-      show(res.changes);
-      const rejected = res.rejected.find((r) => r.id === link.id);
-      setNote(rejected ? { text: rejected.reason, kind: 'error' } : { text: `${fullName(f)} was removed.`, kind: 'success' });
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    } finally {
-      setBusy(null);
-    }
+    setSection('account');
   };
 
-  if (!followers?.length && !note) return null;
-  return (
-    <Card title="Following you">
-      {note && <Message text={note.text} kind={note.kind} />}
-      <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
-        These coaches and parents can see your stats and record for you.
+  const changed = (next: SyncData, message?: string | null) => {
+    setData(next);
+    setNote(message ?? null);
+  };
+
+  if (!data) {
+    return (
+      <View style={{ alignItems: 'center', padding: 48, gap: 12 }}>
+        {error ? (
+          <>
+            <Message text={error} />
+            <Button label="Try again" onPress={load} />
+          </>
+        ) : (
+          <>
+            <ActivityIndicator size="large" />
+            {slow && <Text style={{ color: t.muted }}>Waking up the server. This can take up to a minute.</Text>}
+          </>
+        )}
+      </View>
+    );
+  }
+
+  const list = (
+    <View style={{ gap: 8 }}>
+      <Text style={{ fontSize: 13, fontWeight: '700', color: t.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+        Players
       </Text>
-      {followers?.map((f) => {
-        const family = canRemove ? links.find((l) => l.managerId === f.id && l.role === 'parent') : undefined;
+      {entries.length === 0 && (
+        <Text style={{ color: t.muted, lineHeight: 20 }}>
+          {canAdd ? 'No players yet. Add your first one.' : 'No players yet. A coach or parent can add you.'}
+        </Text>
+      )}
+      {entries.map((e) => {
+        const on = current?.user.id === e.user.id && !adding;
         return (
-          <View key={f.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
-            <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>
-              {fullName(f)} · {rolesLabel(f)}
+          <Pressable
+            key={e.user.id}
+            onPress={() => select(e.user.id)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: on }}
+            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
+              padding: 12,
+              borderRadius: 10,
+              backgroundColor: on ? '#1971c2' : hovered ? t.chip : t.surface,
+              borderWidth: 1,
+              borderColor: on ? '#1971c2' : t.grid,
+            })}
+          >
+            <Text style={{ fontSize: 16, fontWeight: '600', color: on ? '#fff' : t.heading }}>{fullName(e.user)}</Text>
+            <Text style={{ fontSize: 13, color: on ? '#d0ebff' : t.muted, marginTop: 2 }}>
+              {e.label}
             </Text>
-            {family && <Button label="Remove" kind="secondary" onPress={() => remove(f, family)} busy={busy === family.id} />}
-          </View>
+          </Pressable>
         );
       })}
-    </Card>
-  );
-}
-
-// Where they live: the time zone for what they set up, like a team. Events show their own.
-function TimeZone({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
-  const { t } = useTheme();
-  const zone = user.timezone ?? DEFAULT_ZONE;
-  const [changing, setChanging] = useState(false);
-  const [value, setValue] = useState(zone);
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState(false);
-
-  const save = async () => {
-    setBusy(true);
-    setNote(null);
-    try {
-      onSaved(await api.setTimezone(value));
-      setChanging(false);
-      setNote({ text: 'Saved.', kind: 'success' });
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Card title="Time zone">
-      {note && <Message text={note.text} kind={note.kind} />}
-      {changing ? (
-        <>
-          <TimeZoneField label="Where you live" value={value} onChange={setValue} />
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Button label="Save" onPress={save} busy={busy} />
-            <Button label="Cancel" kind="secondary" onPress={() => setChanging(false)} />
-          </View>
-        </>
-      ) : (
-        <>
-          <Text style={{ color: t.text, fontSize: 16, marginBottom: 4 }}>{zoneName(zone)}</Text>
-          <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
-            Teams and schedules you set up start in this time zone. Each event shows its own.
-          </Text>
-          <Button
-            label="Change"
-            kind="secondary"
-            onPress={() => {
-              setValue(zone);
-              setNote(null);
-              setChanging(true);
-            }}
-          />
-        </>
+      {canAdd && (
+        <Button
+          label="+ Add a youth player"
+          kind={adding ? 'primary' : 'secondary'}
+          onPress={() => {
+            setAdding(true);
+            setNote(null);
+          }}
+        />
       )}
-    </Card>
+    </View>
   );
-}
 
-export function AccountScreen({
-  user,
-  onUserChanged,
-  heading = true,
-}: {
-  user: ApiUser;
-  onUserChanged: (user: ApiUser) => void;
-  // The app already titles each tab.
-  heading?: boolean;
-}) {
-  const { t } = useTheme();
+  let detail = null;
+  if (adding) {
+    detail = (
+      <Card title="Add a youth player">
+        <YouthForm
+          isCoach={hasRole(user, 'coach')}
+          isParent={hasRole(user, 'parent')}
+          onCancel={() => setAdding(false)}
+          onSaved={(next, id) => {
+            changed(next);
+            setAdding(false);
+            setSelected(id);
+            setSection('account');
+          }}
+        />
+      </Card>
+    );
+  } else if (current) {
+    const player: Player = { id: String(current.user.id), name: fullName(current.user) };
+    const me = current.link === null;
+    const youth = current.user.type === 'youth';
+    const hasStats = !youth && (!me || hasRole(user, 'player') || data.stats.some((s) => s.playerId === user.id));
+    // Youth players' stats and heat maps aren't shown on the website.
+    const sections: { key: Section; label: string }[] = [
+      ...(me || youth ? [{ key: 'account' as const, label: 'Account' }] : []),
+      ...(hasStats ? [{ key: 'stats' as const, label: 'Stats' }, { key: 'heat' as const, label: 'Heat map' }] : []),
+    ];
+    const shown = sections.some((s) => s.key === section) ? section : sections[0]?.key;
+    detail = (
+      <View style={{ gap: 12 }}>
+        {!wide && listed && (
+          <Pressable onPress={() => setSelected(null)} accessibilityRole="button">
+            <Text style={{ color: t.accent }}>‹ All players</Text>
+          </Pressable>
+        )}
+        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{player.name}</Text>
+        {sections.length > 1 && <Choice options={sections} value={shown!} onChange={setSection} />}
+        {!shown && <Text style={{ color: t.muted, lineHeight: 20 }}>Stats and heat maps aren't shown for youth players.</Text>}
+        {shown === 'stats' && (
+          <StatsScreen players={[player]} shots={records!.shots} freeThrows={records!.freeThrows} rebounds={records!.rebounds} />
+        )}
+        {shown === 'heat' && (
+          <View style={{ height: 760, maxWidth: 520 }}>
+            <HeatMapScreen
+              players={[player]}
+              shots={records!.shots}
+              selected={player.id}
+              setSelected={() => {}}
+              rotation={rotation}
+              rotateCourt={() => setRotation((r) => ((r + 90) % 360) as Rotation)}
+            />
+          </View>
+        )}
+        {shown === 'account' && me && <YourAccount user={user} onUserChanged={onUserChanged} />}
+        {shown === 'account' && current.link && <ManageYouth youth={current.user} link={current.link} onChanged={changed} />}
+      </View>
+    );
+  }
 
+  const showList = listed && (wide || (!current && !adding));
   return (
-    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
-      {heading && <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>My account</Text>}
-      <Profile user={user} onSaved={onUserChanged} />
-      <TimeZone user={user} onSaved={onUserChanged} />
-      {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
-      {canAddGuardian(user) && <Guardians user={user} />}
-      <Friends user={user} />
-      <Followers user={user} />
+    <View style={{ flexDirection: wide ? 'row' : 'column', gap: 24, alignItems: 'flex-start' }}>
+      {showList && <View style={{ width: wide ? 280 : '100%' }}>{list}</View>}
+      {detail && (
+        <View style={{ flex: 1, width: wide ? undefined : '100%', minWidth: 0 }}>
+          <Message text={note} kind="success" />
+          {detail}
+        </View>
+      )}
     </View>
   );
 }

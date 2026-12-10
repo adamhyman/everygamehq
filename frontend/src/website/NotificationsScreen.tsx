@@ -9,6 +9,7 @@ import {
   ApiError,
   fullName,
   leaguePath,
+  mediaUrl,
   mediumDate,
   RELATIONSHIPS,
   teamEventName,
@@ -124,7 +125,7 @@ function Item({
         </Text>
         {r.status === 'pending'
           ? buttons('Accept', 'Deny', () => api.answerCoachRequest(r.id, 'accept'), () => api.answerCoachRequest(r.id, 'deny'))
-          : done(r.status === 'accepted', r.status === 'accepted' ? `Accepted. ${r.youth.firstName} is on your Players page.` : 'Denied.')}
+          : done(r.status === 'accepted', r.status === 'accepted' ? `Accepted. ${r.youth.firstName} is on your Account page.` : 'Denied.')}
       </>
     );
   }
@@ -139,7 +140,7 @@ function Item({
 
   const g = n.guardianRequest;
   if (g && n.kind === 'guardian_request') {
-    const their = RELATIONSHIPS.find((r) => r.key === g.relationship)?.their ?? 'parent';
+    const their = RELATIONSHIPS.find((r) => r.key === g.relationship)?.their ?? 'parent or guardian';
     return (
       <>
         <Text style={body}>
@@ -148,7 +149,7 @@ function Item({
         </Text>
         {g.status === 'pending'
           ? buttons('Accept', 'Deny', () => api.answerGuardianRequest(g.id, 'accept'), () => api.answerGuardianRequest(g.id, 'deny'))
-          : done(g.status === 'accepted', g.status === 'accepted' ? `Accepted. ${g.player.firstName} is on your Players page.` : g.status === 'canceled' ? 'They took it back.' : 'Denied.')}
+          : done(g.status === 'accepted', g.status === 'accepted' ? `Accepted. ${g.player.firstName} is on your Account page.` : g.status === 'canceled' ? 'They took it back.' : 'Denied.')}
       </>
     );
   }
@@ -175,7 +176,7 @@ function Item({
           : done(
               p.status === 'accepted',
               p.status === 'accepted'
-                ? `Accepted. ${p.youth.firstName} is on your Players page.`
+                ? `Accepted. ${p.youth.firstName} is on your Account page.`
                 : p.status === 'declined'
                   ? 'Declined.'
                   : 'This invite is no longer valid.',
@@ -252,7 +253,7 @@ function Item({
         <Text style={body}>
           Your child <Bold>{kid}</Bold> chose a new profile picture. It's used once you approve it.
         </Text>
-        <Image source={{ uri: pic.photo }} style={{ width: 96, height: 96, borderRadius: 48 }} accessibilityLabel={`${kid}'s new profile picture`} />
+        <Image source={{ uri: mediaUrl(pic.photo) }} style={{ width: 96, height: 96, borderRadius: 48 }} accessibilityLabel={`${kid}'s new profile picture`} />
         {pic.status === 'pending'
           ? buttons('Approve', 'Decline', () => api.answerPhotoRequest(pic.id, 'approve'), () => api.answerPhotoRequest(pic.id, 'decline'))
           : done(pic.status === 'approved', { approved: 'Approved.', declined: 'Declined.', replaced: `${kid} chose another one since.` }[pic.status] ?? '')}

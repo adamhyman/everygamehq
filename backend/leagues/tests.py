@@ -1,11 +1,16 @@
+import shutil
 from datetime import date, timedelta
+from io import BytesIO
 
 from django.core.exceptions import ValidationError
-from django.test import TestCase
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase, override_settings
 from django.utils import timezone
+from PIL import Image
 from rest_framework.test import APIClient
 
 from accounts.models import User
+from accounts.tests import MEDIA_ROOT, photo_at, photo_file
 
 from .models import League
 
@@ -19,7 +24,13 @@ def client_for(user):
 SEASON = {'name': 'Winter 2027', 'startDate': '2027-01-09', 'endDate': '2027-03-20', 'ageCutoff': '2026-08-31'}
 
 
+@override_settings(MEDIA_ROOT=MEDIA_ROOT)
 class LeagueTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(MEDIA_ROOT, ignore_errors=True)
+
     def setUp(self):
         self.admin = User.objects.create_user('admin@example.com', None, first_name='Ann', is_coach=True)
         self.other = User.objects.create_user('other@example.com', None, first_name='Oli', is_coach=True)
@@ -59,13 +70,15 @@ class LeagueTests(TestCase):
 
     def test_only_its_admins_change_its_photo(self):
         self.assertIsNone(APIClient().get('/api/leagues/westside/').data['photo'])
-        photo = 'data:image/jpeg;base64,/9j/cGhvdG8='
-        self.assertEqual(client_for(self.other).put('/api/leagues/westside/photo/', {'photo': photo}, format='json').status_code, 403)
-        self.assertEqual(self.client.put('/api/leagues/westside/photo/', {'photo': 'aGVsbG8='}, format='json').data['error'], 'The photo has to be a JPEG or PNG.')
-        self.assertEqual(self.client.put('/api/leagues/westside/photo/', {'photo': photo}, format='json').data['photo'], photo)
-        # Anyone sees it on the league's page.
+        url = '/api/leagues/westside/photo/'
+        self.assertEqual(client_for(self.other).put(url, {'photo': photo_file()}, format='multipart').status_code, 403)
+        not_a_photo = SimpleUploadedFile('a.txt', b'hello')
+        self.assertEqual(self.client.put(url, {'photo': not_a_photo}, format='multipart').data['error'], 'Upload a JPEG, PNG, GIF, WebP, AVIF, or HEIC photo.')
+        photo = self.client.put(url, {'photo': photo_file('JPEG', (3000, 1000))}, format='multipart').data['photo']
+        # Anyone sees it on the league's page. It's shown wide, so it's kept bigger than a profile picture.
         self.assertEqual(APIClient().get('/api/leagues/westside/').data['photo'], photo)
-        self.assertIsNone(self.client.delete('/api/leagues/westside/photo/').data['photo'])
+        self.assertEqual(Image.open(BytesIO(photo_at(photo))).size, (2048, 683))
+        self.assertIsNone(self.client.delete(url).data['photo'])
 
     def test_the_division_method_is_fixed_once_there_are_divisions(self):
         self.assertEqual(self.client.put('/api/leagues/westside/', {'divisionMethod': 'grade'}, format='json').status_code, 200)

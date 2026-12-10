@@ -114,7 +114,7 @@ class CoachScheduleTests(TestCase):
         everyday = {str(d): [[540, 1020]] for d in range(7)}
         self.put(weekly=everyday, daysOff=['christmas_eve', 'christmas'], timezone='America/New_York')
         days = self.week_of()
-        self.assertEqual(days['2026-12-24'], {'date': '2026-12-24', 'ranges': [], 'holiday': 'Christmas Eve', 'changed': False, 'override': False, 'events': [], 'teamEvents': [], 'signedUp': []})
+        self.assertEqual(days['2026-12-24'], {'date': '2026-12-24', 'ranges': [], 'openRanges': [], 'travel': [], 'holiday': 'Christmas Eve', 'changed': False, 'override': False, 'events': [], 'teamEvents': [], 'signedUp': []})
         self.assertEqual(days['2026-12-25']['holiday'], 'Christmas Day')
         self.assertEqual(days['2026-12-26']['ranges'], [[540, 1020]])
         self.assertEqual(self.client.get('/api/coach-schedule/').data['timezone'], 'America/New_York')
@@ -125,7 +125,7 @@ class CoachScheduleTests(TestCase):
         self.client.put('/api/coach-schedule/dates/2026-12-22/', {'ranges': [[600, 660]]}, format='json')
         self.client.put('/api/coach-schedule/dates/2026-12-21/', {'ranges': []}, format='json')
         res = self.client.put('/api/coach-schedule/dates/2026-12-24/', {'ranges': [[540, 720]]}, format='json')
-        self.assertEqual(res.data, {'date': '2026-12-24', 'ranges': [[540, 720]], 'holiday': 'Christmas Eve', 'changed': True, 'override': True, 'events': [], 'teamEvents': [], 'signedUp': []})
+        self.assertEqual(res.data, {'date': '2026-12-24', 'ranges': [[540, 720]], 'openRanges': [[540, 720]], 'travel': [], 'holiday': 'Christmas Eve', 'changed': True, 'override': True, 'events': [], 'teamEvents': [], 'signedUp': []})
         days = self.week_of(days=8)
         self.assertEqual(days['2026-12-22']['ranges'], [[600, 660]])
         self.assertEqual(days['2026-12-21']['ranges'], [])
@@ -397,6 +397,75 @@ class LocationAndEventTests(TestCase):
         self.assertEqual(self.client.get(f'/api/events/{camp["id"]}/page/').data['timezone'], 'America/New_York')
 
 
+
+class TravelTimeTests(TestCase):
+    def setUp(self):
+        self.coach = User.objects.create_user('coach@example.com', 'pw-12345678', is_coach=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.coach)
+        self.park = self.client.post('/api/locations/', {'name': 'Roxbury Park'}, format='json').data['id']
+        self.gym = self.client.post('/api/locations/', {'name': 'Lincoln Gym'}, format='json').data['id']
+        res = self.client.put('/api/coach-schedule/', {'travel': [[self.gym, self.park, 30]]}, format='json')
+        self.assertEqual(res.data['travel'], [[min(self.park, self.gym), max(self.park, self.gym), 30]])
+
+    def add_event(self, expect=201, **fields):
+        body = {'title': 'Clinic', 'date': '2099-01-10', 'start': 600, 'end': 660, 'locationId': self.park} | fields
+        res = self.client.post('/api/events/', body, format='json')
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def day(self):
+        return self.client.get('/api/coach-schedule/calendar/?start=2099-01-10&days=1').data['days'][0]
+
+    def test_travel_times_must_be_between_the_coachs_locations(self):
+        for travel in ([[self.park, self.park, 10]], [[self.park, 999, 10]], [[self.park, self.gym, 7]], 'soon'):
+            res = self.client.put('/api/coach-schedule/', {'travel': travel}, format='json')
+            self.assertEqual(res.status_code, 400, travel)
+        # Removing a location removes its travel times.
+        self.client.delete(f'/api/locations/{self.gym}/')
+        self.assertEqual(self.client.get('/api/coach-schedule/').data['travel'], [])
+
+    def test_free_hours_leave_time_to_get_between_locations(self):
+        # Free 8 AM to 2 PM at either place, and noon to 2 PM anywhere.
+        self.client.put('/api/coach-schedule/dates/2099-01-10/',
+                        {'ranges': [[480, 720, [self.park, self.gym]], [720, 840]]}, format='json')
+        self.add_event()  # 10 to 11 AM at the park
+        day = self.day()
+        self.assertEqual(day['ranges'], [[480, 600, sorted([self.park, self.gym])], [660, 720, sorted([self.park, self.gym])], [720, 840]])
+        # The gym is 30 minutes away, so it's free until 9:30 and from 11:30. Anywhere stays as it is.
+        self.assertEqual(day['openRanges'], [
+            [480, 570, sorted([self.park, self.gym])], [570, 600, [self.park]],
+            [660, 690, [self.park]], [690, 720, sorted([self.park, self.gym])], [720, 840],
+        ])
+
+    def test_travel_between_events_and_warnings(self):
+        self.add_event()
+        # Starting 15 minutes after the clinic ends, 30 minutes away: a warning, unless they save it anyway.
+        res = self.add_event(expect=409, title='Camp', start=675, end=735, locationId=self.gym)
+        self.assertIn('Clinic at Roxbury Park ends at 11:00 AM', res['error'])
+        camp = self.add_event(title='Camp', start=675, end=735, locationId=self.gym, travelOk=True)
+        self.assertEqual(self.day()['travel'], [
+            {'start': 660, 'end': 690, 'minutes': 30, 'fromId': self.park, 'toId': self.gym, 'tooClose': True},
+        ])
+        # Moving it later is fine; changing it doesn't warn about itself.
+        res = self.client.put(f'/api/events/{camp["id"]}/', {'title': 'Camp', 'date': '2099-01-10', 'start': 690,
+                                                              'end': 750, 'locationId': self.gym}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertFalse(self.day()['travel'][0]['tooClose'])
+        # Ending too close to one that starts later is a warning too, and at the same place there's no travel.
+        self.add_event(expect=409, title='Early', start=540, end=585, locationId=self.gym)
+        self.add_event(title='Early', start=540, end=600)
+
+    def test_team_events_are_at_the_location_with_their_places_name(self):
+        team = Team.objects.create(name='Westside', created_by=self.coach)
+        TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
+        TeamEvent.objects.create(team=team, kind='practice', date=date(2099, 1, 10), start=720, end=840,
+                                 location_name=' lincoln gym ')
+        self.add_event()  # 10 to 11 AM at the park leaves time to get there.
+        res = self.add_event(expect=409, start=660, end=705)
+        self.assertIn("Westside's practice at Lincoln Gym starts at 12:00 PM", res['error'])
+
+
 @override_settings(WEB_APP_URL='https://web.example.com')
 class EventSignupTests(TestCase):
     def setUp(self):
@@ -405,7 +474,8 @@ class EventSignupTests(TestCase):
         self.coach_client.force_authenticate(self.coach)
         res = self.coach_client.post('/api/locations/', {'name': 'Roxbury Park', 'address': '471 S Roxbury Dr'}, format='json')
         self.park = res.data['id']
-        self.parent = User.objects.create_user('parent@example.com', 'pw-12345678', is_parent=True, first_name='Pat')
+        # A parent who plays too, so they can sign themselves up.
+        self.parent = User.objects.create_user('parent@example.com', 'pw-12345678', is_parent=True, is_player=True, first_name='Pat')
         self.kid = User.objects.create_user(type='youth', first_name='Kim', birth_date=date(2014, 6, 1))
         self.no_birthday = User.objects.create_user(type='youth', first_name='Lee')
         for kid in (self.kid, self.no_birthday):
@@ -558,9 +628,54 @@ class EventSignupTests(TestCase):
         page = self.client.get(f'/api/events/{event["id"]}/page/').data
         self.assertEqual((page['coachName'], page['locationAddress']), ('Cam', '471 S Roxbury Dr'))
         self.assertEqual([(p['name'], p['signupId'] is not None) for p in page['people']], [('Pat', False), ('Kim', True), ('Lee', False)])
+        self.assertNotIn('signups', page)
+        # Its coach sees everyone who's signed up, family or not.
+        page = self.coach_client.get(f'/api/events/{event["id"]}/page/').data
+        self.assertEqual(([s['name'] for s in page['signups']], page['youRun']), (['Kim'], True))
         # Logged out, the event still shows, without the people.
         page = APIClient().get(f'/api/events/{event["id"]}/page/').data
-        self.assertEqual((page['title'], 'people' in page), ('Skills Clinic', False))
+        self.assertEqual((page['title'], 'people' in page, 'signups' in page), ('Skills Clinic', False, False))
+
+    def test_youth_sign_up_themselves_once_a_parent_lets_them(self):
+        event = self.add_event()
+        kid = APIClient()
+        kid.force_authenticate(self.kid)
+        page = kid.get(f'/api/events/{event["id"]}/page/').data
+        self.assertEqual([(p['name'], p['askParent']) for p in page['people']], [('Kim', True)])
+        res = kid.post(f'/api/events/{event["id"]}/signups/', {'personId': self.kid.id}, format='json')
+        self.assertEqual((res.status_code, res.data['error']), (403, 'Ask a parent to sign you up.'))
+        signup_id = next(p['signupId'] for p in self.sign_up(event, self.kid)['people'] if p['id'] == self.kid.id)
+        self.assertEqual(kid.delete(f'/api/events/{event["id"]}/signups/{signup_id}/').status_code, 403)
+
+        def sync(client, value, updated_at):
+            record = {'id': self.kid.id, 'type': 'youth', 'firstName': 'Kim', 'canRsvp': value, 'updatedAt': updated_at}
+            return client.post('/api/sync/', {'cursor': 0, 'changes': {'users': [record]}}, format='json').data['rejected']
+
+        # Not the youth, or their coach: only their parents.
+        self.assertEqual(sync(kid, True, 2_000_000_000_000)[0]['reason'], 'Ask a parent to let you sign up and RSVP yourself.')
+        Link.objects.create(manager=self.coach, member=self.kid, role='coach', updated_at=timezone.now(), version=0)
+        self.assertTrue(sync(self.coach_client, True, 2_000_000_000_001))
+        self.assertEqual(sync(self.client, True, 2_000_000_000_002), [])
+        self.kid.refresh_from_db()
+        self.assertTrue(self.kid.can_rsvp)
+        kid.force_authenticate(self.kid)
+        self.assertEqual(kid.delete(f'/api/events/{event["id"]}/signups/{signup_id}/').status_code, 204)
+        self.assertEqual(kid.post(f'/api/events/{event["id"]}/signups/', {'personId': self.kid.id}, format='json').status_code, 201)
+
+    def test_only_players_sign_themselves_up(self):
+        event = self.add_event()
+        mom = User.objects.create_user('mom@example.com', 'pw-12345678', is_parent=True, first_name='Mo')
+        Link.objects.create(manager=mom, member=self.kid, role='parent', updated_at=timezone.now(), version=0)
+        client = APIClient()
+        for person in (mom, self.coach):
+            client.force_authenticate(person)
+            res = client.post(f'/api/events/{event["id"]}/signups/', {'personId': person.id}, format='json')
+            self.assertEqual(res.status_code, 403)
+            self.assertIn('Only players can sign up', res.data['error'])
+        # A parent who doesn't play still signs up their children.
+        client.force_authenticate(mom)
+        self.assertEqual([p['name'] for p in client.get(f'/api/events/{event["id"]}/page/').data['people']], ['Kim'])
+        self.assertEqual(client.post(f'/api/events/{event["id"]}/signups/', {'personId': self.kid.id}, format='json').status_code, 201)
 
     def test_coaches_cant_sign_up_the_youth_they_coach(self):
         event = self.add_event()
@@ -569,7 +684,7 @@ class EventSignupTests(TestCase):
         client = APIClient()
         client.force_authenticate(their_coach)
         page = client.get(f'/api/events/{event["id"]}/page/').data
-        self.assertEqual([p['name'] for p in page['people']], ['Jo'])
+        self.assertEqual(page['people'], [])
         res = client.post(f'/api/events/{event["id"]}/signups/', {'personId': self.kid.id}, format='json')
         self.assertEqual(res.status_code, 403)
         self.assertEqual(res.data['error'], 'You can only sign up yourself or your children.')

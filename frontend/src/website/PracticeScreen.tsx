@@ -243,7 +243,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Practice</Text>
       {!player ? (
         <Card>
-          <Text style={body}>No players yet. Add a youth player on the Players page, then record their practice here.</Text>
+          <Text style={body}>No players yet. Add a youth player on your Account page, then record their practice here.</Text>
         </Card>
       ) : (
         <>

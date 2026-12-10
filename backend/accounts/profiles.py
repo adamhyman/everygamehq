@@ -1,5 +1,6 @@
 """Profile fields that people set on themselves, or on the youth they manage."""
 
+import re
 from datetime import date
 
 from django.core.exceptions import ValidationError
@@ -7,7 +8,7 @@ from django.utils import timezone
 
 from tracker.sports import SPORTS
 
-from .models import User, link_name_taken, normalize_email, normalize_phone, normalize_username
+from .models import Link, User, link_name_taken, normalize_email, normalize_phone, normalize_username
 
 
 def parse_id(value):
@@ -56,11 +57,39 @@ def parse_sports(value):
     return [sport for sport in SPORTS if sport in value]
 
 
+# What a calendar's colors are for: days someone isn't available, days a coach is, events people sign up for, team
+# events, and on a coach's calendar, events they or their children signed up for. Only coaches have the second and last.
+CALENDAR_COLORS = ('notAvailable', 'available', 'event', 'teamEvent', 'signedUp')
+COACH_CALENDAR_COLORS = ('available', 'signedUp')
+HEX_COLOR = re.compile(r'#[0-9a-f]{6}')
+
+
+def parse_calendar_colors(value, user):
+    """Calendar colors for light and dark mode, like {"light": {"event": "#1971c2"}}, kept lowercase. Colors only a
+    coach's calendar has are left out for everyone else. Raises ValidationError."""
+    if not isinstance(value, dict) or set(value) - {'light', 'dark'}:
+        raise ValidationError('Choose colors for light and dark mode.')
+    colors = {}
+    for mode, picked in value.items():
+        if not isinstance(picked, dict) or set(picked) - set(CALENDAR_COLORS):
+            raise ValidationError('Choose colors for things on the calendar.')
+        kept = {}
+        for key, color in picked.items():
+            if not isinstance(color, str) or not HEX_COLOR.fullmatch(color.lower()):
+                raise ValidationError('Choose a color like #1971c2.')
+            if user.is_coach or key not in COACH_CALENDAR_COLORS:
+                kept[key] = color.lower()
+        if kept:
+            colors[mode] = kept
+    return colors
+
+
 def apply_profile(user, data, editor):
     """Sets the user's name, email and phone from data in the API's field names. Doesn't save. Raises ValidationError.
     People can change their own phone number but not remove it.
     A youth's date of birth is also set this way (birthDate) by their coach or parent, and is required for a new youth.
     A youth can't change their own name, username, email, phone, sports, or date of birth.
+    Whether a youth signs up for events and RSVPs themselves (canRsvp) is changed only by their parents.
     The username and sports are only changed when they're sent, since only some screens show them."""
     # A youth's profile is set by their parent or coach, so a youth's own edits can't change it.
     own_youth = user.type == User.Type.YOUTH and user.pk is not None and editor.pk == user.pk
@@ -75,6 +104,8 @@ def apply_profile(user, data, editor):
             raise ValidationError('Ask a parent to change your phone number.')
         if 'sports' in data and parse_sports(data['sports']) != user.sports:
             raise ValidationError('Ask a parent to change your sports.')
+        if 'canRsvp' in data and data['canRsvp'] != user.can_rsvp:
+            raise ValidationError('Ask a parent to let you sign up and RSVP yourself.')
         return
     if 'sports' in data:
         user.sports = parse_sports(data['sports'])
@@ -98,3 +129,10 @@ def apply_profile(user, data, editor):
         return
     if user.pk is None or 'birthDate' in data:
         user.birth_date = parse_birth_date(data.get('birthDate'))
+    # A new youth's parents aren't linked yet, so it's set once they are.
+    if user.pk is not None and 'canRsvp' in data and data['canRsvp'] != user.can_rsvp:
+        if not isinstance(data['canRsvp'], bool):
+            raise ValidationError('Choose whether they can sign up and RSVP themselves.')
+        if not Link.objects.filter(manager=editor, member=user, role=Link.Role.PARENT, deleted=False).exists():
+            raise ValidationError('Only their parents and guardians can change whether they sign up and RSVP themselves.')
+        user.can_rsvp = data['canRsvp']

@@ -169,7 +169,7 @@ def coach_request(request, request_id):
 @api_view(['GET', 'POST'])
 def guardian_requests(request):
     """GET: the requests you sent that are still waiting. POST {username, relationship}: a player under 19 asks
-    someone to be their parent or guardian (relationship says how, default parent). They get a notification to
+    someone to be their parent or guardian (relationship says how, or left off). They get a notification to
     accept or deny."""
     player = request.user
     if request.method == 'GET':
@@ -182,8 +182,8 @@ def guardian_requests(request):
         return error('Only players can add a parent or guardian.', status.HTTP_403_FORBIDDEN)
     if player.age is None or player.age >= GUARDIAN_REQUEST_AGE:
         return error(f'Players under {GUARDIAN_REQUEST_AGE} can add a parent or guardian.', status.HTTP_403_FORBIDDEN)
-    relationship = request.data.get('relationship') or Link.Relationship.PARENT
-    if relationship not in Link.Relationship.values:
+    relationship = request.data.get('relationship') or ''
+    if relationship and relationship not in Link.Relationship.values:
         return error('Choose how they are related to you.')
     username = str(request.data.get('username') or '').strip().lower()
     parent = (

@@ -141,6 +141,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     phone_verified = models.BooleanField(default=False)
     # Required for youth, and set by their coach or parent. At 18 a youth may switch to an adult account.
     birth_date = models.DateField(null=True, blank=True)
+    # Whether a youth signs up for events and answers RSVPs for their teams' events themselves. Their parents always
+    # can; only a parent or guardian turns this on.
+    can_rsvp = models.BooleanField(default=False)
     created_by = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     # True once the person runs the account themselves: they signed up, or logged in with a code. Until then,
     # the coach or parent who added them manages it. A login link from a parent doesn't count.
@@ -159,6 +162,9 @@ class User(AbstractBaseUser, PermissionsMixin):
     # own time zones; this is the default for what they set up, like a team. It comes after the fields that use
     # django.utils.timezone, which this name hides from the rest of the class body.
     timezone = models.CharField(max_length=64, blank=True)
+    # The colors they picked for their calendar, like {"light": {"event": "#1971c2"}, "dark": {...}}. Anything left out
+    # uses the usual color. See accounts/profiles.py:parse_calendar_colors.
+    calendar_colors = models.JSONField(default=dict, blank=True)
 
     objects = UserManager()
 
@@ -230,6 +236,7 @@ class User(AbstractBaseUser, PermissionsMixin):
             if self.type == User.Type.YOUTH:
                 data |= {
                     'birthDate': self.birth_date.isoformat() if self.birth_date else None,
+                    'canRsvp': self.can_rsvp,
                     # So their coaches and parents see the same features for them, like picking their sports.
                     'betaFeatures': self.beta_features,
                 }
@@ -243,12 +250,18 @@ class User(AbstractBaseUser, PermissionsMixin):
         they run."""
         return self.to_json() | {
             'timezone': self.timezone or None,
+            'calendarColors': self.calendar_colors,
             'betaFeatures': self.beta_features,
             'leaguesRun': [{'slug': l.slug, 'name': l.name} for l in self.leagues_run.all()],
             # For a youth: a new profile picture or Junior Coach request waiting for a parent.
             'photoWaiting': self.pending_photos.filter(status='pending').exists(),
             'juniorCoachWaiting': self.junior_coach_requests.filter(status='pending').exists(),
         }
+
+    @property
+    def answers_for_self(self):
+        """Whether they sign up for events and RSVP themselves: adults always, youth when a parent lets them."""
+        return self.type != User.Type.YOUTH or self.can_rsvp
 
     def has_beta(self, feature):
         return feature in self.beta_features
@@ -277,19 +290,25 @@ class Link(SyncedModel):
         PARENT = 'parent', 'Parent'
 
     class Relationship(models.TextChoices):
-        PARENT = 'parent', 'Parent'
-        LEGAL_GUARDIAN = 'legal_guardian', 'Legal guardian'
-        GRANDPARENT = 'grandparent', 'Grandparent'
-        OLDER_SIBLING = 'older_sibling', 'Older sibling'
-        AUNT_UNCLE = 'aunt_uncle', 'Aunt or uncle'
-        OTHER_FAMILY = 'other_family', 'Other family'
+        FATHER = 'father', 'Father'
+        MOTHER = 'mother', 'Mother'
+        STEPFATHER = 'stepfather', 'Stepfather'
+        STEPMOTHER = 'stepmother', 'Stepmother'
+        GUARDIAN = 'guardian', 'Guardian'
+        GRANDFATHER = 'grandfather', 'Grandfather'
+        GRANDMOTHER = 'grandmother', 'Grandmother'
+        AUNT = 'aunt', 'Aunt'
+        UNCLE = 'uncle', 'Uncle'
+        OLDER_BROTHER = 'older_brother', 'Older brother'
+        OLDER_SISTER = 'older_sister', 'Older sister'
+        FAMILY_MEMBER = 'family_member', 'Family member'
 
     manager = models.ForeignKey(User, on_delete=models.CASCADE, related_name='member_links')
     member = models.ForeignKey(User, on_delete=models.CASCADE, related_name='manager_links')
     # Parent here means parent or guardian: anyone in the family who manages the youth.
     role = models.CharField(max_length=10, choices=Role.choices)
     # For the parent role, how they're related, only to describe them: every relationship can do the same things.
-    # Empty for coaches.
+    # Empty for coaches, and for family who haven't said yet (shown as parent or guardian).
     relationship = models.CharField(max_length=20, choices=Relationship.choices, blank=True)
     # A parent or guardian who is also the youth's coach, like an aunt who coaches their team.
     also_coach = models.BooleanField(default=False)
@@ -370,9 +389,8 @@ class GuardianRequest(models.Model):
 
     player = models.ForeignKey(User, on_delete=models.CASCADE, related_name='guardian_requests')
     parent = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
-    relationship = models.CharField(
-        max_length=20, choices=Link.Relationship.choices, default=Link.Relationship.PARENT
-    )
+    # Empty if the player didn't say.
+    relationship = models.CharField(max_length=20, choices=Link.Relationship.choices, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     created_at = models.DateTimeField(auto_now_add=True)
     answered_at = models.DateTimeField(null=True, blank=True)
@@ -588,6 +606,8 @@ class ParentInvite(models.Model):
     # Exactly one is set: where the invite went. Cancelling the invite deletes it.
     email = models.EmailField(null=True, blank=True)
     phone = models.CharField(max_length=16, null=True, blank=True)
+    # How the inviter says they're related to the youth, given to their link when they accept. Empty if not said.
+    relationship = models.CharField(max_length=20, choices=Link.Relationship.choices, blank=True)
     token_hash = models.CharField(max_length=64, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
@@ -625,7 +645,7 @@ class PendingProfilePhoto(Photo):
         return f'Photo of {self.user} ({self.status})'
 
     def to_json(self):
-        return {'id': self.id, 'status': self.status, 'youth': public_json(self.user), 'photo': self.data_uri()}
+        return {'id': self.id, 'status': self.status, 'youth': public_json(self.user), 'photo': self.url}
 
 
 class JuniorCoachRequest(models.Model):

@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, timedelta
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -102,12 +103,79 @@ class IndependentTeamTests(TestCase):
         assistant = User.objects.create_user('kai@example.com', None, first_name='Kai', is_coach=True)
         page = self.coach_client.post(f'/api/teams/{self.team.id}/staff/', {'identifier': 'kai@example.com', 'role': 'assistant'}, format='json').data
         self.assertEqual(self.kinds(assistant), ['team_coaching'])
-        # Assistants don't manage it.
-        self.assertEqual(client_for(assistant).put(f'/api/teams/{self.team.id}/', {'name': 'Mine'}, format='json').status_code, 403)
+        # Assistants change its settings, but don't remove it or manage who's on it.
+        self.assertEqual(client_for(assistant).put(f'/api/teams/{self.team.id}/', {'name': 'Mine'}, format='json').status_code, 200)
+        self.assertEqual(client_for(assistant).delete(f'/api/teams/{self.team.id}/').status_code, 403)
+        self.assertEqual(client_for(assistant).post(f'/api/teams/{self.team.id}/invites/', {'identifier': 'ash'}, format='json').status_code, 403)
         mine = next(s for s in page['staff'] if s['role'] == 'head_coach')
         self.assertIn('needs a head coach', self.coach_client.delete(f'/api/team-staff/{mine["id"]}/').data['error'])
         self.assertEqual(self.coach_client.put(f'/api/teams/{self.team.id}/', {'name': 'Westside Elite'}, format='json').data['name'], 'Westside Elite')
 
+
+    def test_its_coaches_and_team_manager_change_its_settings(self):
+        manager = User.objects.create_user('mo@example.com', None, first_name='Mo', is_parent=True)
+        self.coach_client.post(f'/api/teams/{self.team.id}/staff/', {'identifier': 'mo@example.com', 'role': 'manager'}, format='json')
+        # An event that had been put in the team's new time zone just follows the team's from now on.
+        event = self.team.events.create(kind='practice', date=date(2027, 1, 5), start=600, end=660, timezone='America/Chicago')
+        url = f'/api/teams/{self.team.id}/'
+        page = client_for(manager).put(url, {'name': 'Westside Elite', 'timezone': 'America/Chicago'}, format='json').data
+        self.assertEqual((page['name'], page['timezone']), ('Westside Elite', 'America/Chicago'))
+        event.refresh_from_db()
+        self.assertEqual(event.timezone, '')
+        # Leaving the time zone out keeps it.
+        self.assertEqual(client_for(manager).put(url, {'name': 'Westside'}, format='json').data['timezone'], 'America/Chicago')
+        self.assertIn('time zone', client_for(manager).put(url, {'name': 'Westside', 'timezone': 'Mars/Base'}, format='json').data['error'])
+        # Families see the team but don't change it, and only head coaches remove it.
+        self.invite(identifier='ash@example.com')
+        res = client_for(self.adult).put(url, {'name': 'Ours'}, format='json')
+        self.assertEqual((res.status_code, res.data['error']), (403, 'Only its coaches and team manager can change Westside.'))
+        self.assertEqual(client_for(manager).delete(url).status_code, 403)
+        self.assertEqual(self.coach_client.delete(url).status_code, 204)
+
+
+    def test_head_coaches_archive_it_and_nothing_changes_until_they_unarchive_it(self):
+        team, archive = f'/api/teams/{self.team.id}/', f'/api/teams/{self.team.id}/archive/'
+        invite = self.invite(playerId=self.kim.id)['invites'][0]
+        client_for(self.parent).post(f'/api/team-invites/{invite["id"]}/', {'answer': 'accept'}, format='json')
+        self.invite(identifier='ash@example.com')
+        soon = timezone.localdate() + timedelta(days=3)
+        event = self.team.events.create(kind='practice', date=soon, start=600, end=660)
+        assistant = User.objects.create_user('kai@example.com', None, first_name='Kai', is_coach=True)
+        self.coach_client.post(f'/api/teams/{self.team.id}/staff/', {'identifier': 'kai@example.com', 'role': 'assistant'}, format='json')
+        calendar = f'/api/schedule/?start={soon}&end={soon}'
+        self.assertEqual(len(client_for(self.parent).get(calendar).data['teamEvents']), 1)
+
+        self.assertEqual(client_for(assistant).post(archive).status_code, 403)
+        page = self.coach_client.post(archive).data
+        # The invite still waiting is taken back.
+        self.assertEqual((page['archived'], page['invites']), (True, []))
+        self.assertEqual(client_for(self.adult).get(team).status_code, 404)
+        # Families still see it as it was, and it's listed as archived.
+        family_view = client_for(self.parent).get(team).data
+        self.assertEqual(([m['player']['firstName'] for m in family_view['roster']], family_view['roster'][0]['canRemove']), (['Kim'], False))
+        self.assertTrue(client_for(self.parent).get('/api/teams/').data[0]['archived'])
+        schedule = self.coach_client.get(f'{team}events/').data
+        self.assertEqual((schedule['archived'], schedule['youSchedule'], len(schedule['events'])), (True, False, 1))
+        self.assertEqual(client_for(self.parent).get(f'{team}media/').data['youCanAdd'], False)
+        # But its events leave calendars, and nothing about it changes.
+        self.assertEqual(client_for(self.parent).get(calendar).data['teamEvents'], [])
+        member = family_view['roster'][0]['id']
+        for res in [
+            client_for(assistant).put(team, {'name': 'Renamed'}, format='json'),
+            self.coach_client.post(f'{team}invites/', {'identifier': 'ash'}, format='json'),
+            self.coach_client.post(f'{team}staff/', {'identifier': 'sam@example.com', 'role': 'manager'}, format='json'),
+            self.coach_client.post(f'{team}events/', {'kind': 'practice', 'date': soon.isoformat(), 'start': 600, 'end': 660}, format='json'),
+            self.coach_client.delete(f'/api/team-events/{event.id}/'),
+            client_for(self.parent).put(f'/api/team-events/{event.id}/rsvp/', {'playerId': self.kim.id, 'answer': 'going'}, format='json'),
+            client_for(self.parent).post(f'{team}media/', {'file': SimpleUploadedFile('a.jpg', b'photo')}, format='multipart'),
+            client_for(self.parent).delete(f'/api/team-members/{member}/'),
+        ]:
+            self.assertEqual(res.data['error'], "Westside Travel is archived, so it can't be changed. A head coach can unarchive it in its Settings.")
+        self.assertIn('already archived', self.coach_client.post(archive).data['error'])
+
+        self.assertFalse(self.coach_client.delete(archive).data['archived'])
+        self.assertEqual(client_for(assistant).put(team, {'name': 'Westside Elite'}, format='json').status_code, 200)
+        self.assertEqual(len(client_for(self.parent).get(calendar).data['teamEvents']), 1)
 
 class ApplicationTests(TestCase):
     def setUp(self):
@@ -165,3 +233,13 @@ class ApplicationTests(TestCase):
         client_for(self.admin).delete(f'/api/team-applications/{blue["id"]}/')
         self.assertEqual(self.division()['teams'], [])
         self.assertEqual(client_for(self.admin).delete(f'/api/divisions/{self.u12.id}/').status_code, 204)
+
+    def test_archiving_withdraws_applications_but_not_from_a_league_it_plays_in(self):
+        blue, red = self.apply(self.teams[0])['applications'][0], self.apply(self.teams[1])['applications'][0]
+        client_for(self.admin).put(f'/api/team-applications/{blue["id"]}/', {'answer': 'approve'}, format='json')
+        res = client_for(self.coach).post(f'/api/teams/{self.teams[0]}/archive/')
+        self.assertEqual(res.data['error'], 'Blue plays in a league. Withdraw it from the league first.')
+        # One waiting for an answer is withdrawn, and the league's admins aren't asked anymore.
+        self.assertEqual(client_for(self.coach).post(f'/api/teams/{self.teams[1]}/archive/').data['applications'], [])
+        self.assertEqual([a['team']['name'] for a in client_for(self.admin).get(f'/api/divisions/{self.u12.id}/applications/').data], ['Blue'])
+        self.assertEqual(self.apply(self.teams[1], expect=400)['error'], "Red is archived, so it can't be changed. A head coach can unarchive it in its Settings.")

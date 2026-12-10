@@ -26,24 +26,26 @@ RESEND_WAIT = timedelta(seconds=60)
 MOST_PER_YOUTH = 10
 
 
-def create_invite(youth, invited_by, email=None, phone=None):
+def create_invite(youth, invited_by, email=None, phone=None, relationship=''):
     """A new invite to this address, replacing earlier ones to it so only the latest works, and a notification
-    for the parent if they already have an account. Returns (token, expires_at), or None if an email invite went
+    for the parent if they already have an account. With no relationship, an earlier invite's is kept. Returns (token, expires_at, relationship), or None if an email invite went
     to this address less than a minute ago. Phone invites are texted from the inviter's own phone, so they can
     be made again right away."""
     now = timezone.now()
     earlier = ParentInvite.objects.filter(youth=youth, email=email, phone=phone)
     if email and earlier.filter(created_at__gt=now - RESEND_WAIT).exists():
         return None
+    if not relationship:
+        relationship = earlier.exclude(relationship='').values_list('relationship', flat=True).first() or ''
     earlier.delete()
     token = secrets.token_urlsafe(32)
     expires_at = now + LIFETIME
     invite = ParentInvite.objects.create(
-        youth=youth, invited_by=invited_by, email=email, phone=phone,
+        youth=youth, invited_by=invited_by, email=email, phone=phone, relationship=relationship,
         token_hash=hash_token(token), expires_at=expires_at,
     )
     notify(invite)
-    return token, expires_at
+    return token, expires_at, relationship
 
 
 def account_for(email=None, phone=None):
@@ -77,15 +79,16 @@ def name_of(user, fallback):
     return user.first_name or user.full_name or fallback
 
 
-def invite_message(youth, invited_by, url, has_account):
+def invite_message(youth, invited_by, url, has_account, relationship=''):
     """(subject, body) for an invite. The body also works as a text message."""
     kid = name_of(youth, 'your child')
+    as_who = Link.Relationship(relationship).label.lower() if relationship else 'parent or guardian'
     by = invited_by.full_name or 'Someone'
     if has_account:
         ask = f"Open this link to connect your EveryGameHQ account to {kid}'s and follow their practice:"
     else:
         ask = f"Sign up for EveryGameHQ to see and manage {kid}'s account. Open this link to get started:"
-    body = f"{by} added {kid} to EveryGameHQ and listed you as {kid}'s parent.\n\n{ask}\n{url}\n\nThe link expires in 30 days."
+    body = f"{by} added {kid} to EveryGameHQ and listed you as {kid}'s {as_who}.\n\n{ask}\n{url}\n\nThe link expires in 30 days."
     return f'{by} added {kid} to EveryGameHQ', body
 
 
@@ -95,13 +98,14 @@ def has_account(email=None, phone=None):
     return users.filter(email=email).exists() if email else users.filter(phone=phone).exists()
 
 
-def email_invite(request, youth, invited_by, email):
+def email_invite(request, youth, invited_by, email, relationship=''):
     """Emails an invite to this address, once the current transaction commits.
     Returns False without sending if one went to that address less than a minute ago."""
-    created = create_invite(youth, invited_by, email=email)
+    created = create_invite(youth, invited_by, email=email, relationship=relationship)
     if created is None:
         return False
-    subject, body = invite_message(youth, invited_by, invite_url(request, created[0]), has_account(email=email))
+    token, _, relationship = created
+    subject, body = invite_message(youth, invited_by, invite_url(request, token), has_account(email=email), relationship)
     # Sent after commit, so a request that fails doesn't leave an email out for an invite that doesn't exist.
     transaction.on_commit(lambda: send(subject, body, email, SentEmail.Type.PARENT_INVITE, invited_by))
     return True
@@ -123,7 +127,7 @@ def still_good(invite):
 
 
 def accept(invite, user):
-    """Links the user to the invite's youth as a parent. The invite works once, and other invites for this youth
+    """Links the user to the invite's youth as a parent, related as the invite says. The invite works once, and other invites for this youth
     to the user's own email or phone are done with too."""
     youth = invite.youth
     Notification.objects.filter(user=user, kind=Notification.Kind.PARENT_INVITE, youth=youth, answer='').update(
@@ -138,7 +142,7 @@ def accept(invite, user):
         user.save(update_fields=['is_parent'])
     if not Link.objects.filter(manager=user, member=youth, deleted=False).exists():
         Link.objects.create(
-            manager=user, member=youth, role=Link.Role.PARENT, relationship=Link.Relationship.PARENT,
+            manager=user, member=youth, role=Link.Role.PARENT, relationship=invite.relationship,
             updated_at=timezone.now(), version=next_version(),
         )
 
@@ -156,6 +160,7 @@ def invite_json(invite):
         'id': invite.id,
         'email': invite.email,
         'phone': invite.phone,
+        'relationship': invite.relationship or None,
         'hasAccount': has_account(email=invite.email, phone=invite.phone),
         'invitedBy': invite.invited_by.to_json(full=False),
         'sentAt': round(invite.created_at.timestamp() * 1000),

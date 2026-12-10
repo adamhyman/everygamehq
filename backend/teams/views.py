@@ -10,11 +10,11 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from accounts.models import Link, Notification, ProfilePhoto, User, normalize_email, public_json
-from accounts.photos import MAX_GROUP_PHOTO_BYTES, read_photo
+from accounts.models import Link, Notification, ProfilePhoto, User, check_timezone, normalize_email, public_json
+from accounts.photos import GROUP_PHOTO_SIDE, photo_url, read_photo, replace_photo
 from accounts.profiles import parse_id
 from leagues.models import Division, Registration
-from leagues.views import family_of, photo_uri, registration_json, runs
+from leagues.views import family_of, registration_json, runs
 from scheduling.models import coaching_timezone
 from scheduling.views import text_field
 from tracker.sports import BASKETBALL, SPORTS
@@ -58,13 +58,23 @@ def manages(user, team):
     return team.staff.filter(user=user, role=TeamStaff.Role.HEAD_COACH).exists()
 
 
-def find_managed_team(request, team_id):
-    """(team, None) if the user manages it (see manages), or (None, an error response)."""
+def archived(team):
+    """The answer to a change to an archived team, or None when it isn't archived (see Team.archived_at)."""
+    if team.archived_at:
+        return error(f"{team.name} is archived, so it can't be changed. A head coach can unarchive it in its Settings.")
+    return None
+
+
+def find_managed_team(request, team_id, settings=False):
+    """(team, None) if the user manages it (see manages), or (None, an error response). With settings, a coach's own
+    team's assistant coaches and team manager can too: they change its name and where it plays, but only its head
+    coaches remove it or change who's on it."""
     found = Team.objects.select_related('league', 'division').filter(pk=team_id).first()
     if found is None or not can_see(request.user, found):
         return None, error('No such team.', status.HTTP_404_NOT_FOUND)
-    if not manages(request.user, found):
-        who = "the league's admins" if found.league else 'its head coaches'
+    staff = settings and not found.league and found.staff.filter(user=request.user).exists()
+    if not (staff or manages(request.user, found)):
+        who = "the league's admins" if found.league else 'its coaches and team manager' if settings else 'its head coaches'
         return None, error(f'Only {who} can change {found.name}.', status.HTTP_403_FORBIDDEN)
     return found, None
 
@@ -139,11 +149,13 @@ def division_teams(request, division_id):
 def team(request, team_id):
     """GET: the team's page, for its coaches, players, and families (once announced, for a league's team), and
     always for its league's admins. Coaches and admins also see each player's family and how to reach them.
-    PUT {name} renames it, and DELETE removes it: for a league's team, its admins, once nobody is placed on it; for
-    a coach's own team, its head coaches, once it has no players and isn't in a league."""
+    PUT {name, timezone} renames it and, if timezone is sent, says where it plays (see events.team_timezone): for a
+    league's team, its admins; for a coach's own team, its coaches and team manager. DELETE removes it: for a league's
+    team, its admins, once nobody is placed on it; for a coach's own team, its head coaches, once it has no players
+    and isn't in a league."""
     if request.method == 'GET':
         return team_page(request, team_id)
-    found, refused = find_managed_team(request, team_id)
+    found, refused = find_managed_team(request, team_id, settings=request.method == 'PUT')
     if refused:
         return refused
     if request.method == 'DELETE':
@@ -155,14 +167,19 @@ def team(request, team_id):
             return error(f'{found.name} plays in a league. Withdraw it from the league first.')
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+    if refused := archived(found):
+        return refused
     try:
         name = text_field(request.data, 'name', 60, required=True)
+        zone = check_timezone(request.data['timezone']) if 'timezone' in request.data else found.timezone
     except ValueError as e:
         return error(str(e))
     if found.division and found.division.teams.filter(name__iexact=name).exclude(pk=found.pk).exists():
         return error(f'{found.division.name} already has a team named {name}.')
-    found.name = name
+    found.name, found.timezone = name, zone
     found.save()
+    # Events that had been given this time zone of their own now just follow the team's.
+    found.events.filter(timezone=zone).update(timezone='')
     return changed_team(request, found)
 
 
@@ -181,7 +198,7 @@ def team_staff(request, team_id):
     but basketball, the multi-sport beta. Once a league's team is announced, they're told right away; before that,
     when it's announced. A coach's own team tells them right away."""
     found, refused = find_managed_team(request, team_id)
-    if refused:
+    if refused or (refused := archived(found)):
         return refused
     role = request.data.get('role')
     if role not in TeamStaff.Role.values:
@@ -216,6 +233,8 @@ def team_staff_member(request, staff_id):
     if found is None or not manages(request.user, found.team):
         return error('No such coach.', status.HTTP_404_NOT_FOUND)
     team = found.team
+    if refused := archived(team):
+        return refused
     heads = team.staff.filter(role=TeamStaff.Role.HEAD_COACH)
     if not team.league and found.role == TeamStaff.Role.HEAD_COACH and heads.count() == 1:
         return error(f'{team.name} needs a head coach. Add another before taking {found.user.first_name or "them"} off.')
@@ -361,10 +380,10 @@ def team_json(user, found):
     families = families_of([m.player for m in members]) if runs_it else {}
     # Everyone who can see the team sees its players' and coaches' profile pictures.
     people = [m.player_id for m in members] + [s.user_id for s in staff]
-    photos = {p.user_id: p.data_uri() for p in ProfilePhoto.objects.filter(user__in=people)}
+    photos = {p.user_id: p.url for p in ProfilePhoto.objects.filter(user__in=people)}
     you_manage = manages(user, found)
     # Coaches of their own teams take players off, and families take their own player off.
-    removable = set() if found.league else {m.player_id for m in members} if you_manage else set(family_and_self(user))
+    removable = set() if found.league or found.archived_at else {m.player_id for m in members} if you_manage else set(family_and_self(user))
     roster = []
     for m in members:
         entry = {'id': m.id, 'player': public_json(m.player), 'photo': photos.get(m.player_id)}
@@ -378,7 +397,7 @@ def team_json(user, found):
     return {
         'id': found.id,
         'name': found.name,
-        'photo': photo_uri(TeamPhoto.objects.filter(team=found).first()),
+        'photo': photo_url(TeamPhoto.objects.filter(team=found).first()),
         'sport': found.sport,
         'league': {'slug': found.league.slug, 'name': found.league.name} if found.league else None,
         'season': division.season.name if division else None,
@@ -395,22 +414,24 @@ def team_json(user, found):
 
 @api_view(['PUT', 'DELETE'])
 def team_photo(request, team_id):
-    """PUT {photo} sets the photo at the top of the team's page from a JPEG or PNG data URI or plain base64; DELETE
-    removes it. Both return {photo}. For its league's admins, and its coaches and manager once it's announced."""
+    """PUT multipart {photo} sets the photo at the top of the team's page from an uploaded photo; DELETE removes
+    it. Both return {photo}. For its league's admins, and its coaches and manager once it's announced."""
     found = Team.objects.select_related('league').filter(pk=team_id).first()
     if found is None or not can_see(request.user, found):
         return error('No such team.', status.HTTP_404_NOT_FOUND)
     if not (found.staff.filter(user=request.user).exists() or (found.league and runs(request.user, found.league))):
         return error("Only the team's coaches and manager, and its league's admins, can change its photo.", status.HTTP_403_FORBIDDEN)
+    if refused := archived(found):
+        return refused
     if request.method == 'PUT':
         try:
-            fields = read_photo(request.data.get('photo'), MAX_GROUP_PHOTO_BYTES)
+            fields = read_photo(request.FILES.get('photo'), GROUP_PHOTO_SIDE)
         except ValueError as e:
             return error(str(e))
-        TeamPhoto.objects.update_or_create(team=found, defaults=fields)
+        replace_photo(TeamPhoto, **fields, team=found)
     else:
         TeamPhoto.objects.filter(team=found).delete()
-    return Response({'photo': photo_uri(TeamPhoto.objects.filter(team=found).first())})
+    return Response({'photo': photo_url(TeamPhoto.objects.filter(team=found).first())})
 
 
 @api_view(['GET', 'POST'])
@@ -443,6 +464,7 @@ def my_teams(request):
             'division': t.division.name if t.division else None,
             # Your role on it, if you help run it, and who plays on it from your family.
             'yourRole': staffed.get(t.id),
+            'archived': t.archived_at is not None,
             'player': public_json(playing[t.id]) if t.id in playing else None,
         }
         for t in found

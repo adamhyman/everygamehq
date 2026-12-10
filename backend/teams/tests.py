@@ -1,10 +1,15 @@
+import shutil
 from datetime import date
+from io import BytesIO
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
+from PIL import Image
 from rest_framework.test import APIClient
 
 from accounts.models import Link, ProfilePhoto, User
+from accounts.photos import add_photo
+from accounts.tests import MEDIA_ROOT, photo_at, photo_file
 from leagues.models import League, Registration
 from sync.models import next_version
 
@@ -21,7 +26,13 @@ def link(manager, member, role=Link.Role.PARENT):
     Link.objects.create(manager=manager, member=member, role=role, updated_at=timezone.now(), version=next_version())
 
 
+@override_settings(MEDIA_ROOT=MEDIA_ROOT)
 class TeamTests(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(MEDIA_ROOT, ignore_errors=True)
+
     def setUp(self):
         self.admin = User.objects.create_user('admin@example.com', None, first_name='Ann', is_coach=True)
         self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Lee', is_coach=True, username='coachpat')
@@ -146,15 +157,18 @@ class TeamTests(TestCase):
         blue = self.make_team('Blue')
         self.admin_client.post(f'/api/teams/{blue.id}/staff/', {'identifier': 'coachpat', 'role': 'head_coach'}, format='json')
         self.place(self.kim_signup, blue)
-        photo = 'data:image/jpeg;base64,/9j/cGhvdG8='
         url = f'/api/teams/{blue.id}/photo/'
+
+        def put(client):
+            return client.put(url, {'photo': photo_file()}, format='multipart')
+
         # Until it's announced, only the league's admins see the team.
-        self.assertEqual(client_for(self.coach).put(url, {'photo': photo}, format='json').status_code, 404)
-        self.assertEqual(self.admin_client.put(url, {'photo': photo}, format='json').data['photo'], photo)
+        self.assertEqual(put(client_for(self.coach)).status_code, 404)
+        self.assertEqual(Image.open(BytesIO(photo_at(put(self.admin_client).data['photo']))).size, (20, 20))
         self.announce()
-        self.assertEqual(client_for(self.parent).put(url, {'photo': photo}, format='json').status_code, 403)
+        self.assertEqual(put(client_for(self.parent)).status_code, 403)
         self.assertIsNone(client_for(self.coach).delete(url).data['photo'])
-        client_for(self.coach).put(url, {'photo': photo}, format='json')
+        photo = put(client_for(self.coach)).data['photo']
         self.assertEqual(client_for(self.parent).get(f'/api/teams/{blue.id}/').data['photo'], photo)
 
     def test_a_team_with_players_cant_be_removed(self):
@@ -178,12 +192,12 @@ class TeamTests(TestCase):
         self.assertEqual((family_view['roster'][0]['player']['lastName'], family_view['staff'][0]['email']), ('P.', 'pat@example.com'))
         self.assertNotIn('contacts', family_view['roster'][0])
         self.assertIsNone(family_view['roster'][0]['photo'])
-        ProfilePhoto.objects.create(user=self.kim, image=b'\xff\xd8\xffphoto', content_type='image/jpeg')
+        add_photo(ProfilePhoto, b'\xff\xd8\xffphoto', 'image/jpeg', user=self.kim)
         self.assertEqual(client_for(self.other_parent).get(f'/api/teams/{blue.id}/').status_code, 404)
-        ProfilePhoto.objects.create(user=self.coach, image=b'\xff\xd8\xffphoto', content_type='image/jpeg')
+        add_photo(ProfilePhoto, b'\xff\xd8\xffphoto', 'image/jpeg', user=self.coach)
         family_view = client_for(self.parent).get(f'/api/teams/{blue.id}/').data
-        self.assertTrue(family_view['roster'][0]['photo'].startswith('data:image/jpeg;base64,'))
-        self.assertTrue(family_view['staff'][0]['photo'].startswith('data:image/jpeg;base64,'))
+        self.assertEqual(photo_at(family_view['roster'][0]['photo']), b'\xff\xd8\xffphoto')
+        self.assertEqual(photo_at(family_view['staff'][0]['photo']), b'\xff\xd8\xffphoto')
         coach_view = client_for(self.coach).get(f'/api/teams/{blue.id}/').data
         self.assertEqual(coach_view['roster'][0]['contacts'], [{'name': 'Sam', 'email': 'sam@example.com', 'phone': '+15551234567'}])
         self.assertEqual(self.roster(blue, self.other_parent), 404)

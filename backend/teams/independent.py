@@ -17,7 +17,7 @@ from scheduling.views import text_field
 from tracker.sports import SPORTS
 
 from .models import Team, TeamApplication, TeamInvite, TeamMember, TeamStaff
-from .views import can_see, changed_team, error, family_and_self, find_managed_team, find_person, manages, notify, team_json
+from .views import archived, can_see, changed_team, error, family_and_self, find_managed_team, find_person, manages, notify, team_json
 
 
 def head_coaches(team):
@@ -86,6 +86,9 @@ def independent_json(user, team, members):
     applications = team.applications.exclude(status=TeamApplication.Status.WITHDRAWN).select_related('division__season__league')
     data = {
         'independent': True,
+        'archived': team.archived_at is not None,
+        # Where it plays, for its coaches and team manager to change in its settings.
+        'timezone': team.timezone,
         'playsIn': [application_json(a) for a in applications if a.status == TeamApplication.Status.APPROVED],
     }
     invites = team.invites.filter(status=TeamInvite.Status.PENDING).select_related('player', 'invited_by')
@@ -132,7 +135,7 @@ def invites(request, team_id):
     A youth's family, or an adult player, is asked and answers; when the coach is the player or their family, the
     player joins right away."""
     found, refused = find_own_team(request, team_id)
-    if refused:
+    if refused or (refused := archived(found)):
         return refused
     data = request.data
     if data.get('playerId') is not None:
@@ -180,6 +183,8 @@ def invite(request, invite_id):
         return changed_team(request, found.team)
     if request.user not in family_of(found.player):
         return error("Only the player's family can answer this.", status.HTTP_403_FORBIDDEN)
+    if refused := archived(found.team):
+        return refused
     answer = request.data.get('answer')
     if answer not in ('accept', 'decline'):
         return error('answer must be accept or decline.')
@@ -204,6 +209,8 @@ def member(request, member_id):
     team, player = found.team, found.player
     if team.league:
         return error(f'{team.league.name} decides who plays on its teams.')
+    if refused := archived(team):
+        return refused
     by_coach = manages(request.user, team)
     if not by_coach and player.id not in family_and_self(request.user):
         return error("Only the team's head coaches or the player's family can take them off.", status.HTTP_403_FORBIDDEN)
@@ -216,6 +223,38 @@ def member(request, member_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+
+@api_view(['POST', 'DELETE'])
+def archive(request, team_id):
+    """POST: a head coach archives their own team, like after its last season. Its invites and applications waiting
+    for an answer are taken back, and nothing about it changes until it's unarchived (DELETE). Not while it plays in
+    a league."""
+    found, refused = find_own_team(request, team_id)
+    if refused:
+        return refused
+    if request.method == 'DELETE':
+        found.archived_at = None
+        found.save()
+        return changed_team(request, found)
+    if found.archived_at:
+        return error(f'{found.name} is already archived.')
+    if found.applications.filter(status=TeamApplication.Status.APPROVED).exists():
+        return error(f'{found.name} plays in a league. Withdraw it from the league first.')
+    now = timezone.now()
+    with transaction.atomic():
+        for waiting in found.invites.filter(status=TeamInvite.Status.PENDING):
+            waiting.status, waiting.answered_at = TeamInvite.Status.CANCELED, now
+            waiting.save()
+            mark_answered(team_invite=waiting)
+        for waiting in found.applications.filter(status=TeamApplication.Status.PENDING):
+            waiting.status, waiting.answered_at = TeamApplication.Status.WITHDRAWN, now
+            waiting.save()
+            mark_answered(team_application=waiting)
+        found.archived_at = now
+        found.save()
+    return changed_team(request, found)
+
+
 # Applying to leagues
 
 
@@ -225,7 +264,7 @@ def apply(request, team_id):
     apply, while the season's sign-ups are open. The team plays the league's sport, its coaches need the multi-sport
     beta in a beta league, and it applies once a season. The league's admins are asked."""
     found, refused = find_own_team(request, team_id)
-    if refused:
+    if refused or (refused := archived(found)):
         return refused
     division = Division.objects.select_related('season__league').filter(pk=parse_id(request.data.get('divisionId'))).first()
     if division is None:

@@ -1,25 +1,54 @@
-import base64
 import io
 import json
 import re
+import shutil
+import tempfile
 import time
 import urllib.error
 from datetime import timedelta
+from io import BytesIO
 
 from unittest.mock import patch
 
 from django.core import mail
 from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.mail import send_mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
+from PIL import Image
 from rest_framework.test import APIClient
 
 from sync.models import next_version
 
-from .models import CoachRequest, Link, LoginLink, Notification, ParentInvite, SentEmail, SentText, User, VerificationCode
+from .models import (
+    CoachRequest,
+    Link,
+    LoginLink,
+    Notification,
+    ParentInvite,
+    ProfilePhoto,
+    SentEmail,
+    SentText,
+    User,
+    VerificationCode,
+)
+from .photos import add_photo
 
 PASSWORD = 'free-throw-line-15'
+MEDIA_ROOT = tempfile.mkdtemp()
+
+
+def photo_file(fmt='PNG', size=(20, 20), **save):
+    """An uploaded picture: a real image file in that format (Pillow's name for it, like 'JPEG')."""
+    out = BytesIO()
+    Image.new('RGB', size, 'red').save(out, fmt, **save)
+    return SimpleUploadedFile(f'photo.{fmt.lower()}', out.getvalue())
+
+
+def photo_at(url):
+    """The picture a /api/photos/ address shows, fetched without logging in."""
+    return b''.join(APIClient().get(url).streaming_content)
 
 
 def emailed_code():
@@ -246,12 +275,12 @@ class SeedTestUsersTests(TestCase):
         from leagues.models import League
         self.assertEqual(list(League.objects.get(slug='test-soccer').admins.values_list('first_name', flat=True)), ['CoachMS'])
         youth2 = Link.objects.get(manager__email='parent2@everygamehq.test')
-        self.assertEqual((youth2.member.first_name, youth2.role, youth2.relationship), ('Youth2', 'parent', 'parent'))
+        self.assertEqual((youth2.member.first_name, youth2.role, youth2.relationship), ('Youth2', 'parent', 'father'))
         kid = User.objects.get(email='kid@everygamehq.test')
         # Their coach, their parent, and their grandparent, who manages them like a parent.
         self.assertEqual(
             sorted(Link.objects.filter(member=kid).values_list('role', 'relationship')),
-            [('coach', ''), ('parent', 'grandparent'), ('parent', 'parent')],
+            [('coach', ''), ('parent', 'grandmother'), ('parent', 'mother')],
         )
         client = APIClient()
         res = client.post('/api/auth/code/verify/', {'identifier': 'parent@everygamehq.test', 'code': '000000'}, format='json')
@@ -340,6 +369,35 @@ class BetaFeatureTests(TestCase):
         player = User.objects.create_user('player@example.com', PASSWORD, is_player=True)
         self.assertFalse(player.has_beta('multisport'))
         self.assertEqual(client_for(player).get('/api/auth/me/').data['betaFeatures'], [])
+
+
+class CalendarColorTests(TestCase):
+    def put(self, user, data):
+        return client_for(user).put('/api/auth/me/', data, format='json')
+
+    def test_people_pick_their_calendar_colors(self):
+        coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True, timezone='America/Denver')
+        self.assertEqual(client_for(coach).get('/api/auth/me/').data['calendarColors'], {})
+        colors = {'light': {'available': '#B2F2BB', 'event': '#1971c2'}, 'dark': {'notAvailable': '#000000'}}
+        res = self.put(coach, {'calendarColors': colors})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['calendarColors'], {'light': {'available': '#b2f2bb', 'event': '#1971c2'}, 'dark': {'notAvailable': '#000000'}})
+        # Where they live doesn't change when it isn't sent.
+        self.assertEqual(res.data['timezone'], 'America/Denver')
+        # Only the account's owner sees them.
+        self.assertNotIn('calendarColors', coach.to_json())
+
+    def test_only_coaches_have_available_and_signed_up_colors(self):
+        parent = User.objects.create_user('parent@example.com', PASSWORD, is_parent=True)
+        res = self.put(parent, {'calendarColors': {'light': {'available': '#b2f2bb', 'signedUp': '#0c8599', 'teamEvent': '#7048e8'}}})
+        self.assertEqual(res.data['calendarColors'], {'light': {'teamEvent': '#7048e8'}})
+
+    def test_colors_must_be_real(self):
+        coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True)
+        for colors in ({'light': {'event': 'blue'}}, {'sepia': {}}, {'light': {'background': '#ffffff'}}, ['#ffffff']):
+            res = self.put(coach, {'calendarColors': colors})
+            self.assertEqual(res.status_code, 400, colors)
+            self.assertIn('error', res.data)
 
 
 # A time in milliseconds, as the app sends them: a day from now, so edits are newer than what the server made.
@@ -437,6 +495,7 @@ class LoginLinkTests(TestCase):
 
 
 @override_settings(APP_INVITE_URL='everygamehq://invite', WEB_APP_URL='https://web.example.com')
+@override_settings(MEDIA_ROOT=MEDIA_ROOT)
 class YouthAndParentInviteTests(TestCase):
     def setUp(self):
         self.coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True, first_name='Pat', last_name='Coach')
@@ -481,18 +540,18 @@ class YouthAndParentInviteTests(TestCase):
 
     def test_parent_or_guardian_says_how_they_are_related(self):
         grandma = User.objects.create_user('gran@example.com', None, is_parent=True)
-        youth_id = self.add_youth(grandma, relationship='grandparent')
+        youth_id = self.add_youth(grandma, relationship='grandmother')
         link = Link.objects.get(member_id=youth_id)
-        self.assertEqual((link.role, link.relationship), ('parent', 'grandparent'))
+        self.assertEqual((link.role, link.relationship), ('parent', 'grandmother'))
         self.assertEqual(self.add_youth(grandma, expect=400, relationship='neighbor').data['error'], 'Choose how you are related to them.')
-        # A parent who doesn't say is a parent; a coach has no relationship.
-        self.assertEqual(Link.objects.get(member_id=self.add_youth(grandma, firstName='Two')).relationship, 'parent')
+        # Family who don't say are left blank, shown as parent or guardian; a coach has no relationship.
+        self.assertEqual(Link.objects.get(member_id=self.add_youth(grandma, firstName='Two')).relationship, '')
         self.assertEqual(Link.objects.get(member_id=self.add_youth(firstName='Three')).relationship, '')
 
     def test_coach_can_also_be_family(self):
-        youth_id = self.add_youth(roles=['coach', 'parent'], relationship='aunt_uncle')
+        youth_id = self.add_youth(roles=['coach', 'parent'], relationship='aunt')
         link = Link.objects.get(member_id=youth_id)
-        self.assertEqual((link.role, link.relationship, link.also_coach), ('parent', 'aunt_uncle', True))
+        self.assertEqual((link.role, link.relationship, link.also_coach), ('parent', 'aunt', True))
         # Being family adds Parent to the coach's account, so they can approve tags and sign the youth up.
         self.coach.refresh_from_db()
         self.assertEqual(self.coach.roles, ['coach', 'parent'])
@@ -759,6 +818,22 @@ class YouthAndParentInviteTests(TestCase):
         parent = User.objects.create_user('p@example.com', PASSWORD, is_parent=True, phone='+15552223333')
         self.assertEqual(self.accept(parent, token).status_code, 200)
 
+    def test_invite_says_how_theyre_related(self):
+        kid_id = self.add_youth()
+        res = self.invite(self.coach, kid_id, expect=400, email='gran@example.com', relationship='cousin')
+        self.assertEqual(res.data['error'], "Choose how they're related to the player.")
+        self.invite(self.coach, kid_id, email='gran@example.com', relationship='grandmother')
+        self.assertIn("listed you as Kid's grandmother", mail.outbox[-1].body)
+        res = client_for(self.coach).get(f'/api/auth/youth/{kid_id}/parent-invites/')
+        self.assertEqual(res.data['invites'][0]['relationship'], 'grandmother')
+        # Sending it again keeps how they're related.
+        ParentInvite.objects.update(created_at=timezone.now() - timedelta(minutes=2))
+        self.invite(self.coach, kid_id, email='gran@example.com')
+        gran = User.objects.create_user('gran@example.com', PASSWORD, is_parent=True)
+        self.assertEqual(self.accept(gran, self.invite_token()).status_code, 200)
+        self.assertEqual(Link.objects.get(manager=gran, member_id=kid_id).relationship, 'grandmother')
+
+
     def test_resending_an_email_invite(self):
         kid = self.add_youth()
         self.invite(self.coach, kid, email='mom@example.com')
@@ -799,15 +874,14 @@ class YouthAndParentInviteTests(TestCase):
             self.assertEqual(res['rejected'][0]['reason'], "Only Kid's family can change their profile.")
         self.assertEqual((User.objects.get(pk=kid).last_name, len(mail.outbox)), ('Li', 0))
 
-        photo = base64.b64encode(b'\xff\xd8\xff' + b'0' * 10).decode()
-        res = client_for(self.coach).put(f'/api/auth/photo/?userId={kid}', {'photo': photo}, format='json')
+        res = client_for(self.coach).put(f'/api/auth/photo/?userId={kid}', {'photo': photo_file()}, format='multipart')
         self.assertEqual(res.status_code, 403)
         self.assertEqual(client_for(self.coach).get(f'/api/auth/photo/?userId={kid}').status_code, 200)
 
         res = self.edit(parent, kid, updated_at=T + 2, lastName='Lu', email='kid3@example.com')
         self.assertEqual(res['rejected'], [])
         self.assertEqual(User.objects.get(pk=kid).email, 'kid3@example.com')
-        res = client_for(parent).put(f'/api/auth/photo/?userId={kid}', {'photo': photo}, format='json')
+        res = client_for(parent).put(f'/api/auth/photo/?userId={kid}', {'photo': photo_file()}, format='multipart')
         self.assertEqual(res.status_code, 200)
 
     def notes(self, user):
@@ -971,44 +1045,90 @@ class CorsTests(TestCase):
         self.assertNotIn('Access-Control-Allow-Origin', res)
 
 
+@override_settings(MEDIA_ROOT=MEDIA_ROOT)
 class ProfilePhotoTests(TestCase):
-    PNG = base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'\0' * 100).decode()
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(MEDIA_ROOT, ignore_errors=True)
 
     def setUp(self):
         self.user = User.objects.create_user('pat@example.com', 'pw-12345678', is_parent=True)
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
+    def put(self, url='/api/auth/photo/', photo=None):
+        return self.client.put(url, {'photo': photo or photo_file()}, format='multipart')
+
     def test_set_get_and_remove(self):
         self.assertEqual(self.client.get('/api/auth/photo/').data, {'photo': None})
-        res = self.client.put('/api/auth/photo/', {'photo': f'data:image/png;base64,{self.PNG}'}, format='json')
-        self.assertEqual(res.data['photo'], f'data:image/png;base64,{self.PNG}')
+        res = self.put()
         self.assertEqual(self.client.get('/api/auth/photo/').data['photo'], res.data['photo'])
+        # Anyone with its address sees it, without logging in.
+        self.assertEqual(Image.open(BytesIO(photo_at(res.data['photo']))).size, (20, 20))
         self.assertEqual(self.client.delete('/api/auth/photo/').data, {'photo': None})
+        self.assertEqual(APIClient().get(res.data['photo']).status_code, 404)
+
+    def test_photos_are_turned_upright_shrunk_and_cleaned_like_any_upload(self):
+        exif = Image.Exif()
+        exif[0x0112] = 6  # taken with the phone turned sideways
+        exif[0x010E] = 'At home'  # a description, standing in for a location
+        url = self.put(photo=photo_file('JPEG', (2000, 1000), exif=exif.tobytes())).data['photo']
+        saved = Image.open(BytesIO(photo_at(url)))
+        self.assertEqual((saved.format, saved.size, dict(saved.getexif())), ('JPEG', (400, 800), {}))
+        # Any kind of photo the gallery takes, saved as a JPEG (or PNG when it has see-through parts).
+        self.assertEqual(Image.open(BytesIO(photo_at(self.put(photo=photo_file('WEBP')).data['photo']))).format, 'JPEG')
+
+    def test_a_new_photo_has_a_new_address_and_the_old_file_goes(self):
+        first = self.put().data['photo']
+        name = ProfilePhoto.objects.get().file.name
+        with self.captureOnCommitCallbacks(execute=True):
+            second = self.put().data['photo']
+        self.assertNotEqual(first, second)
+        photo = ProfilePhoto.objects.get()
+        self.assertFalse(photo.file.storage.exists(name))
+        # And when the person is deleted.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.user.delete()
+        self.assertFalse(photo.file.storage.exists(photo.file.name))
+
+    def test_photos_are_sent_by_address(self):
+        add_photo(ProfilePhoto, b'\xff\xd8\xffphoto', 'image/jpeg', user=self.user)
+        url = self.client.get('/api/auth/photo/').data['photo']
+        self.assertRegex(url, r'^/api/photos/[0-9a-f]{32}/$')
+        res = APIClient().get(url)
+        self.assertEqual((res['Content-Type'], photo_at(url)), ('image/jpeg', b'\xff\xd8\xffphoto'))
+        self.assertEqual(APIClient().get('/api/photos/nope/').status_code, 404)
 
     def test_only_your_own(self):
-        self.client.put('/api/auth/photo/', {'photo': self.PNG}, format='json')
+        self.put()
         other = APIClient()
         other.force_authenticate(User.objects.create_user('x@example.com', 'pw-12345678'))
         self.assertEqual(other.get('/api/auth/photo/').data, {'photo': None})
         self.assertEqual(APIClient().get('/api/auth/photo/').status_code, 401)
 
     def test_bad_photos_are_refused(self):
-        too_big = base64.b64encode(b'\xff\xd8\xff' + b'\0' * 400_000).decode()
-        for photo in [None, 'not base64!', base64.b64encode(b'GIF89a').decode(), too_big]:
-            res = self.client.put('/api/auth/photo/', {'photo': photo}, format='json')
-            self.assertEqual(res.status_code, 400, photo and photo[:20])
+        self.assertEqual(self.client.put('/api/auth/photo/', {}, format='multipart').data['error'], 'Choose a photo.')
+        video = SimpleUploadedFile('clip.mp4', b'\x00\x00\x00\x18ftypmp42' + b'\x00' * 100)
+        for upload in [SimpleUploadedFile('a.txt', b'hello'), video]:
+            self.assertEqual(self.put(photo=upload).data['error'], 'Upload a JPEG, PNG, GIF, WebP, AVIF, or HEIC photo.')
+        broken = SimpleUploadedFile('photo.jpg', b'\xff\xd8\xff' + b'\0' * 100)
+        self.assertIn("couldn't be read", self.put(photo=broken).data['error'])
+        with patch('gallery.views.MAX_PHOTO_BYTES', 10):
+            self.assertIn('too big', self.put().data['error'])
+        self.assertFalse(ProfilePhoto.objects.exists())
 
     def test_parents_and_coaches_set_their_youth_players_photo(self):
         kid = User.objects.create_user(type='youth', first_name='Kim')
         Link.objects.create(manager=self.user, member=kid, role='parent', updated_at=timezone.now(), version=0)
         url = f'/api/auth/photo/?userId={kid.id}'
-        self.assertEqual(self.client.put(url, {'photo': self.PNG}, format='json').status_code, 200)
-        self.assertEqual(self.client.get(url).data['photo'], f'data:image/png;base64,{self.PNG}')
+        self.assertEqual(self.put(url).status_code, 200)
+        photo = self.client.get(url).data['photo']
+        self.assertIsNotNone(photo)
         # The kid sees it on their own account; the parent's own photo is separate.
         kid_client = APIClient()
         kid_client.force_authenticate(kid)
-        self.assertEqual(kid_client.get('/api/auth/photo/').data['photo'], f'data:image/png;base64,{self.PNG}')
+        self.assertEqual(kid_client.get('/api/auth/photo/').data['photo'], photo)
         self.assertEqual(self.client.get('/api/auth/photo/').data['photo'], None)
         self.assertEqual(self.client.delete(url).data, {'photo': None})
 
@@ -1016,8 +1136,7 @@ class ProfilePhotoTests(TestCase):
         kid = User.objects.create_user(type='youth', first_name='Kim')
         adult = User.objects.create_user('a@example.com', 'pw-12345678')
         for target in (kid, adult):
-            res = self.client.put(f'/api/auth/photo/?userId={target.id}', {'photo': self.PNG}, format='json')
-            self.assertEqual(res.status_code, 404)
+            self.assertEqual(self.put(f'/api/auth/photo/?userId={target.id}').status_code, 404)
         self.assertEqual(self.client.get('/api/auth/photo/?userId=abc').status_code, 404)
 
 
@@ -1239,7 +1358,7 @@ class GuardianRequestTests(TestCase):
         return client_for(user or self.mom).post(f'/api/guardian-requests/{request_id}/', {'answer': answer}, format='json')
 
     def test_accepting_makes_them_the_players_parent(self):
-        res = self.ask(relationship='legal_guardian')
+        res = self.ask(relationship='guardian')
         self.assertEqual(res.status_code, 201)
         note = Notification.objects.get(user=self.mom)
         self.assertEqual(note.kind, 'guardian_request')
@@ -1251,7 +1370,7 @@ class GuardianRequestTests(TestCase):
         self.assertEqual(self.answer(res.data['id'], 'accept', user=self.player).status_code, 403)
         self.assertEqual(self.answer(res.data['id'], 'accept').status_code, 200)
         link = Link.objects.get(manager=self.mom, member=self.player)
-        self.assertEqual((link.role, link.relationship), ('parent', 'legal_guardian'))
+        self.assertEqual((link.role, link.relationship), ('parent', 'guardian'))
         self.mom.refresh_from_db()
         self.assertTrue(self.mom.is_parent)
         self.assertEqual(Notification.objects.get(user=self.player).kind, 'guardian_request_answered')
@@ -1304,7 +1423,7 @@ class YouthPeopleTests(TestCase):
         self.coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True, first_name='Cole')
         self.stranger = User.objects.create_user('other@example.com', PASSWORD, is_coach=True)
         res = client_for(self.parent).post('/api/auth/youth/', {
-            'firstName': 'Kid', 'lastName': 'Lee', 'birthDate': '2015-04-01', 'relationship': 'grandparent',
+            'firstName': 'Kid', 'lastName': 'Lee', 'birthDate': '2015-04-01', 'relationship': 'grandmother',
         }, format='json')
         self.assertEqual(res.status_code, 201, res.data)
         self.kid = User.objects.get(pk=res.data['user']['id'])
@@ -1320,7 +1439,7 @@ class YouthPeopleTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(
             [(p['user']['firstName'], p['role'], p['relationship'], p['you']) for p in res.data['people']],
-            [('Pat', 'parent', 'grandparent', False)],
+            [('Pat', 'parent', 'grandmother', False)],
         )
         self.assertEqual(res.data['people'][0]['email'], 'parent@example.com')
         self.assertIsNone(res.data['people'][0]['phone'])

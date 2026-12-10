@@ -5,7 +5,7 @@ import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { activeSports, api, ApiError, type ApiUser, type CalendarFeed } from './api';
+import { activeSports, api, ApiError, WEB_URL, type ApiUser, type CalendarFeed } from './api';
 import { Button, Card, Choice, confirm, copy, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -102,6 +102,13 @@ export function CalendarFeedLinks({ person, child }: { person: ApiUser; child?: 
           }
         />
       </View>
+      <Text style={body}>
+        On an Android phone?{' '}
+        <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => Linking.openURL(`${WEB_URL}/help/calendar-app#android-phones`)}>
+          Here's how to add it
+        </Text>
+        .
+      </Text>
       <Text selectable style={{ color: t.text, backgroundColor: t.background, padding: 10, borderRadius: 8, marginBottom: 10 }}>
         {feed.url}
       </Text>

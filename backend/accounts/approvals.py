@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from sync.models import next_version
 
 from .models import CoachRequest, JuniorCoachRequest, Link, Notification, PendingProfilePhoto, ProfilePhoto, User
+from .photos import add_photo, replace_photo
 from .profiles import parse_id
 
 # A youth this old can ask to be a Junior Coach.
@@ -52,7 +53,7 @@ def ask_for_photo(youth, fields):
             waiting.status = PendingProfilePhoto.Status.REPLACED
             waiting.save()
             mark_answered(pending_photo=waiting)
-        pending = PendingProfilePhoto.objects.create(user=youth, **fields)
+        pending = add_photo(PendingProfilePhoto, **fields, user=youth)
         notify(parents, Notification.Kind.PROFILE_PHOTO_REQUEST, pending_photo=pending)
 
 
@@ -70,7 +71,7 @@ def photo_request(request, request_id):
         return error('answer must be approve or decline.')
     with transaction.atomic():
         if answer == 'approve':
-            ProfilePhoto.objects.update_or_create(user=found.user, defaults={'image': found.image, 'content_type': found.content_type})
+            replace_photo(ProfilePhoto, found.read(), found.content_type, user=found.user)
         found.status = PendingProfilePhoto.Status.APPROVED if answer == 'approve' else PendingProfilePhoto.Status.DECLINED
         found.answered_by = request.user
         found.save()

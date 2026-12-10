@@ -49,6 +49,7 @@ Locally, with no `DATABASE_URL` the backend uses SQLite, and with no `RESEND_API
 - Profile fields are applied in one place, `accounts/profiles.py:apply_profile`, used both by `youth_create` and by syncing a `users` record. Fields newer than older app versions (like `username`) are only changed when the key is sent.
 - `accounts/people.py`: public `/player/<username>` and `/coach/<username>` pages, parents' requests for a coach to coach their child (`CoachRequest`), players under 19 asking someone to be their parent or guardian (`GuardianRequest`), and `Notification`s. Accepting either request creates the `Link`.
 - Usernames, event link names (`CoachEvent.slug`), and league link names (`League.slug`) share the rules in `accounts.models.normalize_link_name`: 3–30 of `a-z0-9_-`, stored lowercase. They're unique across all three, along with leagues' old link names (`OldLeagueLink`, kept when a league is renamed so old links still work): check with `accounts.models.link_name_taken`.
+- Profile pictures, and league and team photos (`accounts/photos.py`), are uploaded as files and cleaned up like any uploaded photo (`gallery/photos.py`: turned upright, shrunk, metadata removed), and kept with uploaded photos and videos. The API sends each as `/api/photos/<key>/`, with a random key that's new for every picture, so they can't be looked up by whose they are; the website shows them with `mediaUrl()`. Save them with `add_photo` or `replace_photo`, and a deleted picture's file is removed for you.
 
 ### Sync (`backend/sync`)
 
@@ -56,7 +57,7 @@ Locally, with no `DATABASE_URL` the backend uses SQLite, and with no `RESEND_API
 
 Any code that saves a `SyncedModel` (like `Link`) outside sync must set `version=next_version()` and `updated_at`, or clients won't see the change. `User.save()` does this itself.
 
-The website always syncs from cursor 0 (`api.load()` / `api.save()` in `frontend/src/website/api.ts`) and keeps nothing between visits. The phone app's own data (shots, practice) is stored locally in AsyncStorage (`App.tsx`) and doesn't sync yet; its My account tab reuses the website's screens and API client.
+The website always syncs from cursor 0 (`api.load()` / `api.save()` in `frontend/src/website/api.ts`) and keeps nothing between visits. The phone app's own data (shots, practice) is stored locally in AsyncStorage (`App.tsx`) and doesn't sync yet; its Account tab reuses the website's screens and API client.
 
 ### Friends, photos, and videos (`backend/gallery`)
 
@@ -72,7 +73,7 @@ Calendar feeds (`scheduling/feeds.py`): each person's secret `CalendarFeed` link
 
 ### Website (`frontend/src/website`)
 
-`Website.tsx` picks the page from the URL: the header's sections (`/` Home, `/players`, `/practice`, `/photos`, `/calendar`, `/notifications`, `/account`; any other address shows Home), legal pages, `/events/<id>`, `/event/<slug>`, `/player/<u>`, `/coach/<u>`, and `/invite?token=`. In-site links use `history.pushState`. `api.ts` holds every API call and type. Shared form pieces are in `ui.tsx` (`Card`, `Field`, `Button`, `Choice`, `Message`, `confirm`). The website reuses the phone app's screens and court drawing (`src/screens`, `src/court`) for stats, heat maps, and practice charts; server ids are numbers, so they're converted to the app's text ids first.
+`Website.tsx` picks the page from the URL: the header's sections (`/` Home, `/practice`, `/photos`, `/calendar`, `/notifications`, `/account`, which lists you and your players; any other address shows Home), legal pages, `/help` and `/help/<slug>` (articles in `helpArticles.ts`; keep them in step when a screen's buttons or steps change), `/events/<id>`, `/event/<slug>`, `/player/<u>`, `/coach/<u>`, and `/invite?token=`. In-site links use `history.pushState`. `api.ts` holds every API call and type. Shared form pieces are in `ui.tsx` (`Card`, `Field`, `Button`, `Choice`, `Message`, `confirm`). The website reuses the phone app's screens and court drawing (`src/screens`, `src/court`) for stats, heat maps, and practice charts; server ids are numbers, so they're converted to the app's text ids first.
 
 ## Conventions
 

@@ -113,6 +113,17 @@ class TeamEventTests(TestCase):
         answers = client_for(self.coach).get(f'/api/teams/{self.team.id}/events/').data['events'][0]['answers']
         self.assertEqual(sorted((a['player']['firstName'], a['answer']) for a in answers), [('Ash', 'maybe'), ('Kim', 'going')])
 
+    def test_youth_answer_for_themselves_once_a_parent_lets_them(self):
+        event = self.add()['events'][0]
+        url = f'/api/team-events/{event["id"]}/rsvp/'
+        res = client_for(self.kim).put(url, {'playerId': self.kim.id, 'answer': 'going'}, format='json')
+        self.assertEqual((res.status_code, res.data['error']), (403, 'Ask a parent to answer for you.'))
+        self.assertEqual(client_for(self.kim).get(f'/api/teams/{self.team.id}/events/').data['events'][0]['yours'], [])
+        self.kim.can_rsvp = True
+        self.kim.save()
+        res = client_for(self.kim).put(url, {'playerId': self.kim.id, 'answer': 'going'}, format='json')
+        self.assertEqual([y['answer'] for y in res.data['events'][0]['yours']], ['going'])
+
     def test_past_events_are_listed_apart(self):
         TeamEvent.objects.create(team=self.team, kind='game', date=timezone.localdate() - timedelta(days=2), start=600, end=660)
         self.add()

@@ -6,7 +6,8 @@ from zoneinfo import ZoneInfo
 
 from .family import family, family_signups, family_team_event_json, family_team_event_list, signed_up_json
 from .holidays import HOLIDAYS, PART_OF, days_off
-from .models import CoachEvent, CoachSchedule, DateChange, coaching_timezone
+from .models import CoachEvent, CoachLocation, CoachSchedule, DateChange, coaching_timezone
+from .travel import Stop, open_ranges, too_close, travel_between, travel_times
 
 DAY_MINUTES = 24 * 60
 STEP = 15  # times are on quarter hours
@@ -130,6 +131,49 @@ def on_schedule(day, start, end, zone, coach_zone):
     return [(first, start, DAY_MINUTES), (last, 0, end)]
 
 
+def coach_travel(coach, schedule):
+    """{(from, to): minutes} between the coach's locations in use."""
+    in_use = CoachLocation.objects.filter(coach=coach, archived=False).values_list('id', flat=True)
+    return travel_times(schedule.travel, frozenset(in_use))
+
+
+def located_busy(coach, first, last, coach_zone, people=None):
+    """{date: [Stop]} from first to last: the coach's events, and the team events they run that aren't canceled (from
+    when players arrive), in the coach's time zone, with where each is. A team event is at the coach's location with
+    its place's name, if there is one."""
+    around = (first - timedelta(days=1), last + timedelta(days=1))
+    named = {l.name.strip().lower(): l for l in CoachLocation.objects.filter(coach=coach, archived=False)}
+    stops = defaultdict(list)
+    for event in CoachEvent.objects.filter(coach=coach, date__range=around).select_related('location'):
+        for day, starts, ends in on_schedule(event.date, event.start, event.end, event.timezone or coach_zone, coach_zone):
+            stops[day].append(Stop(starts, ends, event.location_id, event.location.name, event.title, f'event-{event.id}'))
+    for event, _, runs in family_team_event_list(coach, family(coach) if people is None else people, *around):
+        if not runs or event.canceled:
+            continue
+        title = f"{event.team.name}'s {event.title or event.get_kind_display().lower()}"
+        busy_from = event.arrive if event.arrive is not None else event.start
+        for day, starts, ends in on_schedule(event.date, busy_from, event.end, event.zone(), coach_zone):
+            place = named.get(event.location_name.strip().lower())
+            stops[day].append(Stop(
+                starts, ends, place and place.pk, place.name if place else event.location_name, title, f'team-{event.id}'
+            ))
+    return stops
+
+
+def travel_warning(coach, day, start, end, zone, location, leaving_out=None):
+    """Why the coach can't get between an event at location from start to end on day (in zone) and their other events
+    somewhere else, or None. leaving_out is the key of the event being changed, like "event-12"."""
+    if location.pk is None:
+        return None
+    schedule = schedule_for(coach)
+    travel = coach_travel(coach, schedule)
+    if not travel:
+        return None
+    day, start, end = on_schedule(day, start, end, zone, schedule.timezone)[0]
+    stops = [s for s in located_busy(coach, day, day, schedule.timezone)[day] if s.key != leaving_out]
+    return too_close(start, end, location.pk, stops, travel)
+
+
 def calendar(coach, start, days):
     """[{date, ranges, holiday, changed, events, teamEvents, signedUp}] for each date from start, for this many days.
     changed says the coach set this date's hours themselves; override is the same, for phone apps from before it was
@@ -137,7 +181,9 @@ def calendar(coach, start, days):
     run, and of the teams they and their children play on, canceled ones included; youRun says which they run.
     signedUp are the events they and their children signed up for. Ranges are what's left after their events and
     their teams' events that aren't canceled; those times aren't available. Their own and their children's teams and
-    sign-ups are only there to see: the coach decides whether they're free then.
+    sign-ups are only there to see: the coach decides whether they're free then. openRanges are the ranges with time
+    taken out at each location to get there from their events somewhere else, and back (see scheduling/travel.py):
+    when they can really be booked. travel is the time to get from each event to the next one somewhere else.
 
     Everything is in the coach's schedule's time zone. An event somewhere else keeps its own times, and its
     scheduleTimes {start, end} (and arrive, for a team event) are those times in the coach's time zone, on the date
@@ -173,6 +219,8 @@ def calendar(coach, start, days):
             busy_from = event.arrive if event.arrive is not None else event.start
             for piece in on_schedule(event.date, busy_from, event.end, zone, coach_zone):
                 busy[piece[0]].append(piece[1:])
+    stops = located_busy(coach, start, end, coach_zone, people)
+    travel = coach_travel(coach, schedule)
     signed_up = defaultdict(list)
     for event, signups in family_signups(coach, people, *around):
         if event.coach_id == coach.id:
@@ -189,9 +237,12 @@ def calendar(coach, start, days):
             ranges = []
         else:
             ranges = schedule.weekly.get(str(day.weekday()), [])
+        free = subtract(ranges, busy[day])
         result.append({
             'date': day.isoformat(),
-            'ranges': subtract(ranges, busy[day]),
+            'ranges': free,
+            'openRanges': open_ranges(free, stops[day], travel),
+            'travel': travel_between(stops[day], travel),
             'holiday': holiday,
             'changed': day in changes,
             'override': day in changes,

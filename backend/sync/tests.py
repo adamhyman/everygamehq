@@ -202,7 +202,7 @@ class SyncTests(TestCase):
         self.assertEqual(Notification.objects.count(), 1)
         # They can't change how a parent is related to them.
         dad_link = Link.objects.get(manager=dad).pk
-        res = self.sync(player, {'links': [{'id': dad_link, 'relationship': 'grandparent', 'updatedAt': T + 1}]})
+        res = self.sync(player, {'links': [{'id': dad_link, 'relationship': 'grandmother', 'updatedAt': T + 1}]})
         self.assertEqual(len(res['rejected']), 1)
 
     def test_a_player_under_18_cant_remove_a_parent_or_a_coach(self):
@@ -232,20 +232,20 @@ class SyncTests(TestCase):
     def test_family_can_change_their_relationship(self):
         kid = self.add_player(self.coach)
         link = Link.objects.get(member_id=kid)
-        link.role, link.relationship = Link.Role.PARENT, Link.Relationship.PARENT
+        link.role, link.relationship = Link.Role.PARENT, Link.Relationship.MOTHER
         link.save()
-        res = self.sync(self.coach, {'links': [{'id': link.pk, 'relationship': 'grandparent', 'updatedAt': T + 1}]})
+        res = self.sync(self.coach, {'links': [{'id': link.pk, 'relationship': 'grandmother', 'updatedAt': T + 1}]})
         self.assertEqual(res['rejected'], [])
-        self.assertEqual(res['changes']['links'][0]['relationship'], 'grandparent')
+        self.assertEqual(res['changes']['links'][0]['relationship'], 'grandmother')
         res = self.sync(self.coach, {'links': [{'id': link.pk, 'relationship': 'cousin', 'updatedAt': T + 2}]})
         self.assertEqual(len(res['rejected']), 1)
         link.refresh_from_db()
-        self.assertEqual(link.relationship, 'grandparent')
+        self.assertEqual(link.relationship, 'grandmother')
 
     def test_coaches_have_no_relationship_to_change(self):
         kid = self.add_player(self.coach)
         link = Link.objects.get(member_id=kid)
-        res = self.sync(self.coach, {'links': [{'id': link.pk, 'relationship': 'parent', 'updatedAt': T + 1}]})
+        res = self.sync(self.coach, {'links': [{'id': link.pk, 'relationship': 'father', 'updatedAt': T + 1}]})
         self.assertEqual(len(res['rejected']), 1)
         link.refresh_from_db()
         self.assertEqual(link.relationship, '')
@@ -257,7 +257,7 @@ class SyncTests(TestCase):
         cursor = self.sync(parent)['cursor']
         # The parent accepts an invite after the shot was recorded.
         youth = User.objects.get(pk=kid)
-        token, _ = create_invite(youth, self.coach, email='parent@example.com')
+        token, *_ = create_invite(youth, self.coach, email='parent@example.com')
         accept(find_invite(token), parent)
         res = self.sync(parent, cursor=cursor)
         self.assertEqual([s['clientId'] for s in res['changes']['stats']], ['a1'])

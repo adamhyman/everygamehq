@@ -11,7 +11,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from accounts.models import Link, Notification, User, public_json
-from accounts.photos import MAX_GROUP_PHOTO_BYTES, read_photo
+from accounts.photos import GROUP_PHOTO_SIDE, photo_url, read_photo, replace_photo
 from accounts.profiles import parse_id
 from scheduling.views import age_on, parse_date, text_field
 
@@ -82,10 +82,6 @@ def season_json(season, see=League.MembersSee.DIVISIONS):
     }
 
 
-def photo_uri(photo):
-    return photo.data_uri() if photo else None
-
-
 def in_league(user, league):
     """Whether someone is in the league: they or their child signed up for it, or they play on, coach, or are family
     to a player on one of its teams."""
@@ -140,7 +136,7 @@ def league_json(league, viewer):
         'slug': league.slug,
         'name': league.name,
         'description': league.description,
-        'photo': photo_uri(LeaguePhoto.objects.filter(league=league).first()),
+        'photo': photo_url(LeaguePhoto.objects.filter(league=league).first()),
         'sport': league.sport,
         'teamMode': league.team_mode,
         'divisionMethod': league.division_method,
@@ -229,8 +225,8 @@ def league(request, slug):
 
 @api_view(['PUT', 'DELETE'])
 def league_photo(request, slug):
-    """PUT {photo}, for the league's admins, sets the photo at the top of its page from a JPEG or PNG data URI or
-    plain base64. DELETE removes it. Both return {photo}."""
+    """PUT multipart {photo}, for the league's admins, sets the photo at the top of its page from an uploaded photo.
+    DELETE removes it. Both return {photo}."""
     found = find_league(slug)
     if found is None:
         return error('No league has that link.', status.HTTP_404_NOT_FOUND)
@@ -238,13 +234,13 @@ def league_photo(request, slug):
         return error("Only the league's admins can change its photo.", status.HTTP_403_FORBIDDEN)
     if request.method == 'PUT':
         try:
-            fields = read_photo(request.data.get('photo'), MAX_GROUP_PHOTO_BYTES)
+            fields = read_photo(request.FILES.get('photo'), GROUP_PHOTO_SIDE)
         except ValueError as e:
             return error(str(e))
-        LeaguePhoto.objects.update_or_create(league=found, defaults=fields)
+        replace_photo(LeaguePhoto, **fields, league=found)
     else:
         LeaguePhoto.objects.filter(league=found).delete()
-    return Response({'photo': photo_uri(LeaguePhoto.objects.filter(league=found).first())})
+    return Response({'photo': photo_url(LeaguePhoto.objects.filter(league=found).first())})
 
 
 def apply_season(season, data):
@@ -497,7 +493,7 @@ def registrations(request, season_id):
     if method in (League.DivisionMethod.AGE, League.DivisionMethod.BIRTH_YEAR):
         registration.birth_date = player.birth_date
         if registration.birth_date is None and player.type == User.Type.YOUTH:
-            return error(f"Add {name}'s date of birth on the Players page first.")
+            return error(f"Add {name}'s date of birth on your Account page first.")
         if registration.birth_date is None:
             registration.birth_date = parse_date(data.get('birthDate'))
             if registration.birth_date is None or registration.birth_date > today:

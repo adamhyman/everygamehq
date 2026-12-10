@@ -26,3 +26,6 @@ npm-debug.*
 
 # Uploaded photos and videos while developing
 backend/media/
+
+# Private notes
+docs/

@@ -23,7 +23,7 @@ export function PersonScreen({
   user,
   onSignedIn,
   goTo,
-  onOpenPlayers,
+  onOpenAccount,
 }: {
   role: PageRole;
   username: string;
@@ -31,7 +31,7 @@ export function PersonScreen({
   onSignedIn: (user: ApiUser) => void;
   // Opens another page of the website, like an event's.
   goTo: (path: string) => void;
-  onOpenPlayers: () => void;
+  onOpenAccount: () => void;
 }) {
   const { t } = useTheme();
   const [page, setPage] = useState<ProfilePage | null>(null);
@@ -133,13 +133,39 @@ export function PersonScreen({
         </View>
         {page.canSeeStats && !isMe && person.type !== 'youth' && (
           <View style={{ marginTop: 12 }}>
-            <Button label="See their stats" kind="secondary" onPress={onOpenPlayers} />
+            <Button label="See their stats" kind="secondary" onPress={onOpenAccount} />
           </View>
         )}
       </Card>
 
       {role === 'coach' && (
         <>
+          {!isMe &&
+            (!user ? (
+              <AuthScreen onSignedIn={onSignedIn} intro={`Parents: log in or create an account to ask ${coachName} to coach your child.`} />
+            ) : page.children ? (
+              <Card title={`Ask ${coachName} to coach your child`}>
+                {page.children.length === 0 && (
+                  <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>Add your child on your Account page first, then come back here.</Text>
+                )}
+                {page.children.map((child) => (
+                  <View key={child.id} style={row}>
+                    <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{child.name}</Text>
+                    {child.coached ? (
+                      <Text style={{ color: '#2b8a3e', fontWeight: '700' }}>Coached by {coachName}</Text>
+                    ) : child.requestId ? (
+                      <>
+                        <Text style={{ color: t.muted }}>Waiting for {coachName}</Text>
+                        <Button label="Take back" kind="secondary" onPress={() => cancel(child)} busy={busy === child.id} />
+                      </>
+                    ) : (
+                      <Button label="Ask to coach" onPress={() => ask(child)} busy={busy === child.id} />
+                    )}
+                  </View>
+                ))}
+              </Card>
+            ) : null)}
+
           <Card title="Upcoming events">
             {page.events?.length ? (
               page.events.map((e) => {
@@ -165,32 +191,6 @@ export function PersonScreen({
               <Text style={{ color: t.muted }}>No upcoming events.</Text>
             )}
           </Card>
-
-          {!isMe &&
-            (!user ? (
-              <AuthScreen onSignedIn={onSignedIn} intro={`Parents: log in or create an account to ask ${coachName} to coach your child.`} />
-            ) : page.children ? (
-              <Card title={`Ask ${coachName} to coach your child`}>
-                {page.children.length === 0 && (
-                  <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>Add your child on the Players page first, then come back here.</Text>
-                )}
-                {page.children.map((child) => (
-                  <View key={child.id} style={row}>
-                    <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{child.name}</Text>
-                    {child.coached ? (
-                      <Text style={{ color: '#2b8a3e', fontWeight: '700' }}>Coached by {coachName}</Text>
-                    ) : child.requestId ? (
-                      <>
-                        <Text style={{ color: t.muted }}>Waiting for {coachName}</Text>
-                        <Button label="Take back" kind="secondary" onPress={() => cancel(child)} busy={busy === child.id} />
-                      </>
-                    ) : (
-                      <Button label="Ask to coach" onPress={() => ask(child)} busy={busy === child.id} />
-                    )}
-                  </View>
-                ))}
-              </Card>
-            ) : null)}
         </>
       )}
 

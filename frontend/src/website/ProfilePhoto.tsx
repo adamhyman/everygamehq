@@ -1,12 +1,13 @@
-// Photos people choose: profile pictures (your own on My account, or a youth player's you manage), and the photo at
-// the top of a league's or team's page. Shrunk to a JPEG before upload.
+// Photos people choose: profile pictures (your own on your Account page, or a youth player's you manage), and the photo at
+// the top of a league's or team's page. Shrunk to a JPEG before upload, so it's quick to send; the server then cleans it
+// up like any uploaded photo.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import { useTheme } from '../theme';
-import { api, type ApiUser } from './api';
+import { api, mediaUrl, type ApiUser } from './api';
 import { Button, confirm, Message } from './ui';
 
 const SIZE = 96;
@@ -16,6 +17,7 @@ const SIZE = 96;
 const PROFILE = { width: 400, aspect: [1, 1] as [number, number], compress: 0.8 };
 const GROUP = { width: 1000, compress: 0.7 };
 
+// The chosen photo as a file upload, or null if they didn't choose one.
 async function pickPhoto(source: 'camera' | 'library', size: { width: number; aspect?: [number, number]; compress: number } = PROFILE) {
   if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
     throw new Error("EveryGameHQ can't use the camera. You can allow it in your phone's Settings.");
@@ -24,8 +26,12 @@ async function pickPhoto(source: 'camera' | 'library', size: { width: number; as
   const result = source === 'camera' ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
   if (result.canceled) return null;
   const image = await ImageManipulator.manipulate(result.assets[0].uri).resize({ width: size.width }).renderAsync();
-  const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: size.compress, base64: true });
-  return `data:image/jpeg;base64,${saved.base64}`;
+  const saved = await image.saveAsync({ format: SaveFormat.JPEG, compress: size.compress });
+  const form = new FormData();
+  // In a browser the photo is read into a file; on a phone, the upload reads it from its file address.
+  if (Platform.OS === 'web') form.append('photo', await (await fetch(saved.uri)).blob(), 'photo.jpg');
+  else form.append('photo', { uri: saved.uri, name: 'photo.jpg', type: 'image/jpeg' } as unknown as Blob);
+  return form;
 }
 
 // A round profile picture, or the person's initials when they have none. photo is undefined while it's loading.
@@ -47,7 +53,7 @@ export function Avatar({ user, photo, size, label }: { user: ApiUser; photo: str
       {photo === undefined ? (
         <ActivityIndicator />
       ) : photo ? (
-        <Image source={{ uri: photo }} style={{ width: size, height: size }} resizeMode="cover" accessibilityLabel={label ?? `${user.firstName}'s profile picture`} />
+        <Image source={{ uri: mediaUrl(photo) }} style={{ width: size, height: size }} resizeMode="cover" accessibilityLabel={label ?? `${user.firstName}'s profile picture`} />
       ) : (
         <Text style={{ fontSize: size / 3, fontWeight: '700', color: t.mutedStrong }}>{initials}</Text>
       )}
@@ -132,7 +138,7 @@ export function GroupPhoto({
   photo: string | null;
   name: string;
   canChange: boolean;
-  upload: (photo: string) => Promise<{ photo: string | null }>;
+  upload: (photo: FormData) => Promise<{ photo: string | null }>;
   remove: () => Promise<{ photo: string | null }>;
 }) {
   const { t } = useTheme();
@@ -176,7 +182,7 @@ export function GroupPhoto({
       ) : (
         shown && (
           <Image
-            source={{ uri: shown }}
+            source={{ uri: mediaUrl(shown) }}
             resizeMode="contain"
             style={{ width: '100%', height: 260, borderRadius: 8, backgroundColor: t.chip }}
             accessibilityLabel={`Photo of ${name}`}

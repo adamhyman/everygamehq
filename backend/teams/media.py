@@ -15,7 +15,7 @@ from gallery.views import read_upload
 
 from .events import schedules
 from .models import Team, TeamMedia
-from .views import can_see, error, family_and_self, notify
+from .views import archived, can_see, error, family_and_self, notify
 
 # How many are listed on a team's page, newest first.
 MAX_LISTED = 200
@@ -53,9 +53,10 @@ def media_page(team, user):
         p for p in posts[:MAX_LISTED]
         if p.status == TeamMedia.Status.APPROVED or (p.status == TeamMedia.Status.PENDING and (keeper or p.media.uploaded_by_id == user.id))
     ]
+    # Nothing is added to an archived team's photos or approved for them, but they can still be taken off.
     return {
-        'youApprove': keeper,
-        'youCanAdd': can_add(user, team),
+        'youApprove': keeper and not team.archived_at,
+        'youCanAdd': can_add(user, team) and not team.archived_at,
         'media': [post_json(p, user) for p in shown],
     }
 
@@ -73,6 +74,8 @@ def team_media(request, team_id):
         return Response(media_page(team, request.user))
     if not can_add(request.user, team):
         return error("Only the team's players, their families, and its coaches can add photos.", status.HTTP_403_FORBIDDEN)
+    if refused := archived(team):
+        return refused
     try:
         kind, file, content_type, size = read_upload(request.FILES.get('file'))
     except ValueError as e:
@@ -113,6 +116,8 @@ def team_media_item(request, post_id):
         return Response(media_page(team, request.user))
     if not keeper:
         return error("Only the team's coaches and manager can approve photos.", status.HTTP_403_FORBIDDEN)
+    if refused := archived(team):
+        return refused
     answer = request.data.get('answer')
     if answer not in ('approve', 'decline') or post.status != TeamMedia.Status.PENDING:
         return error('answer must be approve or decline, for a photo waiting for approval.')
