@@ -94,7 +94,7 @@ def team_media(request, team_id):
         if not keeper:
             coaches = [s.user for s in team.staff.select_related('user')]
             if team.league:
-                coaches += list(team.league.admins.all())
+                coaches += list(team.league.runners())
             notify(set(coaches), Notification.Kind.TEAM_MEDIA_SUBMITTED, team_media=post)
     return Response(media_page(team, request.user), status=status.HTTP_201_CREATED)
 

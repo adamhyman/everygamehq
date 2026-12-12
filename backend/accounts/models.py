@@ -74,23 +74,28 @@ def normalize_username(value):
 
 
 def link_name_taken(name, exclude=None):
-    """Whether a username, event link name, or league link name (current or old) already uses name. Link names are
-    unique across all of them, so one name never means two pages. exclude is the user, event, or league being
-    changed: its own name, and a league's own old names, don't count."""
+    """Whether a username, event link name, or league or organization link name (current or old) already uses name.
+    Link names are unique across all of them, so one name never means two pages. exclude is the user, event, league,
+    or organization being changed: its own name, and a league's or organization's own old names, don't count."""
     from django.apps import apps
 
     if not name:
         return False
     League = apps.get_model('leagues', 'League')
+    Organization = apps.get_model('organizations', 'Organization')
     old_league_links = apps.get_model('leagues', 'OldLeagueLink').objects.filter(slug=name)
     if isinstance(exclude, League) and exclude.pk:
         old_league_links = old_league_links.exclude(league=exclude)
+    old_organization_links = apps.get_model('organizations', 'OldOrganizationLink').objects.filter(slug=name)
+    if isinstance(exclude, Organization) and exclude.pk:
+        old_organization_links = old_organization_links.exclude(organization=exclude)
     found = [
         User.objects.filter(username=name),
         apps.get_model('scheduling', 'CoachEvent').objects.filter(slug=name),
         League.objects.filter(slug=name),
+        Organization.objects.filter(slug=name),
     ]
-    return old_league_links.exists() or any(
+    return old_league_links.exists() or old_organization_links.exists() or any(
         (q.exclude(pk=exclude.pk) if isinstance(exclude, q.model) else q).exists() for q in found
     )
 
@@ -247,12 +252,18 @@ class User(AbstractBaseUser, PermissionsMixin):
 
     def own_json(self):
         """The account as its owner sees it, with what only they need, like their beta features and the leagues
-        they run."""
+        and organizations they run."""
+        from leagues.models import League
+
         return self.to_json() | {
             'timezone': self.timezone or None,
             'calendarColors': self.calendar_colors,
             'betaFeatures': self.beta_features,
-            'leaguesRun': [{'slug': l.slug, 'name': l.name} for l in self.leagues_run.all()],
+            'leaguesRun': [{'slug': l.slug, 'name': l.name} for l in League.objects.filter(League.run_by(self)).distinct()],
+            'organizationsRun': [
+                {'id': s.organization_id, 'slug': s.organization.slug, 'name': s.organization.name}
+                for s in self.organization_staff.filter(role='admin').select_related('organization')
+            ],
             # For a youth: a new profile picture or Junior Coach request waiting for a parent.
             'photoWaiting': self.pending_photos.filter(status='pending').exists(),
             'juniorCoachWaiting': self.junior_coach_requests.filter(status='pending').exists(),
@@ -488,6 +499,14 @@ class Notification(models.Model):
         # To the families (or adult players) signed up for a coach's event: the coach canceled it, or put it back on.
         EVENT_CANCELED = 'event_canceled', 'Event canceled'
         EVENT_RESTORED = 'event_restored', 'Canceled event back on'
+        # To a youth's parents: their child asked them to RSVP for a team event or sign them up for a coach's event.
+        # They approve or decline it there. To the youth: the answer.
+        EVENT_ASK = 'event_ask', 'Event RSVP or sign-up to approve'
+        EVENT_ASK_ANSWERED = 'event_ask_answered', 'Event RSVP or sign-up answered'
+        # To someone an organization's admin added to its staff. invited_by is who added them.
+        ORGANIZATION_STAFF = 'organization_staff', "Added to an organization's staff"
+        # To a coach an organization's admin put on one of its events, to run it or help.
+        ORGANIZATION_EVENT_COACHING = 'organization_event_coaching', "Working an organization's event"
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -505,6 +524,7 @@ class Notification(models.Model):
     # from, and the parent's answer.
     parent_invite = models.ForeignKey('ParentInvite', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     youth = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # Also who added someone to an organization's staff.
     invited_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     # For a parent who removed a youth: who it was. youth is the youth they removed.
     removed_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
@@ -521,6 +541,8 @@ class Notification(models.Model):
     junior_coach_request = models.ForeignKey('JuniorCoachRequest', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     coach_event = models.ForeignKey('scheduling.CoachEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     canceled_signup = models.ForeignKey('scheduling.CanceledSignup', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    event_ask = models.ForeignKey('EventAsk', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -558,6 +580,18 @@ class Notification(models.Model):
             'juniorCoachRequest': self.junior_coach_request.to_json() if self.junior_coach_request else None,
             'coachEvent': self.coach_event.notice_json() if self.coach_event else None,
             'canceledSignup': self.canceled_signup.to_json() if self.canceled_signup else None,
+            'eventAsk': self.event_ask.to_json() if self.event_ask else None,
+            'organizationStaff': self.organization_staff_json() if self.kind == self.Kind.ORGANIZATION_STAFF else None,
+        }
+
+    def organization_staff_json(self):
+        """The organization they were added to, by whom, and their role now: None once they're off its staff."""
+        org = self.organization
+        role = org.staff.filter(user=self.user).values_list('role', flat=True).first()
+        return {
+            'organization': {'id': org.id, 'slug': org.slug, 'name': org.name},
+            'addedBy': public_json(self.invited_by) if self.invited_by else None,
+            'role': role,
         }
 
     def parent_invite_json(self):
@@ -680,6 +714,63 @@ class JuniorCoachRequest(models.Model):
 
     def to_json(self):
         return {'id': self.id, 'status': self.status, 'youth': public_json(self.youth)}
+
+
+class EventAsk(models.Model):
+    """A youth whose parents answer for them (canRsvp off) asking a parent to RSVP for a team event, with the answer
+    they want, or to sign them up for a coach's event. A parent approves or declines it from their notifications."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Waiting for a parent'
+        APPROVED = 'approved', 'Approved'
+        DECLINED = 'declined', 'Declined'
+        CANCELED = 'canceled', 'Taken back'
+        # A parent answered or signed them up on the event's page instead.
+        ANSWERED = 'answered', 'Answered on the event page'
+
+    youth = models.ForeignKey(User, on_delete=models.CASCADE, related_name='event_asks')
+    # One or the other.
+    team_event = models.ForeignKey('teams.TeamEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='asks')
+    coach_event = models.ForeignKey('scheduling.CoachEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='asks')
+    # For a team event: going, maybe, or not_going.
+    answer = models.CharField(max_length=10, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    answered_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    answered_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['youth', 'team_event'], condition=models.Q(status='pending'), name='unique_pending_team_event_ask'
+            ),
+            models.UniqueConstraint(
+                fields=['youth', 'coach_event'], condition=models.Q(status='pending'), name='unique_pending_coach_event_ask'
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.youth} asking about {self.team_event or self.coach_event} ({self.status})'
+
+    def over(self):
+        """Whether its event was canceled or already happened, so there's nothing left to answer."""
+        event = self.team_event or self.coach_event
+        return event.canceled or event.date < timezone.localdate()
+
+    def to_json(self):
+        event = self.coach_event
+        status = 'over' if self.status == self.Status.PENDING and self.over() else self.status
+        return {
+            'id': self.id,
+            'status': status,
+            'youth': public_json(self.youth),
+            'answer': self.answer or None,
+            'teamEvent': self.team_event.notice_json() if self.team_event else None,
+            'coachEvent': event.notice_json() if event else None,
+            # Approving confirms the youth's age fits a coach's event, when we don't know their date of birth.
+            'confirmAge': bool(event and (event.min_age is not None or event.max_age is not None) and not self.youth.birth_date),
+        }
 
 
 class SentEmail(models.Model):

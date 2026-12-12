@@ -12,11 +12,12 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from accounts.models import Notification, check_timezone, public_json
+from accounts.approvals import ask_about_event, end_event_asks
+from accounts.models import EventAsk, Notification, check_timezone, public_json
 from accounts.profiles import parse_id
 from leagues.views import family_of
-from scheduling.models import CoachLocation
-from scheduling.views import parse_date, text_field
+from scheduling.models import CoachEvent, CoachLocation
+from scheduling.views import coach_event_json, parse_date, text_field
 
 from .models import Team, TeamEvent, TeamEventRsvp
 from .views import archived, can_see, error, family_and_self, manages
@@ -27,6 +28,8 @@ MAX_REPEATS = 52
 MAX_LISTED = 100
 # Saved places offered when adding an event.
 MAX_PLACES = 50
+# How far ahead a coach's day looks for one with something on it.
+COACHING_DAY_AHEAD = 7
 # Changing these is news for the team; changing notes isn't.
 NEWS_FIELDS = ['kind', 'title', 'date', 'start', 'end', 'timezone', 'arrive', 'location_name', 'address', 'opponent', 'home_away']
 
@@ -88,16 +91,15 @@ def apply_event(event, data):
     event.notes = text_field(data, 'notes', 2000)
 
 
-def event_json(event, user, players, answers, keeper):
+def event_json(event, user, players, answers, keeper, asked=None):
     """An event as this user sees it. players are the team's players; answers are the event's RSVPs by player id.
     Everyone sees how many are coming; you answer for your own family's players, and whoever keeps the schedule
-    sees every player's answer."""
+    sees every player's answer. A youth whose parents answer for them sees their own answer, and asked, what they
+    asked their parents to answer, if they're still waiting."""
     counts = {a: 0 for a in TeamEventRsvp.Answer.values}
     for rsvp in answers.values():
         counts[rsvp.answer] += 1
     mine = set(family_and_self(user))
-    if not user.answers_for_self:
-        mine.discard(user.pk)
     data = {
         'id': event.id,
         'kind': event.kind,
@@ -117,7 +119,12 @@ def event_json(event, user, players, answers, keeper):
         'counts': counts | {'none': len(players) - sum(counts.values())},
         # Your players on the team, and their answers, to change them.
         'yours': [
-            {'player': public_json(p), 'answer': answers[p.id].answer if p.id in answers else None}
+            {
+                'player': public_json(p),
+                'answer': answers[p.id].answer if p.id in answers else None,
+                'askParent': p == user and not user.answers_for_self,
+                'asked': (asked or {}).get(event.id) if p == user else None,
+            }
             for p in players if p.id in mine
         ],
     }
@@ -128,25 +135,38 @@ def event_json(event, user, players, answers, keeper):
     return data
 
 
-def schedule_json(team, user, past=False):
+def schedule_json(team, user, past=False, only=None):
+    """The team's upcoming events, or its most recent past ones, as this user sees them. With only, just that event,
+    for its own page, along with the team's id and name."""
     today = timezone.localdate()
-    events = team.events.filter(date__lt=today).order_by('-date', '-start') if past else team.events.filter(date__gte=today)
-    events = list(events[:MAX_LISTED])
+    if only is not None:
+        events = [only]
+    else:
+        events = team.events.filter(date__lt=today).order_by('-date', '-start') if past else team.events.filter(date__gte=today)
+        events = list(events[:MAX_LISTED])
     players = players_on(team)
     rsvps = {}
     for rsvp in TeamEventRsvp.objects.filter(event__in=events, player__in=players):
         rsvps.setdefault(rsvp.event_id, {})[rsvp.player_id] = rsvp
     keeper = schedules(user, team)
+    asked = {}
+    if not user.answers_for_self:
+        asked = dict(
+            EventAsk.objects.filter(youth=user, status=EventAsk.Status.PENDING, team_event__in=events)
+            .values_list('team_event_id', 'answer')
+        )
     data = {
         # Nobody changes an archived team's schedule or answers for its events.
         'youSchedule': keeper and not team.archived_at,
         'archived': team.archived_at is not None,
         # Where the team plays: its events' time zone, unless one says otherwise.
         'timezone': team.timezone,
-        'events': [event_json(e, user, players, rsvps.get(e.id, {}), keeper) for e in events],
+        'events': [event_json(e, user, players, rsvps.get(e.id, {}), keeper, asked) for e in events],
     }
     if data['youSchedule']:
         data['places'] = saved_places(team, user)
+    if only is not None:
+        data['team'] = {'id': team.id, 'name': team.name}
     return data
 
 
@@ -219,15 +239,18 @@ def find_event(request, event_id):
     return found, None
 
 
-@api_view(['PUT', 'DELETE'])
+@api_view(['GET', 'PUT', 'DELETE'])
 def team_event(request, event_id):
-    """PUT the same fields as adding one (not repeatUntil) changes this event; the team is told when its time or place
+    """GET: the event on its own page, as the team's schedule shows it (for anyone who can see the team), with team
+    {id, name}. PUT the same fields as adding one (not repeatUntil) changes this event; the team is told when its time or place
     changes, if it's still to come. DELETE cancels it: it stays on the schedule, marked canceled, and the team is
     told. Both for whoever keeps the team's schedule."""
     found, refused = find_event(request, event_id)
     if refused:
         return refused
     team = found.team
+    if request.method == 'GET':
+        return Response(schedule_json(team, request.user, only=found))
     if not schedules(request.user, team):
         return error("Only the team's coaches and manager can change its schedule.", status.HTTP_403_FORBIDDEN)
     if refused := archived(team):
@@ -275,10 +298,22 @@ def team_timezone(request, team_id):
     return Response(schedule_json(found, request.user))
 
 
+def rsvp_for(event, player, answer, by):
+    """Records whether a player is coming, answered by by. Raises ValueError when it can't be answered."""
+    if event.team.archived_at:
+        raise ValueError(f"{event.team.name} is archived, so it can't be changed.")
+    if answer not in TeamEventRsvp.Answer.values:
+        raise ValueError('Answer going, maybe, or not going.')
+    if event.canceled or event.date < timezone.localdate():
+        raise ValueError("It's canceled or already happened.")
+    TeamEventRsvp.objects.update_or_create(event=event, player=player, defaults={'answer': answer, 'answered_by': by})
+
+
 @api_view(['PUT'])
 def rsvp(request, event_id):
     """PUT {playerId, answer (going, maybe, or not_going)}: a player's family, an adult player, or a youth player
-    their parents let RSVP (canRsvp) says whether they're coming. Not for canceled or past events."""
+    their parents let RSVP (canRsvp) says whether they're coming. Not for canceled or past events. Settles what the
+    player asked their parents to answer for it."""
     found, refused = find_event(request, event_id)
     if refused:
         return refused
@@ -289,10 +324,81 @@ def rsvp(request, event_id):
         return error('You can answer for yourself, or your children on the team.', status.HTTP_403_FORBIDDEN)
     if refused := archived(found.team):
         return refused
+    try:
+        with transaction.atomic():
+            rsvp_for(found, player, request.data.get('answer'), request.user)
+            end_event_asks(EventAsk.Status.ANSWERED, request.user, player, team_event=found)
+    except ValueError as e:
+        return error(str(e))
+    return Response(schedule_json(found.team, request.user))
+
+
+@api_view(['PUT', 'DELETE'])
+def ask(request, event_id):
+    """For a youth player whose parents answer for them: PUT {answer (going, maybe, or not_going)} asks their parents
+    to RSVP that for them, changing what they asked before. DELETE takes it back. Their parents approve or decline it
+    from their notifications."""
+    found, refused = find_event(request, event_id)
+    if refused:
+        return refused
+    youth = request.user
+    if youth not in players_on(found.team):
+        return error("You're not on this team.", status.HTTP_403_FORBIDDEN)
+    if youth.answers_for_self:
+        return error('You can answer for yourself.')
+    if request.method == 'DELETE':
+        end_event_asks(EventAsk.Status.CANCELED, youth, youth, team_event=found)
+        return Response(schedule_json(found.team, youth))
+    if refused := archived(found.team):
+        return refused
     answer = request.data.get('answer')
     if answer not in TeamEventRsvp.Answer.values:
         return error('Answer going, maybe, or not going.')
     if found.canceled or found.date < timezone.localdate():
         return error("It's canceled or already happened.")
-    TeamEventRsvp.objects.update_or_create(event=found, player=player, defaults={'answer': answer, 'answered_by': request.user})
-    return Response(schedule_json(found.team, request.user))
+    try:
+        ask_about_event(youth, answer, team_event=found)
+    except ValueError as e:
+        return error(str(e))
+    return Response(schedule_json(found.team, youth))
+
+
+@api_view(['GET'])
+def coaching_day(request):
+    """A coach's day, for Home: the first day from today, within a week, with something they run on it. {date,
+    events, teamEvents}, or a null date with nothing coming up. events are their own events, with who's signed up.
+    teamEvents are the events of the teams they coach or manage, with team {id, name} and every player's answer.
+    Canceled ones are left out."""
+    today = timezone.localdate()
+    days = (today, today + timedelta(days=COACHING_DAY_AHEAD - 1))
+    own = list(
+        CoachEvent.objects.filter(CoachEvent.worked_by(request.user), canceled_at__isnull=True, date__range=days)
+        .select_related('location', 'organization')
+    )
+    team_events = list(
+        TeamEvent.objects.filter(
+            team__staff__user=request.user, team__archived_at__isnull=True, canceled=False, date__range=days
+        ).select_related('team').distinct().order_by('date', 'start')
+    )
+    dates = {e.date for e in own} | {e.date for e in team_events}
+    if not dates:
+        return Response({'date': None, 'events': [], 'teamEvents': []})
+    day = min(dates)
+    on_day = [e for e in team_events if e.date == day]
+    answers = {}
+    for rsvp in TeamEventRsvp.objects.filter(event__in=on_day):
+        answers.setdefault(rsvp.event_id, {})[rsvp.player_id] = rsvp
+    rosters = {}
+    team_json = []
+    for event in on_day:
+        if event.team_id not in rosters:
+            rosters[event.team_id] = players_on(event.team)
+        team_json.append(
+            event_json(event, request.user, rosters[event.team_id], answers.get(event.id, {}), keeper=True)
+            | {'team': {'id': event.team_id, 'name': event.team.name}}
+        )
+    return Response({
+        'date': day.isoformat(),
+        'events': [coach_event_json(e) for e in own if e.date == day],
+        'teamEvents': team_json,
+    })

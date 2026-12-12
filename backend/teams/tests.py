@@ -1,5 +1,5 @@
 import shutil
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 
 from django.test import TestCase, override_settings
@@ -11,9 +11,10 @@ from accounts.models import Link, ProfilePhoto, User
 from accounts.photos import add_photo
 from accounts.tests import MEDIA_ROOT, photo_at, photo_file
 from leagues.models import League, Registration
+from organizations.models import Organization
 from sync.models import next_version
 
-from .models import Team, TeamMember
+from .models import Team, TeamEvent, TeamEventRsvp, TeamMember, TeamStaff
 
 
 def client_for(user):
@@ -42,7 +43,7 @@ class TeamTests(TestCase):
         self.lee = User.objects.create_user(None, None, first_name='Lee', type=User.Type.YOUTH, birth_date=date(2015, 1, 1))
         link(self.parent, self.kim)
         link(self.other_parent, self.lee)
-        self.league = League.objects.create(name='Westside Hoops', slug='westside')
+        self.league = League.objects.create(organization=Organization.objects.create(name='Westside Hoops'), name='Westside Hoops', slug='westside')
         self.league.admins.add(self.admin)
         season = self.league.seasons.create(name='Winter 2027', start_date=date(2027, 1, 9), end_date=date(2027, 3, 20), age_cutoff=date(2026, 8, 31))
         self.u12 = season.divisions.create(name='U12', low=10, high=11)
@@ -207,3 +208,46 @@ class TeamTests(TestCase):
         # Teams not announced yet aren't listed.
         self.make_team('Red')
         self.assertEqual(len(client_for(self.coach).get('/api/teams/').data), 1)
+
+
+class CoachingDayTests(TestCase):
+    def setUp(self):
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', is_coach=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH)
+        self.lee = User.objects.create_user(None, None, first_name='Lee', type=User.Type.YOUTH)
+        self.team = Team.objects.create(name='Westside', created_by=self.coach)
+        TeamStaff.objects.create(team=self.team, user=self.coach, role='head_coach')
+        for player in (self.kim, self.lee):
+            TeamMember.objects.create(team=self.team, player=player)
+        self.today = timezone.localdate()
+
+    def day(self):
+        res = client_for(self.coach).get('/api/coaching-day/')
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    def test_the_next_day_with_something_and_who_hasnt_answered(self):
+        self.assertEqual(self.day(), {'date': None, 'events': [], 'teamEvents': []})
+        later = self.today + timedelta(days=3)
+        TeamEvent.objects.create(team=self.team, kind='game', date=later + timedelta(days=1), start=600, end=720)
+        TeamEvent.objects.create(team=self.team, kind='practice', date=later, start=600, end=720, canceled=True)
+        practice = TeamEvent.objects.create(team=self.team, kind='practice', date=later, start=1020, end=1110)
+        TeamEventRsvp.objects.create(event=practice, player=self.kim, answer='going')
+        found = self.day()
+        self.assertEqual(found['date'], later.isoformat())
+        [event] = found['teamEvents']
+        self.assertEqual((event['id'], event['team']['name']), (practice.id, 'Westside'))
+        self.assertEqual([(a['player']['firstName'], a['answer']) for a in event['answers']], [('Kim', 'going'), ('Lee', None)])
+        # Nothing for someone who doesn't run a team.
+        self.assertIsNone(client_for(self.kim).get('/api/coaching-day/').data['date'])
+
+    def test_an_event_has_its_own_page_for_whoever_sees_the_team(self):
+        practice = TeamEvent.objects.create(team=self.team, kind='practice', date=self.today, start=1020, end=1110)
+        TeamEventRsvp.objects.create(event=practice, player=self.kim, answer='maybe')
+        res = client_for(self.coach).get(f'/api/team-events/{practice.id}/')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data['team']['name'], res.data['youSchedule']), ('Westside', True))
+        [event] = res.data['events']
+        self.assertEqual([a['answer'] for a in event['answers']], ['maybe', None])
+        stranger = User.objects.create_user('x@example.com', None, first_name='X')
+        self.assertEqual(client_for(stranger).get(f'/api/team-events/{practice.id}/').status_code, 404)

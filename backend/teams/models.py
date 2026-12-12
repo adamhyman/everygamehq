@@ -19,6 +19,11 @@ class Team(models.Model):
     sport = models.CharField(max_length=20, default=BASKETBALL)
     # Where it plays, like America/Denver: the time zone of its events, unless one is somewhere else.
     timezone = models.CharField(max_length=64, default=DEFAULT_TIMEZONE)
+    # For a team outside any league: the organization it plays for, like a club's travel team. Its admins run it
+    # along with its head coaches.
+    organization = models.ForeignKey(
+        'organizations.Organization', on_delete=models.PROTECT, null=True, blank=True, related_name='teams',
+    )
     # The league that made it, and the division it plays in.
     league = models.ForeignKey('leagues.League', on_delete=models.CASCADE, null=True, blank=True, related_name='teams')
     division = models.ForeignKey('leagues.Division', on_delete=models.CASCADE, null=True, blank=True, related_name='teams')

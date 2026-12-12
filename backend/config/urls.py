@@ -29,6 +29,7 @@ urlpatterns = [
     path('api/', include('scheduling.urls')),
     path('api/', include('leagues.urls')),
     path('api/', include('teams.urls')),
+    path('api/', include('organizations.urls')),
     path('login/<str:token>/', login_link_page, name='login-link-page'),
     path('invite/<str:token>/', parent_invite_page, name='parent-invite-page'),
 ]

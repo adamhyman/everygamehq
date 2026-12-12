@@ -1,9 +1,11 @@
-"""Leagues, their seasons, and each season's divisions. EveryGameHQ staff make leagues in the Django admin and
-choose their admins; a league's admins run everything else on the website."""
+"""Leagues, their seasons, and each season's divisions. EveryGameHQ staff make leagues in the Django admin, for an
+organization, and choose their admins; a league's admins, and its organization's, run everything else on the
+website."""
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.db.models import Q
 
 from accounts.models import link_name_taken, normalize_link_name, public_json
 from accounts.photos import Photo
@@ -33,6 +35,7 @@ class League(models.Model):
         FEMALE = 'female', 'Girls or women only'
         COED = 'coed', 'Coed'
 
+    organization = models.ForeignKey('organizations.Organization', on_delete=models.PROTECT, related_name='leagues')
     name = models.CharField(max_length=120)
     # Its page on the website is /league/<slug>. Same rules as usernames.
     slug = models.CharField(max_length=30, unique=True)
@@ -53,6 +56,7 @@ class League(models.Model):
     # What people in the league (families signed up, and its teams' players, families, and coaches) see on its page.
     # Everyone else sees only its divisions, and its admins see everything.
     members_see = models.CharField(max_length=10, choices=MembersSee.choices, default=MembersSee.DIVISIONS)
+    # People who run just this league. Its organization's admins run it too.
     admins = models.ManyToManyField(settings.AUTH_USER_MODEL, related_name='leagues_run', blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -80,6 +84,22 @@ class League(models.Model):
             if old and old != self.slug:
                 OldLeagueLink.objects.get_or_create(slug=old, defaults={'league': self})
             OldLeagueLink.objects.filter(league=self, slug=self.slug).delete()
+
+    @staticmethod
+    def run_by(user, prefix=''):
+        """A filter for the leagues someone runs: as one of a league's admins, or an admin of its organization.
+        prefix reaches the league from another model, like 'division__season__league__'."""
+        return Q(**{f'{prefix}admins': user}) | Q(
+            **{f'{prefix}organization__staff__user': user, f'{prefix}organization__staff__role': 'admin'}
+        )
+
+    def runners(self):
+        """Everyone who runs it: its own admins and its organization's."""
+        from accounts.models import User
+
+        return User.objects.filter(
+            Q(leagues_run=self) | Q(organization_staff__organization=self.organization_id, organization_staff__role='admin')
+        ).distinct()
 
     @property
     def is_beta(self):

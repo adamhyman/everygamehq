@@ -7,6 +7,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import Link, User
 from leagues.models import League
+from organizations.models import Organization
 from sync.models import next_version
 
 from .models import Team
@@ -181,7 +182,7 @@ class ApplicationTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_user('admin@example.com', None, first_name='Ann', is_coach=True)
         self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', is_coach=True)
-        self.league = League.objects.create(name='Valley League', slug='valley', team_mode='applications')
+        self.league = League.objects.create(organization=Organization.objects.create(name='Valley League'), name='Valley League', slug='valley', team_mode='applications')
         self.league.admins.add(self.admin)
         season = self.league.seasons.create(name='Spring 2027', start_date=date(2027, 3, 1), end_date=date(2027, 5, 1), age_cutoff=date(2026, 8, 31))
         self.u12 = season.divisions.create(name='U12', low=10, high=11, spots=1)

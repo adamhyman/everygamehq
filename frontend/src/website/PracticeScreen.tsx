@@ -59,7 +59,8 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
   const [busy, setBusy] = useState(false);
   const [tabKey, setTab] = useState<Tab>('shooting');
   const [shootingPage, setShootingPage] = useState<ShootingPage>('record');
-  const [playerId, setPlayerId] = useState<number | null>(null);
+  // Home's cards open Practice on one player with ?player=<id>.
+  const [playerId, setPlayerId] = useState<number | null>(() => Number(new URLSearchParams(window.location.search).get('player')) || null);
   const [sportKey, setSportKey] = useState<Sport | null>(null);
   const [locationId, setLocationId] = useState<number | null>(null);
   const [shot, setShot] = useState<string | null>(null);
@@ -104,7 +105,8 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
   };
   // Every sport any of the players plays, then the players who play the one picked.
   const sports = (Object.keys(SPORTS) as Sport[]).filter((s) => players.some((p) => sportsOf(p).includes(s)));
-  const sport = sportKey && sports.includes(sportKey) ? sportKey : sports[0] ?? 'basketball';
+  const chosen = players.find((p) => p.id === playerId);
+  const sport = sportKey && sports.includes(sportKey) ? sportKey : (chosen && sportsOf(chosen)[0]) ?? sports[0] ?? 'basketball';
   const inSport = players.filter((p) => sportsOf(p).includes(sport));
   const tabs = TABS.filter((x) => !x.sports || x.sports.includes(sport));
   const tab = tabs.some((x) => x.key === tabKey) ? tabKey : tabs[0].key;

@@ -118,7 +118,9 @@ class TeamEventTests(TestCase):
         url = f'/api/team-events/{event["id"]}/rsvp/'
         res = client_for(self.kim).put(url, {'playerId': self.kim.id, 'answer': 'going'}, format='json')
         self.assertEqual((res.status_code, res.data['error']), (403, 'Ask a parent to answer for you.'))
-        self.assertEqual(client_for(self.kim).get(f'/api/teams/{self.team.id}/events/').data['events'][0]['yours'], [])
+        # They see their own answer, to ask a parent for one.
+        yours = client_for(self.kim).get(f'/api/teams/{self.team.id}/events/').data['events'][0]['yours']
+        self.assertEqual([(y['answer'], y['askParent']) for y in yours], [(None, True)])
         self.kim.can_rsvp = True
         self.kim.save()
         res = client_for(self.kim).put(url, {'playerId': self.kim.id, 'answer': 'going'}, format='json')

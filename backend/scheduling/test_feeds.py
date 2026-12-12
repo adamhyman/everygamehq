@@ -97,7 +97,7 @@ class CalendarFeedTests(TestCase):
         self.assertIn(f'UID:team-event-{practice.id}@everygamehq.com', lines)
         self.assertIn('LOCATION:Lincoln Gym\\, 1 Main St\\, Denver', lines)
         game_description = next(l for l in lines if l.startswith('DESCRIPTION:Arrive'))
-        self.assertEqual(game_description, f'DESCRIPTION:Arrive by 9:30 AM\\nKim: Going\\nhttps://web.example.com/team/{self.team.id}')
+        self.assertEqual(game_description, f'DESCRIPTION:Arrive by 9:30 AM\\nKim: Going\\nhttps://web.example.com/team-event/{game.id}')
         self.assertIn(f'DESCRIPTION:Coach Pat Coach\\nGoing: Kim\\nhttps://web.example.com/events/{clinic.id}', lines)
 
     def utc(self, minutes, zone):
@@ -115,7 +115,7 @@ class CalendarFeedTests(TestCase):
         self.assertIn('SUMMARY:Skills Clinic', lines)
         self.assertIn('SUMMARY:Practice (Westside)', lines)
         self.assertIn(f'DESCRIPTION:1 signed up\\, 11 spots left\\nhttps://web.example.com/events/{clinic.id}', lines)
-        self.assertIn(f'DESCRIPTION:0 going · 1 maybe · 0 can\'t go\\nhttps://web.example.com/team/{self.team.id}', lines)
+        self.assertIn(f'DESCRIPTION:0 going · 1 maybe · 0 can\'t go\\nhttps://web.example.com/team-event/{event.id}', lines)
 
     def test_sport_emoji_before_titles_when_chosen(self):
         TeamEvent.objects.create(team=self.team, kind='practice', date=self.day, start=17 * 60, end=18 * 60)

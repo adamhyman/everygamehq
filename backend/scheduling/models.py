@@ -52,9 +52,16 @@ LOCATION_COLORS = ['#2a78d6', '#eb6834', '#eda100', '#e87ba4', '#6250d6', '#e349
 
 
 class CoachLocation(models.Model):
-    """A place a coach works. Removing one archives it, so events there keep their location."""
+    """A place a coach works, or one of an organization's, like its gym, for its events. Removing one archives it,
+    so events there keep their location."""
 
-    coach = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='coaching_locations')
+    # Exactly one of these.
+    coach = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name='coaching_locations',
+    )
+    organization = models.ForeignKey(
+        'organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='locations',
+    )
     name = models.CharField(max_length=100)
     address = models.CharField(max_length=200, blank=True)
     # The sport they coach there, from tracker/sports.py: one of the coach's sports.
@@ -63,6 +70,15 @@ class CoachLocation(models.Model):
     color = models.CharField(max_length=7, blank=True)
     archived = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(coach__isnull=False, organization__isnull=True)
+                | models.Q(coach__isnull=True, organization__isnull=False),
+                name='location_has_one_owner',
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -74,9 +90,10 @@ class CoachLocation(models.Model):
         }
 
     @staticmethod
-    def next_color(coach):
-        """The first color none of the coach's locations use, or after all of them, the next in turn."""
-        found = CoachLocation.objects.filter(coach=coach, archived=False)
+    def next_color(coach=None, organization=None):
+        """The first color none of the coach's (or organization's) locations use, or after all of them, the next in
+        turn."""
+        found = CoachLocation.objects.filter(archived=False, **({'organization': organization} if organization else {'coach': coach}))
         used = set(found.values_list('color', flat=True))
         unused = [c for c in LOCATION_COLORS if c not in used]
         return unused[0] if unused else LOCATION_COLORS[found.count() % len(LOCATION_COLORS)]
@@ -85,9 +102,16 @@ class CoachLocation(models.Model):
 class CoachEvent(models.Model):
     """Something a coach runs at a set time and place, like a skills clinic. It takes that time out of
     the hours they're open. Once anyone has signed up, it's canceled rather than deleted, so everyone who was going
-    can see it, and the coach keeps the list for refunds."""
+    can see it, and the coach keeps the list for refunds. An organization's event, like a club's summer camp, is
+    run by its admins too, and takes the time of every coach working it."""
 
+    # The coach running it. For an organization's event, the lead coach.
     coach = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='coaching_events')
+    organization = models.ForeignKey(
+        'organizations.Organization', on_delete=models.PROTECT, null=True, blank=True, related_name='events',
+    )
+    # The organization's other coaches working it.
+    other_coaches = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name='coaching_events_helped')
     title = models.CharField(max_length=120)
     # Optional, and unique across the site: the event's page is /event/<slug> instead of /events/<id>.
     # Always lowercase, see accounts.models.normalize_link_name. Coaches see it as the "Link name".
@@ -98,7 +122,8 @@ class CoachEvent(models.Model):
     start = models.PositiveSmallIntegerField()
     end = models.PositiveSmallIntegerField()
     location = models.ForeignKey(CoachLocation, on_delete=models.PROTECT, related_name='events')
-    # Only for an event somewhere else, like a camp in another state. Blank means the coach's own time zone.
+    # Only for an event somewhere else, like a camp in another state. Blank means the organization's time zone, or
+    # for a coach's own event, the coach's.
     timezone = models.CharField(max_length=64, blank=True)
     # How many people can come. None means no limit.
     capacity = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -137,9 +162,32 @@ class CoachEvent(models.Model):
         """Spots left with this many signups, or None when there's no limit."""
         return None if self.capacity is None else max(0, self.capacity - self.reserved - taken)
 
-    def zone(self):
-        """The time zone its times are in."""
-        return self.timezone or coaching_timezone(self.coach)
+    def zone(self, coach_zone=None):
+        """The time zone its times are in. coach_zone is its coach's, when it's already known."""
+        if self.timezone:
+            return self.timezone
+        if self.organization_id:
+            return self.organization.timezone
+        return coach_zone or coaching_timezone(self.coach)
+
+    @staticmethod
+    def worked_by(coach):
+        """A filter for the events a coach works: their own, and their organizations' events they lead or help with."""
+        helping = CoachEvent.other_coaches.through.objects.filter(user=coach).values('coachevent_id')
+        return models.Q(coach=coach) | models.Q(pk__in=helping)
+
+    def runs(self, user):
+        """Whether user can change, cancel, and delete it, and manage who's signed up: its coach, or for an
+        organization's event, the organization's admins."""
+        if not user.is_authenticated:
+            return False
+        if self.organization_id:
+            return self.organization.is_admin(user)
+        return user.id == self.coach_id
+
+    def works(self, user):
+        """Whether user is one of the coaches working it."""
+        return user.is_authenticated and (user.id == self.coach_id or self.other_coaches.filter(pk=user.pk).exists())
 
     @property
     def canceled(self):
@@ -155,6 +203,7 @@ class CoachEvent(models.Model):
             'timezone': self.zone(),
             'path': self.page_path(),
             'coachName': self.coach.full_name or 'Your coach',
+            'organizationName': self.organization.name if self.organization_id else None,
         }
 
     def to_json(self, taken=None):
@@ -183,6 +232,19 @@ class CoachEvent(models.Model):
             'canceled': self.canceled,
             'canceledAt': round(self.canceled_at.timestamp() * 1000) if self.canceled else None,
             'signupUrl': f'{settings.WEB_APP_URL}{self.page_path()}' if settings.WEB_APP_URL else None,
+        } | self.organization_json()
+
+    def organization_json(self):
+        """For an organization's event: the organization, and the coaches working it."""
+        if not self.organization_id:
+            return {'organization': None}
+        from accounts.models import public_json
+
+        org = self.organization
+        return {
+            'organization': {'id': org.id, 'slug': org.slug, 'name': org.name},
+            'coach': public_json(self.coach),
+            'otherCoaches': [public_json(u) for u in self.other_coaches.all()],
         }
 
 

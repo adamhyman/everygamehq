@@ -130,10 +130,9 @@ def calendar_text(user, sport_emoji=False):
     people = family(user)
     entries = []
 
-    # Events the coach runs, with how many signed up.
-    for event in CoachEvent.objects.filter(coach=user, date__range=(start, end)).select_related('location').annotate(
-        signed_up=Count('signups')
-    ):
+    # Events the coach works, with how many signed up: their own, and organizations' they lead or help with.
+    worked = CoachEvent.objects.filter(CoachEvent.worked_by(user), date__range=(start, end))
+    for event in worked.select_related('location', 'organization').annotate(signed_up=Count('signups')):
         spots = event.available(event.signed_up)
         entries.append({
             'uid': f'event-{event.id}',
@@ -149,10 +148,10 @@ def calendar_text(user, sport_emoji=False):
             'url': page(event.page_path()),
         })
 
-    # Events they and their children signed up for. A coach's own are above.
+    # Events they and their children signed up for. Ones the coach works are above.
     going = {}
     for signup in EventSignup.objects.filter(person__in=people, event__date__range=(start, end)).exclude(
-        event__coach=user
+        event__in=worked
     ).select_related('person', 'event__location', 'event__coach'):
         going.setdefault(signup.event, []).append(signup.person)
     for event, who in going.items():
@@ -205,7 +204,7 @@ def calendar_text(user, sport_emoji=False):
             'sport': event.team.sport,
             'location': [event.location_name, event.address],
             'description': description,
-            'url': page(f'/team/{event.team_id}'),
+            'url': page(f'/team-event/{event.id}'),
             'canceled': event.canceled,
             'modified': event.updated_at,
         })

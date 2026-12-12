@@ -10,10 +10,11 @@ import { useTheme } from '../theme';
 import { fullName, pagePath, pageRoleOf, ROLES, type ApiUser, type Role } from './api';
 import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
 
-export function Card({ children, title }: { children: ReactNode; title?: string }) {
+// grow fills the space it's given, like when cards side by side should be the same height.
+export function Card({ children, title, grow }: { children: ReactNode; title?: string; grow?: boolean }) {
   const { t } = useTheme();
   return (
-    <View style={{ backgroundColor: t.surface, borderRadius: 12, padding: 20, borderWidth: 1, borderColor: t.grid }}>
+    <View style={{ backgroundColor: t.surface, borderRadius: 12, padding: 20, borderWidth: 1, borderColor: t.grid, flexGrow: grow ? 1 : 0 }}>
       {title && <Text style={{ fontSize: 18, fontWeight: '700', color: t.heading, marginBottom: 12 }}>{title}</Text>}
       {children}
     </View>

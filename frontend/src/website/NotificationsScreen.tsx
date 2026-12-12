@@ -11,8 +11,11 @@ import {
   leaguePath,
   mediaUrl,
   mediumDate,
+  organizationPath,
   RELATIONSHIPS,
+  RSVP_ANSWERS,
   teamEventName,
+  teamEventPath,
   teamPath,
   type ApiUser,
   type AppNotification,
@@ -371,6 +374,79 @@ function Item({
     );
   }
 
+  const ask = n.eventAsk;
+  if (ask) {
+    const kid = ask.youth.firstName || fullName(ask.youth);
+    const te = ask.teamEvent;
+    const ce = ask.coachEvent;
+    const rsvp = RSVP_ANSWERS.find((a) => a.key === ask.answer)?.label ?? '';
+    const what = <Bold>{te ? teamEventName(te) : ce?.title}</Bold>;
+    const on = te
+      ? `${mediumDate(te.date)}, ${timeLabel(te.start)} – ${timeLabel(te.end)}${zoneNote(te.timezone)}`
+      : ce
+        ? `${mediumDate(ce.date)} at ${timeLabel(ce.start)}${zoneNote(ce.timezone)}`
+        : '';
+    const see = (
+      <Text
+        style={{ color: t.accent, fontWeight: '600' }}
+        accessibilityRole="link"
+        onPress={() => Linking.openURL(te ? teamEventPath(te.id) : ce!.path)}
+      >
+        See the event
+      </Text>
+    );
+    if (n.kind === 'event_ask') {
+      const outcome: Record<string, string> = {
+        approved: te ? `Approved. ${kid} is down as ${rsvp}.` : `Approved. ${kid} is signed up.`,
+        declined: 'Declined.',
+        canceled: `${kid} took it back.`,
+        answered: 'Answered on the event page.',
+        over: 'The event was canceled or already happened.',
+      };
+      return (
+        <>
+          <Text style={body}>
+            {te ? (
+              <>
+                Your child <Bold>{kid}</Bold> asked you to RSVP <Bold>{rsvp}</Bold> for {what} ({te.team.name}): {on}.
+              </>
+            ) : (
+              <>
+                Your child <Bold>{kid}</Bold> asked you to sign them up for {what} with {ce?.coachName}: {on}.
+                {ask.confirmAge ? ` We don't know ${kid}'s date of birth, so approving confirms they're the right age for it.` : ''}
+              </>
+            )}
+          </Text>
+          {see}
+          {ask.status === 'pending'
+            ? buttons('Approve', 'Decline', () => api.answerEventAsk(ask.id, 'approve'), () => api.answerEventAsk(ask.id, 'decline'))
+            : done(ask.status === 'approved', outcome[ask.status] ?? '')}
+        </>
+      );
+    }
+    const approved = ask.status === 'approved';
+    return (
+      <>
+        <Text style={body}>
+          {te ? (
+            approved ? (
+              <>
+                Your parent OK'd your answer for {what}: <Bold>{rsvp}</Bold>.
+              </>
+            ) : (
+              <>Your parent didn't OK your answer for {what}.</>
+            )
+          ) : approved ? (
+            <>Your parent signed you up for {what}.</>
+          ) : (
+            <>Your parent didn't sign you up for {what}.</>
+          )}
+        </Text>
+        {see}
+      </>
+    );
+  }
+
   const inv = n.teamInvite;
   if (inv && n.kind === 'team_invite') {
     const who = inv.player.id === user.id ? 'you' : inv.player.firstName || fullName(inv.player);
@@ -511,9 +587,16 @@ function Item({
     return (
       <>
         <Text style={body}>{texts[n.kind]}</Text>
-        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(ev.team.id))}>
-          See the schedule
-        </Text>
+        {/* A weekly series is best seen on the team's schedule. */}
+        {ev.repeats > 1 && ev.lastDate ? (
+          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(ev.team.id))}>
+            See the schedule
+          </Text>
+        ) : (
+          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamEventPath(ev.id))}>
+            See the event
+          </Text>
+        )}
       </>
     );
   }
@@ -575,27 +658,60 @@ function Item({
   if (ce) {
     const on = `${mediumDate(ce.date)} at ${timeLabel(ce.start)}${zoneNote(ce.timezone)}`;
     const c = n.canceledSignup;
+    // Who runs it: the coach, or the organization.
+    const runner = ce.organizationName ?? ce.coachName;
     return (
       <>
         <Text style={body}>
           {n.kind === 'event_signup_canceled' && c ? (
             <>
               <Bold>{c.canceledBy}</Bold> canceled {c.canceledBy === c.name ? 'their' : <><Bold>{c.name}</Bold>'s</>} spot
-              in <Bold>{ce.title}</Bold> on {on}, {howEarly(ce, c.canceledAt)}.
+              in <Bold>{ce.title}</Bold> on {on}, {howEarly(ce, c.canceledAt)}.{' '}
+              {c.signedUpBy === c.name ? `${c.name} had signed up` : `${c.signedUpBy} had signed them up`} on{' '}
+              {when(c.signedUpAt)}.
+            </>
+          ) : n.kind === 'organization_event_coaching' ? (
+            <>
+              {runner} put you on <Bold>{ce.title}</Bold> on {on}. It's on your calendar, and that time is taken from your
+              hours.
             </>
           ) : n.kind === 'event_restored' ? (
             <>
-              {ce.coachName} put <Bold>{ce.title}</Bold> on {on} back on. Everyone who was signed up still has their spot.
+              {runner} put <Bold>{ce.title}</Bold> on {on} back on. Everyone who was signed up still has their spot.
             </>
           ) : (
             <>
-              {ce.coachName} canceled <Bold>{ce.title}</Bold> on {on}.
+              {runner} canceled <Bold>{ce.title}</Bold> on {on}.
             </>
           )}
         </Text>
         <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(ce.path)}>
           See the event
         </Text>
+      </>
+    );
+  }
+
+  const os = n.organizationStaff;
+  if (os) {
+    const org = os.organization;
+    const as = os.role === 'admin' ? 'an admin' : 'a coach';
+    return (
+      <>
+        <Text style={body}>
+          {os.addedBy ? <NameLink person={os.addedBy} /> : 'Someone'} added you to <Bold>{org.name}</Bold>
+          {os.role ? ` as ${as}.` : '. You\'re no longer on its staff.'}
+          {os.role === 'admin' ? ' You can manage it, and run its leagues.' : ''}
+        </Text>
+        {os.role && (
+          <Text
+            style={{ color: t.accent, fontWeight: '600' }}
+            accessibilityRole="link"
+            onPress={() => Linking.openURL(os.role === 'admin' ? `${organizationPath(org)}/manage` : organizationPath(org))}
+          >
+            {os.role === 'admin' ? 'Manage it' : 'See its page'}
+          </Text>
+        )}
       </>
     );
   }

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { activeSports, agesLabel, api, ApiError, type ApiUser, type CoachLocation, type EventPage } from './api';
+import { activeSports, agesLabel, api, ApiError, fullName, organizationPath, type ApiUser, type CoachLocation, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
 import { EventForm, EventSignups, longDate, StatusBadge, timeLabel } from './CoachScheduleScreen';
 import { zoneName } from './timezones';
@@ -156,7 +156,17 @@ export function EventScreen({
             <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{event.title}</Text>
             <StatusBadge event={event} />
           </View>
-          <Text style={line}>With {event.coachName}</Text>
+          <Text style={line}>
+            With {[event.coachName, ...(event.otherCoaches ?? []).map(fullName)].join(', ')}
+            {event.organization && (
+              <>
+                {' · '}
+                <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => goTo(organizationPath(event.organization!))}>
+                  {event.organization.name}
+                </Text>
+              </>
+            )}
+          </Text>
           <Text style={line}>
             {longDate(event.date)}, {timeLabel(event.start)} – {timeLabel(event.end)} ({zoneName(event.timezone)})
           </Text>
@@ -170,6 +180,9 @@ export function EventScreen({
             <View style={{ flexDirection: 'row', marginTop: 16 }}>
               {event.canceled ? (
                 <Button label="Put it back on" kind="secondary" onPress={restore} busy={opening} />
+              ) : event.organization ? (
+                // Its organization's events are changed on its manage page.
+                <Button label="Edit this event" kind="secondary" onPress={() => goTo(`${organizationPath(event.organization!)}/manage`)} />
               ) : (
                 <Button label="Edit this event" kind="secondary" onPress={startEditing} busy={opening} />
               )}
@@ -182,6 +195,7 @@ export function EventScreen({
           {event.signups.length === 0 && <Text style={{ color: t.muted }}>No one has signed up yet.</Text>}
           <EventSignups
             event={event}
+            canRemove={event.youRun}
             onChanged={(message) => {
               setError(null);
               setNote(message);
@@ -222,14 +236,30 @@ export function EventScreen({
                   </Text>
                   {p.signupId !== null ? (
                     <Text style={{ color: '#2b8a3e', marginTop: 2 }}>Signed up</Text>
+                  ) : p.asked ? (
+                    <Text style={{ color: t.muted, marginTop: 2 }}>Waiting for a parent to sign you up</Text>
                   ) : outOfRange ? (
                     <Text style={{ color: t.muted, marginTop: 2 }}>
                       Will be {p.age}, so can't go ({ages!.toLowerCase()})
                     </Text>
                   ) : null}
                 </View>
-                {p.askParent ? (
-                  <Text style={{ color: t.muted }}>Ask a parent to {p.signupId !== null ? 'cancel your spot' : 'sign you up'}.</Text>
+                {p.askParent && p.signupId !== null ? (
+                  <Text style={{ color: t.muted }}>Ask a parent to cancel your spot.</Text>
+                ) : p.askParent && p.asked ? (
+                  <Button
+                    label="Take it back"
+                    kind="secondary"
+                    onPress={() => run(p, () => api.takeBackSignUpAsk(event.id), 'Taken back.')}
+                    busy={busy === p.id}
+                  />
+                ) : p.askParent ? (
+                  <Button
+                    label="Ask a parent to sign me up"
+                    onPress={() => run(p, () => api.askSignUp(event.id), "Asked your parents. You'll hear when they answer.")}
+                    busy={busy === p.id}
+                    disabled={outOfRange || event.status === 'full'}
+                  />
                 ) : p.signupId !== null ? (
                   <Button label="Cancel" kind="secondary" onPress={() => cancel(p)} busy={busy === p.id} />
                 ) : (

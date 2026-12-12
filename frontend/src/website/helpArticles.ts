@@ -170,6 +170,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
         ],
       },
       { p: 'Your team\'s coaches see everyone\'s answers. You\'re told when an event is added, moved, or cancelled.' },
+      {
+        p: 'Youth players whose parents answer for them can still pick an answer: it goes to their parents, who choose **Approve** or **Decline** on **Home** or **Notifications**. Until a parent answers, the player can pick a different answer, or choose **Take it back**.',
+      },
       { tip: 'Your team\'s events are also on your **Calendar**, and in your phone\'s calendar if you [subscribe to it](/help/calendar-app).' },
       { h: 'Joining a team' },
       { p: 'When a coach invites your child to a team, an invitation shows on the team\'s page. Choose **Say yes** or **No thanks**.' },
@@ -196,6 +199,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
           'When every spot is taken, the page says the event is full.',
           'Youth players ask a parent to sign them up, unless their parent has let them sign up on their own.',
         ],
+      },
+      {
+        p: 'A youth player chooses **Ask a parent to sign me up**. Their parents see the request on **Home** and **Notifications**, and choose **Approve** to sign them up or **Decline**. The player is told either way.',
       },
     ],
   },
@@ -309,6 +315,59 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { h: 'Team settings and photos' },
       {
         p: 'The team\'s **Settings** tab has its name, where it plays, and its photo. Photos and videos that families add to the team\'s page wait for a coach to choose **Approve** before the team sees them.',
+      },
+    ],
+  },
+  {
+    slug: 'run-an-organization',
+    title: 'Run an organization',
+    summary: 'Set up your club\'s page, choose its link, and add its admins and coaches.',
+    for: ['coaches'],
+    body: [
+      {
+        p: 'An organization, like a club or a rec department, is the group behind leagues, events, and teams. Its page lists its leagues, its upcoming events, and its teams. To start one, contact EveryGameHQ.',
+      },
+      { h: 'Manage your organization' },
+      {
+        steps: [
+          'Go to **Teams**.',
+          'Under **Organizations you run**, choose **Manage**.',
+        ],
+      },
+      {
+        p: 'There you can add a photo and change its name, its description, and its **Link name**, the end of its page\'s address. If you change the link name, links you already shared keep working.',
+      },
+      { h: 'Admins and coaches' },
+      {
+        list: [
+          'Admins run all of the organization: its page, its staff, and each of its leagues.',
+          'Coaches work its events and teams. They need a coach account.',
+          'Under **Staff**, add someone by their email or username, and choose **Admin** or **Coach**. Change someone\'s role by choosing the other one next to their name.',
+          'An organization always has at least one admin. To leave, add another admin first, then choose **Leave**.',
+        ],
+      },
+      { h: 'Locations' },
+      {
+        p: 'Under **Locations**, choose **Add a location** for each place its events happen, like its gym. These are the organization\'s, not any coach\'s.',
+      },
+      { h: 'Events' },
+      {
+        steps: [
+          'Under **Events**, choose **Add an event**.',
+          'Fill in the title, date, and time, and choose the **Coach running it**, any **Other coaches working it**, and one of its locations.',
+          'Choose **Add event**. Its sign-up page is ready to share.',
+        ],
+      },
+      {
+        list: [
+          'Every coach working it is told, it\'s on their calendar and calendar feed, and its time is taken from their hours. They see who\'s signed up.',
+          'Only the organization\'s admins change it, cancel it, or remove someone from it. A coach working it sees **Edit this event** only if they\'re also an admin.',
+          'When someone cancels their spot, the coach running it and the organization\'s admins are told.',
+        ],
+      },
+      { h: 'Teams' },
+      {
+        p: 'Under **Teams**, choose **Make a team**, name it, and choose its **Head coach** from the organization\'s coaches. The head coach is told and runs it like their own team: inviting players and keeping its schedule. The organization\'s admins can do the same from the team\'s page.',
       },
     ],
   },

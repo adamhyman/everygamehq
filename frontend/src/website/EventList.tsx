@@ -25,7 +25,9 @@ import {
   api,
   ApiError,
   eventPath,
+  fullName,
   teamEventName,
+  teamEventPath,
   teamPath,
   WEB_URL,
   type CoachEvent,
@@ -48,7 +50,7 @@ export function whoLabel(event: { people: { name: string; isYou: boolean }[] }) 
 }
 
 // Like "Tue, Dec 9".
-const shortDate = (iso: string) =>
+export const shortDate = (iso: string) =>
   `${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][weekdayOf(iso)]}, ${MONTHS[Number(iso.slice(5, 7)) - 1].slice(0, 3)} ${Number(iso.slice(8))}`;
 
 export function EventDetails({ event }: { event: MyEvent }) {
@@ -114,17 +116,25 @@ export function TeamEventDetails({ event, goTo }: { event: MyTeamEvent; goTo?: (
           <MapLinks address={event.address} />
         </>
       )}
-      <Pressable onPress={() => openPage(teamPath(event.team.id), goTo)} accessibilityRole="link" style={{ marginTop: 6 }}>
-        <Text style={{ color: t.accent }}>Team page (to say who's coming)</Text>
-      </Pressable>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, marginTop: 6 }}>
+        <Pressable onPress={() => openPage(teamEventPath(event.id), goTo)} accessibilityRole="link">
+          <Text style={{ color: t.accent }}>{event.canceled ? 'Event page' : "Event page (to say who's coming)"}</Text>
+        </Pressable>
+        <Pressable onPress={() => openPage(teamPath(event.team.id), goTo)} accessibilityRole="link">
+          <Text style={{ color: t.accent }}>Team page</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 // An event the coach runs, with what they can change: its details, who's signed up, and who canceled. Without onEdit
 // and onEnd (deleting or canceling it, or putting a canceled one back on), it's changed on their Calendar instead.
-function RunEventDetails({
+// With seeOnly (an organization's event a coach works), nothing can be changed: its admins change it. Also how an
+// organization's admins see its events.
+export function RunEventDetails({
   event,
+  seeOnly = false,
   coachZone,
   onEdit,
   onEnd,
@@ -134,6 +144,7 @@ function RunEventDetails({
   goTo,
 }: {
   event: CoachEvent;
+  seeOnly?: boolean;
   coachZone?: string;
   onEdit?: () => void;
   onEnd?: () => void;
@@ -143,6 +154,8 @@ function RunEventDetails({
   goTo?: (path: string) => void;
 }) {
   const { t } = useTheme();
+  const org = event.organization;
+  if (seeOnly) onEdit = onEnd = onRestore = undefined;
   return (
     <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 2 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
@@ -157,7 +170,7 @@ function RunEventDetails({
       </Text>
       <Text style={{ color: t.mutedStrong }}>
         {[
-          'You run this',
+          org ? `For ${org.name}` : 'You run this',
           event.capacity === null ? 'No limit' : `${event.capacity} people`,
           event.reserved ? `${event.reserved} reserved` : null,
           `${event.taken} signed up`,
@@ -187,7 +200,15 @@ function RunEventDetails({
               <Button label={endLabel(event)} kind="secondary" onPress={onEnd} />
             </View>
           )}
-      <EventSignups event={event} onChanged={onChanged} onError={onError} />
+      {org && (
+        <Text style={{ color: t.muted, marginTop: 4 }}>
+          {[event.coach && `Run by ${fullName(event.coach)}`, event.otherCoaches?.length && `with ${event.otherCoaches.map(fullName).join(', ')}`]
+            .filter(Boolean)
+            .join(' ')}
+          .{seeOnly ? ` ${org.name}'s admins change it.` : ''}
+        </Text>
+      )}
+      <EventSignups event={event} onChanged={onChanged} onError={onError} canRemove={!seeOnly} />
     </View>
   );
 }
@@ -408,6 +429,7 @@ export function EventList({
           details: (
             <RunEventDetails
               event={e}
+              seeOnly={!!e.organization}
               coachZone={edit?.coachZone}
               onEdit={
                 edit &&

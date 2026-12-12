@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'sync',
     'scheduling',
     'gallery',
+    'organizations',
     'leagues',
     'teams',
 ]

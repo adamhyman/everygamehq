@@ -24,11 +24,13 @@ import {
   api,
   ApiError,
   eventPath,
+  fullName,
   hasOwnCalendar,
   showDate,
   teamPath,
   spotsLabel,
   teamEventName,
+  teamEventPath,
   toIsoDate,
   typeDate,
   USERNAME_RULES,
@@ -1195,7 +1197,7 @@ function DayEditor({
         end: e.scheduleTimes.end,
         label: `${e.team.name}: ${teamEventName(e)}`,
         color: colors.teamEvent,
-        path: teamPath(e.team.id),
+        path: teamEventPath(e.id),
       })),
     ...day.signedUp.filter((e) => !e.canceled).map((e) => ({
       key: `signup-${e.id}`,
@@ -1549,7 +1551,18 @@ export function StatusBadge({ event }: { event: Pick<CoachEvent, 'status' | 'ava
 }
 
 /** The event's sign-up link, and who's signed up, for its coach. */
-export function EventSignups({ event, onChanged, onError }: { event: CoachEvent; onChanged: (message: string) => void; onError: (text: string) => void }) {
+// Who's signed up, and who canceled. Without canRemove (a coach working an organization's event), only to see.
+export function EventSignups({
+  event,
+  onChanged,
+  onError,
+  canRemove = true,
+}: {
+  event: CoachEvent;
+  onChanged: (message: string) => void;
+  onError: (text: string) => void;
+  canRemove?: boolean;
+}) {
   const { t } = useTheme();
   const [copied, setCopied] = useState(false);
 
@@ -1588,9 +1601,11 @@ export function EventSignups({ event, onChanged, onError }: { event: CoachEvent;
             • {s.name}
             {s.signedUpBy !== s.name && <Text style={{ color: t.muted }}> (signed up by {s.signedUpBy})</Text>}
           </Text>
-          <Text accessibilityRole="button" style={{ color: t.accent }} onPress={() => remove(s)}>
-            Remove
-          </Text>
+          {canRemove && (
+            <Text accessibilityRole="button" style={{ color: t.accent }} onPress={() => remove(s)}>
+              Remove
+            </Text>
+          )}
         </View>
       ))}
       <Cancellations event={event} />
@@ -1621,7 +1636,7 @@ function Cancellations({ event }: { event: CoachEvent }) {
     [
       c.byCoach ? `Removed by you ${momentLabel(c.canceledAt)}` : `Canceled by ${c.canceledBy} ${momentLabel(c.canceledAt)}`,
       howEarly(event, c.canceledAt),
-      `had signed up ${momentLabel(c.signedUpAt)}`,
+      c.signedUpBy === c.name ? `had signed up ${momentLabel(c.signedUpAt)}` : `signed up by ${c.signedUpBy} ${momentLabel(c.signedUpAt)}`,
       back.has(c.personId) && 'signed up again since',
     ]
       .filter(Boolean)
@@ -1667,17 +1682,22 @@ export function EventForm({
   locations,
   sports,
   coachZone,
+  organization,
   onSaved,
   onCancel,
   onEnded,
 }: {
   event?: CoachEvent;
+  // The coach's locations, or for an organization's event, the organization's, which are then the only places.
   locations: CoachLocation[];
   // The coach's sports. With more than one, each location is named with its sport, since two places can have the same
   // name, and a new place asks which it's for.
   sports: Sport[];
-  // The coach's schedule's time zone: their events', unless one is somewhere else.
+  // The coach's schedule's time zone: their events', unless one is somewhere else. For an organization's event, its
+  // time zone.
   coachZone: string;
+  // For an organization's event: the organization, and its coaches, who can run it or help.
+  organization?: { id: number; coaches: ApiUser[] };
   onSaved: (message: string) => void;
   onCancel: () => void;
   // With an event being edited, shows Delete, or Cancel once anyone has signed up.
@@ -1692,7 +1712,9 @@ export function EventForm({
   const [zone, setZone] = useState(event?.timezone ?? coachZone);
   const [locationId, setLocationId] = useState<number | null>(event?.locationId ?? (locations.length === 1 ? locations[0].id : null));
   // Whether the event is at one of their locations or a new place.
-  const [where, setWhere] = useState<'saved' | 'new'>(locations.length ? 'saved' : 'new');
+  const [where, setWhere] = useState<'saved' | 'new'>(locations.length || organization ? 'saved' : 'new');
+  const [coachId, setCoachId] = useState<number | null>(event?.coach?.id ?? (organization?.coaches.length === 1 ? organization.coaches[0].id : null));
+  const [otherCoachIds, setOtherCoachIds] = useState<number[]>(event?.otherCoaches?.map((c) => c.id) ?? []);
   const [placeName, setPlaceName] = useState('');
   const [placeAddress, setPlaceAddress] = useState('');
   const [placeSport, setPlaceSport] = useState<Sport>(sports[0]);
@@ -1722,7 +1744,11 @@ export function EventForm({
             : endMinutes <= startMinutes
               ? 'The event has to end after it starts.'
               : where === 'saved' && locationId === null
-                ? 'Choose a location.'
+                ? organization && !locations.length
+                  ? 'Add a location for the organization first.'
+                  : 'Choose a location.'
+                : organization && coachId === null
+                  ? 'Choose the coach running it.'
                 : where === 'new' && (!placeName.trim() || !placeAddress.trim())
                   ? "Enter the place's name and address."
                   : Object.values(numbers).some((n) => Number.isNaN(n))
@@ -1752,7 +1778,11 @@ export function EventForm({
       ...place,
       ...numbers,
     };
-    const save = (f: EventFields) => (event ? api.editEvent(event.id, f) : api.addEvent(f));
+    const save = (f: EventFields) => {
+      if (!organization) return event ? api.editEvent(event.id, f) : api.addEvent(f);
+      const withCoaches = { ...f, locationId: locationId!, coachId: coachId!, otherCoachIds: otherCoachIds.filter((id) => id !== coachId) };
+      return event ? api.editEvent(event.id, withCoaches) : api.addOrganizationEvent(organization.id, withCoaches);
+    };
     try {
       try {
         await save(fields);
@@ -1805,8 +1835,47 @@ export function EventForm({
         <Field label="Ends" value={end} onChangeText={setEnd} placeholder="4:00 PM" />
       </View>
       <EventZoneField value={zone} usual={coachZone} onChange={setZone} />
+      {organization && (
+        <>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>Coach running it</Text>
+          {organization.coaches.length ? (
+            <Choice options={organization.coaches.map((c) => ({ key: String(c.id), label: fullName(c) }))} value={String(coachId)} onChange={(id) => setCoachId(Number(id))} />
+          ) : (
+            <Text style={{ color: t.muted, marginBottom: 12 }}>Add a coach to the organization's staff first.</Text>
+          )}
+          {organization.coaches.length > 1 && (
+            <>
+              <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>Other coaches working it (optional)</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                {organization.coaches
+                  .filter((c) => c.id !== coachId)
+                  .map((c) => {
+                    const on = otherCoachIds.includes(c.id);
+                    return (
+                      <Pressable
+                        key={c.id}
+                        onPress={() => setOtherCoachIds(on ? otherCoachIds.filter((id) => id !== c.id) : [...otherCoachIds, c.id])}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        style={[styles.chip, on && styles.chipOn]}
+                      >
+                        <Text style={[styles.chipText, on && styles.chipTextOn]}>{fullName(c)}</Text>
+                      </Pressable>
+                    );
+                  })}
+              </View>
+            </>
+          )}
+          <Text style={{ color: t.muted, fontSize: 13, marginTop: -6, marginBottom: 12 }}>
+            It's on each of their calendars and takes their time, and they're told when they're put on it.
+          </Text>
+        </>
+      )}
       <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>Location</Text>
-      {locations.length > 0 && (
+      {organization && !locations.length && (
+        <Text style={{ color: t.muted, marginBottom: 12 }}>Add a location for the organization first, under Locations.</Text>
+      )}
+      {locations.length > 0 && !organization && (
         <Choice
           options={[{ key: 'saved', label: 'One of my locations' }, { key: 'new', label: 'A new place' }]}
           value={where}

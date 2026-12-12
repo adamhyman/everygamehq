@@ -138,14 +138,15 @@ def coach_travel(coach, schedule):
 
 
 def located_busy(coach, first, last, coach_zone, people=None):
-    """{date: [Stop]} from first to last: the coach's events and the team events they run that aren't canceled (from
+    """{date: [Stop]} from first to last: the events they work and the team events they run that aren't canceled (from
     when players arrive), in the coach's time zone, with where each is. A team event is at the coach's location with
     its place's name, if there is one."""
     around = (first - timedelta(days=1), last + timedelta(days=1))
     named = {l.name.strip().lower(): l for l in CoachLocation.objects.filter(coach=coach, archived=False)}
     stops = defaultdict(list)
-    for event in CoachEvent.objects.filter(coach=coach, date__range=around, canceled_at__isnull=True).select_related('location'):
-        for day, starts, ends in on_schedule(event.date, event.start, event.end, event.timezone or coach_zone, coach_zone):
+    worked = CoachEvent.objects.filter(CoachEvent.worked_by(coach), date__range=around, canceled_at__isnull=True)
+    for event in worked.select_related('location', 'organization'):
+        for day, starts, ends in on_schedule(event.date, event.start, event.end, event.zone(coach_zone), coach_zone):
             stops[day].append(Stop(starts, ends, event.location_id, event.location.name, event.title, f'event-{event.id}'))
     for event, _, runs in family_team_event_list(coach, family(coach) if people is None else people, *around):
         if not runs or event.canceled:
@@ -177,7 +178,8 @@ def travel_warning(coach, day, start, end, zone, location, leaving_out=None):
 def calendar(coach, start, days):
     """[{date, ranges, holiday, changed, events, teamEvents, signedUp}] for each date from start, for this many days.
     changed says the coach set this date's hours themselves; override is the same, for phone apps from before it was
-    renamed. events are the ones they run, canceled ones included. teamEvents are the practices, games, and other events of the teams they
+    renamed. events are the ones they work, canceled ones included: their own, and organizations' events they lead or
+    help with (those have an organization). teamEvents are the practices, games, and other events of the teams they
     run, and of the teams they and their children play on, canceled ones included; youRun says which they run.
     signedUp are the events they and their children signed up for. Ranges are what's left after their events and
     their teams' events that aren't canceled; those times aren't available. Their own and their children's teams and
@@ -199,8 +201,9 @@ def calendar(coach, start, days):
     events = defaultdict(list)
     team_events = defaultdict(list)
     busy = defaultdict(list)
-    for event in CoachEvent.objects.filter(coach=coach, date__range=around).select_related('location'):
-        pieces = on_schedule(event.date, event.start, event.end, event.timezone or coach_zone, coach_zone)
+    worked = CoachEvent.objects.filter(CoachEvent.worked_by(coach), date__range=around)
+    for event in worked.select_related('location', 'organization', 'coach'):
+        pieces = on_schedule(event.date, event.start, event.end, event.zone(coach_zone), coach_zone)
         day, first_start, first_end = pieces[0]
         events[day].append(event.to_json() | {'scheduleTimes': {'start': first_start, 'end': first_end}})
         if not event.canceled:
@@ -223,8 +226,9 @@ def calendar(coach, start, days):
     stops = located_busy(coach, start, end, coach_zone, people)
     travel = coach_travel(coach, schedule)
     signed_up = defaultdict(list)
+    worked_ids = set(worked.values_list('pk', flat=True))
     for event, signups in family_signups(coach, people, *around):
-        if event.coach_id == coach.id:
+        if event.pk in worked_ids:
             continue  # already in events
         day, starts, ends = on_schedule(event.date, event.start, event.end, event.zone(), coach_zone)[0]
         signed_up[day].append(signed_up_json(event, signups, coach) | {'scheduleTimes': {'start': starts, 'end': ends}})

@@ -9,6 +9,7 @@ from accounts.backends import TEST_EMAIL_DOMAIN, TEST_LOGIN_CODE
 from accounts.models import Link, User
 from gallery.models import Friendship
 from leagues.models import League
+from organizations.models import Organization, OrganizationStaff
 from sync.models import next_version
 
 # Who they are, and how they're connected: the coach coaches the youth, the parent is the youth's parent, and the
@@ -88,11 +89,16 @@ class Command(BaseCommand):
                 if not pair.exists():
                     Friendship.objects.create(from_user=a, to_user=b, status='accepted', answered_at=timezone.now())
             for spec in LEAGUES:
-                league, _ = League.objects.get_or_create(
-                    slug=spec['slug'],
-                    defaults={'name': spec['name'], 'sport': spec['sport'], 'team_mode': spec.get('team_mode', 'league_teams')},
-                )
+                league = League.objects.filter(slug=spec['slug']).first()
+                if league is None:
+                    league = League.objects.create(
+                        organization=Organization.objects.create(name=spec['name']), slug=spec['slug'],
+                        name=spec['name'], sport=spec['sport'], team_mode=spec.get('team_mode', 'league_teams'),
+                    )
                 league.admins.add(users[spec['admin']])
+                OrganizationStaff.objects.get_or_create(
+                    organization=league.organization, user=users[spec['admin']], defaults={'role': 'admin'},
+                )
         for spec in ACCOUNTS:
             self.stdout.write(f'  {spec["first_name"]} {spec["last_name"]}: {email_of(spec)}')
         for spec in LEAGUES:

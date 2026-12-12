@@ -58,8 +58,10 @@ export type ApiUser = {
   timezone?: string | null;
   // Only on your own account: the colors you picked for your calendar.
   calendarColors?: CalendarColors;
-  // Only on your own account: the leagues you're an admin of.
+  // Only on your own account: the leagues you run, as one of their admins or their organization's.
   leaguesRun?: { slug: string; name: string }[];
+  // Only on your own account: the organizations you're an admin of.
+  organizationsRun?: OrganizationRef[];
   // A youth of 16 or older whose parent let them coach. They also have the coach role.
   juniorCoach?: boolean;
   // Only on your own account, for a youth: a new profile picture, or a Junior Coach request, waiting for a parent.
@@ -332,6 +334,10 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // team_media_submitted: a photo was added to a team you coach, to approve. team_media_answered: yours was answered.
 // profile_photo_request, junior_coach_request: your child chose a new profile picture, or asked to be a Junior Coach,
 // to approve. profile_photo_answered, junior_coach_answered: your parent answered.
+// event_ask: your child asks you to RSVP for a team event, or sign them up for a coach's event, to approve.
+// event_ask_answered: your parent answered.
+// organization_staff: an organization's admin added you to its staff.
+// organization_event_coaching: an organization's admin put you on one of its events, to run it or help.
 export type AppNotification = {
   id: number;
   kind:
@@ -372,7 +378,11 @@ export type AppNotification = {
     | 'junior_coach_answered'
     | 'event_signup_canceled'
     | 'event_canceled'
-    | 'event_restored';
+    | 'event_restored'
+    | 'event_ask'
+    | 'event_ask_answered'
+    | 'organization_staff'
+    | 'organization_event_coaching';
   read: boolean;
   createdAt: number;
   coachRequest: CoachRequest | null;
@@ -393,10 +403,36 @@ export type AppNotification = {
   juniorCoachRequest: { id: number; status: 'pending' | 'approved' | 'declined' | 'canceled'; youth: ApiUser } | null;
   coachEvent: CoachEventNotice | null;
   canceledSignup: CanceledSignup | null;
+  eventAsk: EventAsk | null;
+  // role is what you are there now: null once you're off its staff.
+  organizationStaff: { organization: OrganizationRef; addedBy: ApiUser | null; role: OrganizationRole | null } | null;
+};
+
+// A youth asking a parent to RSVP answer for a team event, or to sign them up for a coach's event. over: the event
+// was canceled or happened before anyone answered. answered: a parent answered on the event's page instead.
+// confirmAge: approving confirms the youth's age fits the coach's event.
+export type EventAsk = {
+  id: number;
+  status: 'pending' | 'approved' | 'declined' | 'canceled' | 'answered' | 'over';
+  youth: ApiUser;
+  answer: RsvpAnswer | null;
+  teamEvent: TeamEventNotice | null;
+  coachEvent: CoachEventNotice | null;
+  confirmAge: boolean;
 };
 
 // A coach's event, as a notification about it shows it.
-export type CoachEventNotice = { id: number; title: string; date: string; start: number; timezone: string; path: string; coachName: string };
+export type CoachEventNotice = {
+  id: number;
+  title: string;
+  date: string;
+  start: number;
+  timezone: string;
+  path: string;
+  coachName: string;
+  // For an organization's event, its name.
+  organizationName: string | null;
+};
 
 // An invite to be a youth's parent, as shown on Notifications. id is null once it can't be answered.
 export type ParentInviteNotice = {
@@ -627,11 +663,45 @@ export type League = {
   membersSee: MembersSee;
   youSee: MembersSee;
   youRun: boolean;
+  // The club or group that runs it.
+  organization: OrganizationRef;
   seasons: Season[];
   // Logged in: who you can sign up (yourself if you play, and your children), and their sign-ups in this league.
   youCanRegister?: Registerable[];
   yourRegistrations?: Registration[];
 };
+
+export type OrganizationRef = { id: number; slug: string | null; name: string };
+
+// An organization's public page: a club or rec department behind leagues, events like camps, and teams.
+export type Organization = OrganizationRef & {
+  description: string;
+  // Where it is, like America/Chicago: its events' time zone, unless one is somewhere else.
+  timezone: string;
+  // The photo at the top of its page, as a path on the API (use mediaUrl() to show it), or null.
+  photo: string | null;
+  youRun: boolean;
+  leagues: { slug: string; name: string; sport: Sport; photo: string | null }[];
+  // Its upcoming events that aren't canceled.
+  events: CoachEvent[];
+  // Its teams outside any league. youCanOpen: whether you can see the team's page. Its admins also see archived ones.
+  teams: { id: number; name: string; sport: Sport; youCanOpen: boolean; archived: boolean }[];
+  // Only for its admins: who works for it.
+  staff?: OrganizationStaff[];
+};
+
+// Admins run all of an organization, including its leagues. Coaches work its events and teams.
+export type OrganizationRole = 'admin' | 'coach';
+export const ORGANIZATION_ROLES: { key: OrganizationRole; label: string }[] = [
+  { key: 'admin', label: 'Admin' },
+  { key: 'coach', label: 'Coach' },
+];
+// isCoach: they have a coach account, so they can coach its events and teams.
+export type OrganizationStaff = { id: number; user: ApiUser; role: OrganizationRole; email: string | null; phone: string | null; isCoach: boolean };
+export type OrganizationSettings = Partial<Pick<Organization, 'name' | 'description' | 'timezone'>> & { slug?: string };
+
+// /org/<link name>, or before it has one, /orgs/<id>.
+export const organizationPath = (org: OrganizationRef) => (org.slug ? `/org/${org.slug}` : `/orgs/${org.id}`);
 
 export type Registerable = { id: number; name: string; type: UserType; birthDate: string | null; isYou: boolean };
 
@@ -762,16 +832,32 @@ export type TeamEvent = {
   canceled: boolean;
   repeating: boolean;
   counts: Record<RsvpAnswer | 'none', number>;
-  // Your players on the team and their answers.
-  yours: { player: ApiUser; answer: RsvpAnswer | null }[];
+  // Your players on the team and their answers. askParent: it's you, and your parents answer for you. asked: what
+  // you asked them to answer, while you wait.
+  yours: { player: ApiUser; answer: RsvpAnswer | null; askParent: boolean; asked: RsvpAnswer | null }[];
   // For whoever keeps the schedule: every player's answer.
   answers?: { player: ApiUser; answer: RsvpAnswer | null }[];
+};
+// A coach's day, for Home: the first day within a week with something they run on it, or a null date. Team events
+// come with every player's answer.
+export type CoachingDay = {
+  date: string | null;
+  events: CoachEvent[];
+  teamEvents: (TeamEvent & { answers: { player: ApiUser; answer: RsvpAnswer | null }[]; team: { id: number; name: string } })[];
 };
 export type Place = { name: string; address: string };
 // timezone is where the team plays. places: for whoever keeps the schedule, their own coaching locations and places
 // already on the team's schedule.
 // archived: the team is archived, so its schedule can't change and nobody answers for its events.
-export type TeamSchedule = { youSchedule: boolean; archived: boolean; timezone: string; events: TeamEvent[]; places?: Place[] };
+// On a team event's own page, events is just that event, and team says whose it is.
+export type TeamSchedule = {
+  youSchedule: boolean;
+  archived: boolean;
+  timezone: string;
+  events: TeamEvent[];
+  places?: Place[];
+  team?: { id: number; name: string };
+};
 // timezone is only for an event somewhere else; the team's own, or null, follows the team's.
 export type TeamEventFields = Pick<
   TeamEvent,
@@ -815,6 +901,8 @@ export type MyTeam = Pick<TeamPage, 'id' | 'name' | 'sport' | 'league' | 'season
 export type TeamNotice = { id: number; name: string; league: { slug: string; name: string } | null; division: string | null; coaches: ApiUser[] };
 
 export const teamPath = (id: number) => `/team/${id}`;
+// A team event's own page.
+export const teamEventPath = (id: number) => `/team-event/${id}`;
 
 // A registration as a notification shows it.
 export type RegistrationNotice = {
@@ -933,7 +1021,11 @@ export type CoachEvent = {
   canceledAt: number | null;
   // The website page where people sign up; null if the server doesn't know the website's address.
   signupUrl: string | null;
-  // Only for its coach: who's signed up, whose sign-ups were canceled, and whether it can still be deleted (nobody
+  // For an organization's event: the organization, which runs it, and the coaches working it. Null for a coach's own.
+  organization: OrganizationRef | null;
+  coach?: ApiUser;
+  otherCoaches?: ApiUser[];
+  // Only for whoever runs it, and the coaches working it: who's signed up, whose sign-ups were canceled, and whether it can still be deleted (nobody
   // ever signed up) rather than canceled.
   signups?: EventSignup[];
   cancellations?: CanceledSignup[];
@@ -961,13 +1053,17 @@ export type EventFields = Pick<
   // One of the coach's locations, or a new place, which is added to their locations.
   ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport } });
 
+// An organization's event: at one of its locations, run by one of its coaches, with others helping.
+export type OrganizationEventFields = EventFields & { locationId: number; coachId: number; otherCoachIds: number[] };
+
 // The event as its sign-up page shows it. people is who the logged-in user can sign up.
 export type EventPage = CoachEvent & {
   coachName: string;
   past: boolean;
-  // You're its coach, so you can edit it here.
+  // You can edit it: its coach, or for an organization's event, the organization's admins.
   youRun: boolean;
-  people?: { id: number; name: string; isYou: boolean; age: number | null; signupId: number | null; askParent: boolean }[];
+  // askParent: it's you, and your parents sign you up. asked: you asked them to, and are waiting.
+  people?: { id: number; name: string; isYou: boolean; age: number | null; signupId: number | null; askParent: boolean; asked: boolean }[];
 };
 
 // An event on your own calendar. people is who's going: you, or youth players you're a parent of.
@@ -1067,6 +1163,7 @@ export const api = {
   stopJuniorCoach: (userId?: number) =>
     call<ApiUser>(`/api/auth/junior-coach/${userId === undefined ? '' : `?userId=${userId}`}`, undefined, 'DELETE'),
   answerJuniorCoachRequest: (id: number, answer: 'approve' | 'decline') => call<unknown>(`/api/auth/junior-coach-requests/${id}/`, { answer }),
+  answerEventAsk: (id: number, answer: 'approve' | 'decline') => call<EventAsk>(`/api/auth/event-asks/${id}/`, { answer }),
   removePhoto: (userId?: number) => call<{ photo: string | null }>(photoPath(userId), undefined, 'DELETE'),
   changeAccountType: (roles: Role[]) => call<ApiUser>('/api/auth/account-type/', { roles }),
   verifyEmailStart: () => call<{ detail: string }>('/api/auth/verify-email/start/', {}),
@@ -1152,6 +1249,7 @@ export const api = {
   answerApplication: (id: number, answer: 'approve' | 'decline') => call<TeamApplication>(`/api/team-applications/${id}/`, { answer }, 'PUT'),
   withdrawApplication: (id: number) => call<void>(`/api/team-applications/${id}/`, undefined, 'DELETE'),
   divisionApplications: (divisionId: number) => call<TeamApplication[]>(`/api/divisions/${divisionId}/applications/`),
+  teamEvent: (id: number) => call<TeamSchedule>(`/api/team-events/${id}/`),
   teamSchedule: (teamId: number, past = false) => call<TeamSchedule>(`/api/teams/${teamId}/events/${past ? '?past=1' : ''}`),
   addTeamEvent: (teamId: number, fields: TeamEventFields) => call<TeamSchedule>(`/api/teams/${teamId}/events/`, fields),
   editTeamEvent: (id: number, fields: TeamEventFields) => call<TeamSchedule>(`/api/team-events/${id}/`, fields, 'PUT'),
@@ -1161,7 +1259,11 @@ export const api = {
   addTeamMedia: (teamId: number, form: FormData) => call<TeamMediaPage>(`/api/teams/${teamId}/media/`, form),
   answerTeamMedia: (id: number, answer: 'approve' | 'decline') => call<TeamMediaPage>(`/api/team-media/${id}/`, { answer }, 'PUT'),
   removeTeamMedia: (id: number) => call<TeamMediaPage>(`/api/team-media/${id}/`, undefined, 'DELETE'),
+  coachingDay: () => call<CoachingDay>('/api/coaching-day/'),
   rsvp: (eventId: number, playerId: number, answer: RsvpAnswer) => call<TeamSchedule>(`/api/team-events/${eventId}/rsvp/`, { playerId, answer }, 'PUT'),
+  // For a youth whose parents answer for them: ask them to RSVP, or take it back.
+  askRsvp: (eventId: number, answer: RsvpAnswer) => call<TeamSchedule>(`/api/team-events/${eventId}/ask/`, { answer }, 'PUT'),
+  takeBackRsvpAsk: (eventId: number) => call<TeamSchedule>(`/api/team-events/${eventId}/ask/`, undefined, 'DELETE'),
   // Upcoming ones, the past ones, or every canceled one.
   events: (when: 'future' | 'past' | 'canceled' = 'future') =>
     call<CoachEvent[]>(when === 'future' ? '/api/events/' : `/api/events/?when=${when}`),
@@ -1170,12 +1272,37 @@ export const api = {
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
   editEvent: (id: number, fields: EventFields) => call<CoachEvent>(`/api/events/${id}/`, fields, 'PUT'),
   deleteEvent: (id: number) => call<void>(`/api/events/${id}/`, undefined, 'DELETE'),
+  // By id, from /orgs/12, or by link name, from /org/westside.
+  organization: (key: number | string) =>
+    call<Organization>(typeof key === 'number' ? `/api/organizations/${key}/` : `/api/organizations/link/${encodeURIComponent(key)}/`),
+  updateOrganization: (id: number, settings: OrganizationSettings) => call<Organization>(`/api/organizations/${id}/`, settings, 'PUT'),
+  setOrganizationPhoto: (id: number, photo: FormData) => call<{ photo: string | null }>(`/api/organizations/${id}/photo/`, photo, 'PUT'),
+  removeOrganizationPhoto: (id: number) => call<{ photo: string | null }>(`/api/organizations/${id}/photo/`, undefined, 'DELETE'),
+  addOrganizationStaff: (id: number, identifier: string, role: OrganizationRole) =>
+    call<Organization>(`/api/organizations/${id}/staff/`, { identifier, role }),
+  changeOrganizationStaff: (staffId: number, role: OrganizationRole) => call<Organization>(`/api/organization-staff/${staffId}/`, { role }, 'PUT'),
+  removeOrganizationStaff: (staffId: number) => call<Organization>(`/api/organization-staff/${staffId}/`, undefined, 'DELETE'),
+  organizationLocations: (id: number) => call<CoachLocation[]>(`/api/organizations/${id}/locations/`),
+  addOrganizationLocation: (id: number, name: string, address: string, sport: Sport) =>
+    call<CoachLocation>(`/api/organizations/${id}/locations/`, { name, address, sport }),
+  editOrganizationLocation: (locationId: number, name: string, address: string, sport: Sport) =>
+    call<CoachLocation>(`/api/organization-locations/${locationId}/`, { name, address, sport }, 'PUT'),
+  removeOrganizationLocation: (locationId: number) => call<void>(`/api/organization-locations/${locationId}/`, undefined, 'DELETE'),
+  // Its events from today on, or the past ones or canceled ones, newest first. Changed with editEvent and the rest.
+  organizationEvents: (id: number, when?: 'past' | 'canceled') =>
+    call<CoachEvent[]>(`/api/organizations/${id}/events/${when ? `?when=${when}` : ''}`),
+  addOrganizationEvent: (id: number, fields: OrganizationEventFields) => call<CoachEvent>(`/api/organizations/${id}/events/`, fields),
+  addOrganizationTeam: (id: number, name: string, sport: Sport, headCoachId: number) =>
+    call<Organization>(`/api/organizations/${id}/teams/`, { name, sport, headCoachId }),
   // By id, from /events/123, or by link name, from /event/summer-camp.
   eventPage: (key: number | string) =>
     call<EventPage>(typeof key === 'number' ? `/api/events/${key}/page/` : `/api/events/link/${encodeURIComponent(key)}/`),
   signUp: (eventId: number, personId: number, confirmAge: boolean) =>
     call<EventPage>(`/api/events/${eventId}/signups/`, { personId, confirmAge }),
   cancelSignup: (eventId: number, signupId: number) => call<void>(`/api/events/${eventId}/signups/${signupId}/`, undefined, 'DELETE'),
+  // For a youth whose parents sign them up: ask them to, or take it back.
+  askSignUp: (eventId: number) => call<EventPage>(`/api/events/${eventId}/ask/`, {}, 'PUT'),
+  takeBackSignUpAsk: (eventId: number) => call<EventPage>(`/api/events/${eventId}/ask/`, undefined, 'DELETE'),
   mySchedule: (start: string, end: string) => call<MySchedule>(`/api/schedule/?start=${start}&end=${end}`),
   // The canceled events and team events on your calendar, from a year ago to a year from now.
   canceledSchedule: () => call<MySchedule>('/api/schedule/?canceled=1'),

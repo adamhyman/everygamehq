@@ -12,6 +12,7 @@ urlpatterns = [
     path('photo-requests/<int:request_id>/', approvals.photo_request),
     path('junior-coach/', approvals.junior_coach),
     path('junior-coach-requests/<int:request_id>/', approvals.junior_coach_request),
+    path('event-asks/<int:ask_id>/', approvals.event_ask),
     path('account-type/', views.change_account_type),
     path('verify-email/start/', views.verify_email_start),
     path('verify-email/confirm/', views.verify_email_confirm),

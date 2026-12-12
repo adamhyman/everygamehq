@@ -27,7 +27,7 @@ def error(message, code=status.HTTP_400_BAD_REQUEST):
 
 
 def runs(user, league):
-    return user.is_authenticated and league.admins.filter(pk=user.pk).exists()
+    return user.is_authenticated and league.runners().filter(pk=user.pk).exists()
 
 
 def team_summary(team, players):
@@ -147,6 +147,7 @@ def league_json(league, viewer):
         # How much of its teams you see: divisions, teams (and coaches), or rosters.
         'youSee': see,
         'youRun': runs(viewer, league),
+        'organization': {'id': league.organization_id, 'slug': league.organization.slug, 'name': league.organization.name},
         'seasons': [season_json(s, see) for s in seasons],
     } | mine
 

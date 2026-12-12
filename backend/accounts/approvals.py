@@ -1,5 +1,5 @@
-"""What a youth asks their parents to approve: a new profile picture they chose themselves, and becoming a Junior Coach
-at 16. Any of their parents or guardians answers from their Notifications page, and the youth is told.
+"""What a youth asks their parents to approve: a new profile picture they chose themselves, becoming a Junior Coach
+at 16, and, when their parents answer for them, an RSVP for a team event or a sign-up for a coach's event. Any of their parents or guardians answers from their Notifications page, and the youth is told.
 
 A Junior Coach coaches the players whose parents ask them to (they accept from their own Notifications, like any
 coach), has a coach page and coaching schedule, and can be an assistant coach on teams. They can't add youth players,
@@ -13,7 +13,7 @@ from rest_framework.response import Response
 
 from sync.models import next_version
 
-from .models import CoachRequest, JuniorCoachRequest, Link, Notification, PendingProfilePhoto, ProfilePhoto, User
+from .models import CoachRequest, EventAsk, JuniorCoachRequest, Link, Notification, PendingProfilePhoto, ProfilePhoto, User
 from .photos import add_photo, replace_photo
 from .profiles import parse_id
 
@@ -170,4 +170,69 @@ def junior_coach_request(request, request_id):
         found.save()
         mark_answered(junior_coach_request=found)
         notify([found.youth], Notification.Kind.JUNIOR_COACH_ANSWERED, junior_coach_request=found)
+    return Response(found.to_json())
+
+
+# Events
+
+
+def ask_about_event(youth, answer='', **event):
+    """A youth whose parents answer for them asks them to RSVP answer for a team event (team_event=), or to sign them
+    up for a coach's event (coach_event=). Asking again about the same event changes what they asked. Raises
+    ValueError when they have no parent to ask."""
+    parents = parents_of(youth)
+    if not parents:
+        raise ValueError('Ask a parent to join EveryGameHQ first. They answer for you.')
+    with transaction.atomic():
+        waiting = EventAsk.objects.select_for_update().filter(youth=youth, status=EventAsk.Status.PENDING, **event).first()
+        if waiting:
+            waiting.answer = answer
+            waiting.save()
+            return
+        found = EventAsk.objects.create(youth=youth, answer=answer, **event)
+        notify(parents, Notification.Kind.EVENT_ASK, event_ask=found)
+
+
+def end_event_asks(status, by, youth, **event):
+    """What the youth is still asking about the event is settled: they took it back (canceled), or a parent answered
+    on the event's page instead (answered)."""
+    for found in EventAsk.objects.filter(youth=youth, status=EventAsk.Status.PENDING, **event):
+        found.status, found.answered_by, found.answered_at = status, by, timezone.now()
+        found.save()
+        mark_answered(event_ask=found)
+
+
+@api_view(['POST'])
+def event_ask(request, ask_id):
+    """POST {answer: "approve" or "decline"}: one of the youth's parents answers. Approving RSVPs the youth's answer for
+    the team event, or signs them up for the coach's event, confirming their age fits it when we don't know their date
+    of birth. The youth is told."""
+    from scheduling.models import CoachEvent
+    from scheduling.views import sign_up
+    from teams.events import rsvp_for
+
+    found = EventAsk.objects.select_related('youth', 'team_event__team').filter(pk=parse_id(ask_id)).first()
+    if found is None or request.user not in parents_of(found.youth):
+        return error('No such request.', status.HTTP_404_NOT_FOUND)
+    if found.status != EventAsk.Status.PENDING:
+        return error('It was already answered, or taken back.')
+    answer = request.data.get('answer')
+    if answer not in ('approve', 'decline'):
+        return error('answer must be approve or decline.')
+    with transaction.atomic():
+        if answer == 'approve':
+            try:
+                if found.team_event:
+                    rsvp_for(found.team_event, found.youth, found.answer, request.user)
+                else:
+                    # Locked, so two people can't both take the last spot.
+                    event = CoachEvent.objects.select_for_update().get(pk=found.coach_event_id)
+                    sign_up(event, found.youth, request.user, confirm_age=True)
+            except ValueError as e:
+                return error(str(e))
+        found.status = EventAsk.Status.APPROVED if answer == 'approve' else EventAsk.Status.DECLINED
+        found.answered_by, found.answered_at = request.user, timezone.now()
+        found.save()
+        mark_answered(event_ask=found)
+        notify([found.youth], Notification.Kind.EVENT_ASK_ANSWERED, event_ask=found)
     return Response(found.to_json())

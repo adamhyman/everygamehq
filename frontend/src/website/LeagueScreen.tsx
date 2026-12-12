@@ -18,6 +18,7 @@ import {
   leaguePath,
   mediaUrl,
   mediumDate,
+  organizationPath,
   placementValue,
   showCurrentLeagueAddress,
   toIsoDate,
@@ -374,7 +375,10 @@ export function LeagueScreen({
         )}
         <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{league.name}</Text>
         <Text style={line}>
-          {SPORTS[league.sport].name} · {gender}
+          {SPORTS[league.sport].name} · {gender} · Run by{' '}
+          <Text style={{ color: t.accent, fontWeight: '600' }} onPress={() => goTo(organizationPath(league.organization))} accessibilityRole="link">
+            {league.organization.name}
+          </Text>
         </Text>
         {!!league.description && <Text style={[line, { color: t.text, marginTop: 12 }]}>{league.description}</Text>}
         {league.youRun && (

@@ -21,6 +21,7 @@ urlpatterns = [
     path('events/<int:event_id>/page/', views.event_page),
     path('events/link/<str:slug>/', views.event_page_by_slug),
     path('events/<int:event_id>/signups/', views.event_signups),
+    path('events/<int:event_id>/ask/', views.ask),
     path('events/<int:event_id>/signups/<int:signup_id>/', views.event_signup),
     path('schedule/', views.my_schedule),
     path('calendar-feed/', feeds.calendar_feed),

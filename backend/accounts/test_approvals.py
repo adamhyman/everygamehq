@@ -1,6 +1,6 @@
 import shutil
 import tempfile
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -173,3 +173,110 @@ class JuniorCoachTests(TestCase):
         self.assertFalse(Link.objects.filter(manager=self.teen, deleted=False).exists())
         self.assertEqual(CoachRequest.objects.get().status, 'canceled')
         self.assertEqual(client_for(self.other_parent).delete(f'/api/auth/junior-coach/?userId={self.teen.pk}').status_code, 404)
+
+
+class EventAskTests(TestCase):
+    def setUp(self):
+        from scheduling.models import CoachLocation
+        from teams.models import Team, TeamMember, TeamStaff
+
+        self.parent = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True)
+        self.grandma = User.objects.create_user('gran@example.com', None, first_name='Gran', is_parent=True)
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', is_coach=True)
+        self.kid = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH)
+        link(self.parent, self.kid)
+        link(self.grandma, self.kid)
+        self.kid_client = client_for(self.kid)
+        team = Team.objects.create(name='Blue', created_by=self.coach)
+        TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
+        TeamMember.objects.create(team=team, player=self.kid)
+        self.day = (timezone.localdate() + timedelta(days=3)).isoformat()
+        body = {'kind': 'other', 'title': 'Super Party', 'date': self.day, 'start': 1080, 'end': 1200}
+        self.team_event = client_for(self.coach).post(f'/api/teams/{team.id}/events/', body, format='json').data['events'][0]['id']
+        park = CoachLocation.objects.create(coach=self.coach, name='Roxbury Park')
+        body = {'title': 'Skills Clinic', 'date': self.day, 'start': 840, 'end': 960, 'locationId': park.id, 'minAge': 8, 'maxAge': 12}
+        self.coach_event = client_for(self.coach).post('/api/events/', body, format='json').data['id']
+
+    def waiting(self, user):
+        return client_for(user).get('/api/notifications/?waiting=1').data['notifications']
+
+    def answer(self, user, ask_id, answer='approve'):
+        return client_for(user).post(f'/api/auth/event-asks/{ask_id}/', {'answer': answer}, format='json')
+
+    def mine(self):
+        return self.kid_client.get(f'/api/team-events/{self.team_event}/').data['events'][0]['yours'][0]
+
+    def test_a_youth_asks_for_an_rsvp_and_a_parent_approves(self):
+        self.assertEqual((self.mine()['askParent'], self.mine()['asked']), (True, None))
+        url = f'/api/team-events/{self.team_event}/ask/'
+        self.assertEqual(self.kid_client.put(url, {'answer': 'maybe'}, format='json').status_code, 200)
+        # Asking again changes what they asked, without asking again.
+        self.kid_client.put(url, {'answer': 'going'}, format='json')
+        self.assertEqual(self.mine()['asked'], 'going')
+        [ask] = [n['eventAsk'] for n in self.waiting(self.parent)]
+        self.assertEqual((ask['answer'], ask['teamEvent']['title'], ask['youth']['firstName']), ('going', 'Super Party', 'Kim'))
+        self.assertEqual(len(self.waiting(self.grandma)), 1)
+        self.assertEqual(self.answer(self.coach, ask['id']).status_code, 404)
+        self.assertEqual(self.answer(self.parent, ask['id']).data['status'], 'approved')
+        self.assertEqual((self.mine()['answer'], self.mine()['asked']), ('going', None))
+        # Either parent settles it for both, and the youth is told.
+        self.assertEqual(self.waiting(self.grandma), [])
+        self.assertEqual(self.answer(self.grandma, ask['id'], 'decline').status_code, 400)
+        notices = client_for(self.kid).get('/api/notifications/').data['notifications']
+        self.assertEqual([(n['kind'], n['eventAsk']['status']) for n in notices], [('event_ask_answered', 'approved')])
+
+    def test_a_parent_answering_on_the_page_settles_it(self):
+        self.kid_client.put(f'/api/team-events/{self.team_event}/ask/', {'answer': 'going'}, format='json')
+        client_for(self.grandma).put(f'/api/team-events/{self.team_event}/rsvp/', {'playerId': self.kid.id, 'answer': 'not_going'}, format='json')
+        self.assertEqual(self.mine()['answer'], 'not_going')
+        self.assertEqual(self.waiting(self.parent), [])
+        ask = client_for(self.parent).get('/api/notifications/').data['notifications'][0]['eventAsk']
+        self.assertEqual(ask['status'], 'answered')
+
+    def test_taking_it_back_and_canceled_events(self):
+        url = f'/api/team-events/{self.team_event}/ask/'
+        self.kid_client.put(url, {'answer': 'going'}, format='json')
+        self.kid_client.delete(url)
+        self.assertEqual((self.mine()['asked'], self.waiting(self.parent)), (None, []))
+        self.kid_client.put(url, {'answer': 'going'}, format='json')
+        client_for(self.coach).delete(f'/api/team-events/{self.team_event}/')
+        # Nothing left to answer once the event is canceled.
+        self.assertEqual(self.waiting(self.parent), [])
+        ask = client_for(self.parent).get('/api/notifications/').data['notifications']
+        self.assertEqual([n['eventAsk']['status'] for n in ask if n['eventAsk']], ['over', 'canceled'])
+        self.assertEqual(self.kid_client.put(url, {'answer': 'going'}, format='json').status_code, 400)
+
+    def test_youth_who_answer_for_themselves_and_parents_dont_ask(self):
+        self.assertEqual(client_for(self.parent).put(f'/api/team-events/{self.team_event}/ask/', {'answer': 'going'}, format='json').status_code, 403)
+        self.kid.can_rsvp = True
+        self.kid.save()
+        res = client_for(self.kid).put(f'/api/team-events/{self.team_event}/ask/', {'answer': 'going'}, format='json')
+        self.assertEqual(res.data['error'], 'You can answer for yourself.')
+        loner = User.objects.create_user(None, None, first_name='Lo', type=User.Type.YOUTH)
+        res = client_for(loner).put(f'/api/events/{self.coach_event}/ask/', format='json')
+        self.assertIn('Ask a parent to join', res.data['error'])
+
+    def test_a_youth_asks_to_be_signed_up_for_a_coachs_event(self):
+        url = f'/api/events/{self.coach_event}/ask/'
+        page = self.kid_client.put(url, format='json').data
+        self.assertEqual([(p['askParent'], p['asked']) for p in page['people']], [(True, True)])
+        [ask] = [n['eventAsk'] for n in self.waiting(self.parent)]
+        # We don't know Kim's age, so approving confirms it.
+        self.assertEqual((ask['coachEvent']['title'], ask['confirmAge']), ('Skills Clinic', True))
+        self.assertEqual(self.answer(self.parent, ask['id']).status_code, 200)
+        page = self.kid_client.get(f'/api/events/{self.coach_event}/page/').data
+        self.assertEqual([(p['signupId'] is not None, p['asked']) for p in page['people']], [(True, False)])
+        self.assertEqual(self.kid_client.put(url, format='json').data['error'], 'Kim is already signed up.')
+
+    def test_a_youth_outside_the_ages_cant_ask(self):
+        self.kid.birth_date = date(timezone.localdate().year - 5, 1, 1)
+        self.kid.save()
+        res = self.kid_client.put(f'/api/events/{self.coach_event}/ask/', format='json')
+        self.assertIn('this event is for', res.data['error'])
+
+    def test_declining(self):
+        self.kid_client.put(f'/api/events/{self.coach_event}/ask/', format='json')
+        ask = self.waiting(self.grandma)[0]['eventAsk']
+        self.assertEqual(self.answer(self.grandma, ask['id'], 'decline').data['status'], 'declined')
+        page = self.kid_client.get(f'/api/events/{self.coach_event}/page/').data
+        self.assertEqual([(p['signupId'], p['asked']) for p in page['people']], [(None, False)])

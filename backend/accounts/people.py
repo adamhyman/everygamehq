@@ -73,9 +73,10 @@ def profile_page(request, role, username):
         return Response(data)
 
     # Canceled ones are only on the calendars of the people who signed up.
+    # Their own, and organizations' events they work.
     events = CoachEvent.objects.filter(
-        coach=person, date__gte=timezone.localdate(), canceled_at__isnull=True
-    ).select_related('location')
+        CoachEvent.worked_by(person), date__gte=timezone.localdate(), canceled_at__isnull=True
+    ).select_related('location', 'organization')
     data['events'] = [e.to_json() for e in events[:COACH_PAGE_EVENTS]]
     if viewer.is_authenticated and viewer.is_parent and viewer != person:
         pending = {
@@ -267,6 +268,7 @@ def guardian_request(request, request_id):
 def waiting_for_answer():
     """Notifications someone still has to answer, which stay unread until they do."""
     kind = Notification.Kind
+    today = timezone.localdate()
     return (
         Q(kind=kind.COACH_REQUEST, coach_request__status=CoachRequest.Status.PENDING)
         | Q(kind=kind.FRIEND_APPROVAL, friendship__status='pending', friendship__from_approved=False)
@@ -279,6 +281,11 @@ def waiting_for_answer():
         | Q(kind=kind.TEAM_MEDIA_SUBMITTED, team_media__status='pending')
         | Q(kind=kind.PROFILE_PHOTO_REQUEST, pending_photo__status='pending')
         | Q(kind=kind.JUNIOR_COACH_REQUEST, junior_coach_request__status='pending')
+        # Until its event is canceled or has happened.
+        | Q(kind=kind.EVENT_ASK, event_ask__status='pending') & (
+            Q(event_ask__team_event__canceled=False, event_ask__team_event__date__gte=today)
+            | Q(event_ask__coach_event__canceled_at__isnull=True, event_ask__coach_event__date__gte=today)
+        )
     )
 
 
@@ -301,9 +308,12 @@ def notifications(request):
         'team_media__team__league', 'team_media__team__division', 'team_media__media__uploaded_by',
         'pending_photo__user', 'junior_coach_request__youth',
         'coach_event__coach', 'canceled_signup__person', 'canceled_signup__signed_up_by', 'canceled_signup__canceled_by',
-        'canceled_signup__event',
+        'canceled_signup__event', 'organization',
     )
-    shown = mine.filter(waiting_for_answer()) if request.query_params.get('waiting') else mine
+    shown = mine
+    if request.query_params.get('waiting'):
+        # Apart, so its joins don't add to the ones above.
+        shown = mine.filter(pk__in=Notification.objects.filter(waiting_for_answer(), user=request.user).values('pk'))
     return Response({
         'notifications': [n.to_json() for n in shown[:100]],
         'unread': mine.filter(read=False).count(),

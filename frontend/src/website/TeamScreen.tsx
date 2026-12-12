@@ -11,6 +11,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
 import { LeaguesYouRun } from './LeagueScreen';
+import { OrganizationsYouRun } from './OrganizationManageScreen';
 import { Avatar, GroupPhoto } from './ProfilePhoto';
 import { TeamPhotos } from './TeamPhotos';
 import { TeamSchedule } from './TeamSchedule';
@@ -191,7 +192,7 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
 
       {!settings && (
         <>
-          {team.announced && <TeamSchedule teamId={team.id} zoneInSettings={hasSettings} />}
+          {team.announced && <TeamSchedule teamId={team.id} zoneInSettings={hasSettings} goTo={goTo} />}
 
           <Card title="Coaches">
             {team.staff.length === 0 && <Text style={{ color: t.muted }}>No coaches yet.</Text>}
@@ -405,6 +406,7 @@ export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Teams</Text>
+      <OrganizationsYouRun user={user} goTo={goTo} />
       <LeaguesYouRun user={user} goTo={goTo} />
       {hasRole(user, 'coach') && !user.juniorCoach && (
         <Card title="Your own team">

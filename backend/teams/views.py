@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from accounts.models import Link, Notification, ProfilePhoto, User, check_timezone, normalize_email, public_json
 from accounts.photos import GROUP_PHOTO_SIDE, photo_url, read_photo, replace_photo
 from accounts.profiles import parse_id
-from leagues.models import Division, Registration
+from leagues.models import Division, League, Registration
 from leagues.views import family_of, registration_json, runs
 from scheduling.models import coaching_timezone
 from scheduling.views import text_field
@@ -52,9 +52,12 @@ def find_division(request, division_id):
 
 
 def manages(user, team):
-    """Who runs a team's roster and settings: its league's admins, or for a coach's own team, its head coaches."""
+    """Who runs a team's roster and settings: its league's admins, or for a coach's own team, its head coaches, and
+    if it plays for an organization, the organization's admins."""
     if team.league:
         return runs(user, team.league)
+    if team.organization_id and team.organization.is_admin(user):
+        return True
     return team.staff.filter(user=user, role=TeamStaff.Role.HEAD_COACH).exists()
 
 
@@ -346,8 +349,11 @@ def family_and_self(user):
 
 def can_see(user, team):
     """The league's admins always; once announced, its coaches and manager, its players, and their families. A coach's
-    own team is also seen by families it invited, and by the admins of leagues it applied to."""
+    own team is also seen by families it invited, by the admins of leagues it applied to, and by the admins of the
+    organization it plays for."""
     if team.league and runs(user, team.league):
+        return True
+    if team.organization_id and team.organization.is_admin(user):
         return True
     if team.league and team.announced_at is None:
         return False
@@ -359,7 +365,7 @@ def can_see(user, team):
     if team.league:
         return False
     return team.invites.filter(status='pending', player__in=mine).exists() or team.applications.filter(
-        status__in=['pending', 'approved'], division__season__league__admins=user
+        League.run_by(user, 'division__season__league__'), status__in=['pending', 'approved']
     ).exists()
 
 

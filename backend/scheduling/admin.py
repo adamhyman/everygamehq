@@ -16,13 +16,13 @@ class DateChangeAdmin(admin.ModelAdmin):
 
 @admin.register(CoachLocation)
 class CoachLocationAdmin(admin.ModelAdmin):
-    list_display = ['name', 'coach', 'address', 'archived']
+    list_display = ['name', 'coach', 'organization', 'address', 'archived']
     list_filter = ['archived']
 
 
 @admin.register(CoachEvent)
 class CoachEventAdmin(admin.ModelAdmin):
-    list_display = ['title', 'coach', 'date', 'start', 'end', 'location', 'capacity', 'reserved']
+    list_display = ['title', 'coach', 'organization', 'date', 'start', 'end', 'location', 'capacity', 'reserved']
     list_filter = ['date']
 
 

@@ -287,7 +287,7 @@ def apply(request, team_id):
     except ValueError as e:
         return error(str(e))
     application = TeamApplication.objects.create(team=found, division=division, applied_by=request.user, notes=notes)
-    notify(list(league.admins.all()), Notification.Kind.TEAM_APPLICATION, team_application=application)
+    notify(list(league.runners()), Notification.Kind.TEAM_APPLICATION, team_application=application)
     return changed_team(request, found, status.HTTP_201_CREATED)
 
 

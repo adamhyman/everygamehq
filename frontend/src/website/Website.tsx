@@ -14,11 +14,14 @@ import { HomeScreen, type Section } from './HomeScreen';
 import { InviteScreen } from './InviteScreen';
 import { LeagueManageScreen } from './LeagueManageScreen';
 import { LeagueScreen } from './LeagueScreen';
+import { OrganizationManageScreen } from './OrganizationManageScreen';
+import { OrganizationScreen } from './OrganizationScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PersonScreen } from './PersonScreen';
 import { PhotosScreen } from './PhotosScreen';
 import { hasSchedule, ScheduleScreen } from './ScheduleScreen';
 import { PracticeScreen } from './PracticeScreen';
+import { TeamEventScreen } from './TeamSchedule';
 import { TeamScreen, TeamsScreen } from './TeamScreen';
 import { APP_NAME, BRAND_NAME, LEGAL_PATHS, LegalScreen, legalPageFromUrl, type LegalPage } from './LegalScreen';
 import { Button } from './ui';
@@ -87,10 +90,27 @@ function leagueFromUrl(): { slug: string; manage: boolean } | null {
   return m ? { slug: decodeURIComponent(m[1]), manage: !!m[2] } : null;
 }
 
+// An organization's page: /orgs/123, or /org/<link name> once it has one. Its admins manage it from the same
+// address with /manage on the end.
+function organizationFromUrl(): { key: number | string; manage: boolean } | null {
+  if (typeof window === 'undefined') return null;
+  const byId = window.location.pathname.match(/^\/orgs\/(\d+)(\/manage)?\/?$/);
+  if (byId) return { key: Number(byId[1]), manage: !!byId[2] };
+  const byName = window.location.pathname.match(/^\/org\/([^/]+)(\/manage)?\/?$/);
+  return byName ? { key: decodeURIComponent(byName[1]), manage: !!byName[2] } : null;
+}
+
 // A team's page: /team/<id>.
 function teamFromUrl(): number | null {
   if (typeof window === 'undefined') return null;
   const m = window.location.pathname.match(/^\/team\/(\d+)\/?$/);
+  return m ? Number(m[1]) : null;
+}
+
+// A team event's page: /team-event/<id>.
+function teamEventFromUrl(): number | null {
+  if (typeof window === 'undefined') return null;
+  const m = window.location.pathname.match(/^\/team-event\/(\d+)\/?$/);
   return m ? Number(m[1]) : null;
 }
 
@@ -113,10 +133,12 @@ export default function Website() {
   const [eventKey, setEventKey] = useState(eventKeyFromUrl);
   const [person, setPerson] = useState(personFromUrl);
   const [league, setLeague] = useState(leagueFromUrl);
+  const [org, setOrg] = useState(organizationFromUrl);
   const [teamId, setTeamId] = useState(teamFromUrl);
+  const [teamEventId, setTeamEventId] = useState(teamEventFromUrl);
   const [unread, setUnread] = useState(0);
   // Pages with their own address, which the nav links leave.
-  const ownPage = !!(legalPage || helpSlug !== null || eventKey !== null || person || league || teamId !== null);
+  const ownPage = !!(legalPage || helpSlug !== null || eventKey !== null || person || league || org || teamId !== null || teamEventId !== null);
 
   // The legal and help pages have their own addresses, so they can be linked to and the back button works.
   useEffect(() => {
@@ -126,7 +148,9 @@ export default function Website() {
       setEventKey(eventKeyFromUrl());
       setPerson(personFromUrl());
       setLeague(leagueFromUrl());
+      setOrg(organizationFromUrl());
       setTeamId(teamFromUrl());
+      setTeamEventId(teamEventFromUrl());
       setView(sectionFromUrl());
     };
     window.addEventListener('popstate', onPop);
@@ -140,7 +164,9 @@ export default function Website() {
     setEventKey(eventKeyFromUrl());
     setPerson(personFromUrl());
     setLeague(leagueFromUrl());
+    setOrg(organizationFromUrl());
     setTeamId(teamFromUrl());
+    setTeamEventId(teamEventFromUrl());
     setView(sectionFromUrl());
     window.scrollTo?.(0, 0);
   };
@@ -226,6 +252,9 @@ export default function Website() {
         onOpenAccount={() => show('account')}
       />
     );
+  else if (org && !org.manage) page = <OrganizationScreen key={org.key} orgKey={org.key} user={user} goTo={goTo} />;
+  else if (org && user) page = <OrganizationManageScreen key={org.key} orgKey={org.key} user={user} goTo={goTo} />;
+  else if (org) page = <AuthScreen onSignedIn={setUser} intro="Log in to manage your organization." />;
   else if (league && !league.manage) page = <LeagueScreen key={league.slug} slug={league.slug} user={user} onSignedIn={setUser} goTo={goTo} />;
   else if (league && user) page = <LeagueManageScreen key={league.slug} slug={league.slug} goTo={goTo} />;
   else if (league) page = <AuthScreen onSignedIn={setUser} intro="Log in to manage your league." />;
@@ -250,6 +279,7 @@ export default function Website() {
   else if (view === 'practice') page = <PracticeScreen key={user.id} user={user} />;
   else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} onUserChanged={setUser} goTo={goTo} />;
   else if (teamId !== null) page = <TeamScreen key={teamId} id={teamId} goTo={goTo} />;
+  else if (teamEventId !== null) page = <TeamEventScreen key={teamEventId} id={teamEventId} goTo={goTo} />;
   else if (view === 'teams') page = <TeamsScreen user={user} goTo={goTo} />;
   else page = <HomeScreen key={user.id} user={user} unread={unread} onUnreadChanged={onUnreadChanged} open={show} goTo={goTo} />;
 

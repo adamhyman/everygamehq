@@ -11,6 +11,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import User
 from accounts.tests import MEDIA_ROOT, photo_at, photo_file
+from organizations.models import Organization
 
 from .models import League
 
@@ -34,7 +35,7 @@ class LeagueTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_user('admin@example.com', None, first_name='Ann', is_coach=True)
         self.other = User.objects.create_user('other@example.com', None, first_name='Oli', is_coach=True)
-        self.league = League.objects.create(name='Westside Hoops', slug='westside')
+        self.league = League.objects.create(organization=Organization.objects.create(name='Westside Hoops'), name='Westside Hoops', slug='westside')
         self.league.admins.add(self.admin)
         self.client = client_for(self.admin)
 
@@ -217,7 +218,7 @@ class RegistrationTests(TestCase):
             (self.parent, self.kid2, Link.Role.PARENT), (self.coach, self.kid, Link.Role.COACH),
         ]:
             Link.objects.create(manager=manager, member=member, role=role, updated_at=timezone.now(), version=next_version())
-        self.league = League.objects.create(name='Westside Hoops', slug='westside')
+        self.league = League.objects.create(organization=Organization.objects.create(name='Westside Hoops'), name='Westside Hoops', slug='westside')
         self.league.admins.add(self.admin)
         self.season = self.league.seasons.create(
             name='Winter 2027', start_date=date(2027, 1, 9), end_date=date(2027, 3, 20), age_cutoff=date(2026, 8, 31)
@@ -343,7 +344,7 @@ class MembersSeeTests(TestCase):
         self.outsider = User.objects.create_user('out@example.com', None, first_name='Oz', is_parent=True)
         kid = User.objects.create_user(None, None, first_name='Kim', last_name='Park', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
         Link.objects.create(manager=self.parent, member=kid, role='parent', updated_at=timezone.now(), version=next_version())
-        self.league = League.objects.create(name='Westside Hoops', slug='westside')
+        self.league = League.objects.create(organization=Organization.objects.create(name='Westside Hoops'), name='Westside Hoops', slug='westside')
         self.league.admins.add(self.admin)
         season = self.league.seasons.create(name='Winter', start_date=date(2027, 1, 9), end_date=date(2027, 3, 20), age_cutoff=date(2026, 8, 31))
         division = season.divisions.create(name='U12')

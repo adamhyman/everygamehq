@@ -1,11 +1,13 @@
-// The Home page: a welcome, requests waiting for your answer and what else is new, your next week, and a way into each part of the
-// site.
+// The Home page: a welcome, requests waiting for your answer and what else is new, a card for you if you play and for
+// each of your children, a coach's day, your next week, and a way into each part of the site.
 import { Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import { hasRole, type ApiUser } from './api';
+import { CoachingDay } from './CoachingDay';
 import { EventList } from './EventList';
 import { NeedsYou } from './NotificationsScreen';
+import { PlayerCards } from './PlayerCards';
 import { hasSchedule } from './ScheduleScreen';
 import { Button, Card } from './ui';
 
@@ -19,7 +21,7 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
       key: 'teams',
       label: 'Teams',
       about: [
-        user.leaguesRun?.length && 'The leagues you run.',
+        user.organizationsRun?.length ? 'The organizations and leagues you run.' : user.leaguesRun?.length && 'The leagues you run.',
         coach ? 'The teams you coach or play on, with their rosters.' : 'Your teams and your children\'s, with their coaches and rosters.',
       ]
         .filter(Boolean)
@@ -70,6 +72,8 @@ export function HomeScreen({
         {user.firstName ? `Hi, ${user.firstName}` : 'Welcome'}
       </Text>
       <NeedsYou user={user} unread={unread} onUnreadChanged={onUnreadChanged} seeAll={() => open('notifications')} />
+      <PlayerCards user={user} goTo={goTo} />
+      {hasRole(user, 'coach') && <CoachingDay goTo={goTo} />}
       {hasSchedule(user) && (
         <Card title="Coming up">
           <EventList coach={hasRole(user, 'coach')} days={7} goTo={goTo} />

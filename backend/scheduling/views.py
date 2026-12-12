@@ -1,4 +1,5 @@
-"""Coaches' schedules: locations, weekly hours, holidays off, changes for single dates, and events."""
+"""Coaches' schedules: locations, weekly hours, holidays off, changes for single dates, and events, both coaches' own
+and organizations'."""
 
 import re
 from datetime import date, timedelta
@@ -11,7 +12,9 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts.models import Notification, check_timezone, link_name_taken, normalize_link_name
+from accounts.approvals import ask_about_event, end_event_asks
+from accounts.models import EventAsk, Notification, User, check_timezone, link_name_taken, normalize_link_name
+from accounts.profiles import parse_id
 
 from .coach_schedule import (
     check_times,
@@ -235,9 +238,9 @@ def location(request, location_id):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-def event_fields(request, data, event=None):
-    """Model fields for an event from the API's names. event is the one being changed, if any. Raises ValueError.
-    The link name (slug) is only changed when it's sent."""
+def event_basics(data, event=None):
+    """Model fields every event has, from the API's names: all but where it is and its time zone. event is the one
+    being changed, if any. Raises ValueError. The link name (slug) is only changed when it's sent."""
     fields = {}
     if 'slug' in data:
         try:
@@ -256,6 +259,22 @@ def event_fields(request, data, event=None):
     if not is_int(start) or not is_int(end):
         raise ValueError('Enter a start and end time.')
     check_times(start, end)
+    capacity = optional_count(data, 'capacity', 'The number of people')
+    reserved = optional_count(data, 'reserved', 'Reserved spots') or 0
+    if capacity is not None and reserved > capacity:
+        raise ValueError("Reserved spots can't be more than the number of people.")
+    min_age = optional_count(data, 'minAge', 'The youngest age')
+    max_age = optional_count(data, 'maxAge', 'The oldest age')
+    if min_age is not None and max_age is not None and min_age > max_age:
+        raise ValueError('The youngest age has to be at or below the oldest age.')
+    return fields | {'title': title, 'description': description, 'date': day, 'start': start, 'end': end,
+                     'capacity': capacity, 'reserved': reserved, 'min_age': min_age, 'max_age': max_age}
+
+
+def event_fields(request, data, event=None):
+    """Model fields for a coach's own event from the API's names. event is the one being changed, if any. Raises
+    ValueError."""
+    fields = event_basics(data, event)
     new_place = data.get('newLocation')
     if new_place is not None:
         # A place that isn't one of their locations yet. It's added to them when the event is saved.
@@ -274,20 +293,62 @@ def event_fields(request, data, event=None):
         found = CoachLocation.objects.filter(coach=request.user, pk=location_id if is_int(location_id) else 0, archived=False).first()
         if found is None:
             raise ValueError('Choose one of your locations, or add a place.')
-    capacity = optional_count(data, 'capacity', 'The number of people')
-    reserved = optional_count(data, 'reserved', 'Reserved spots') or 0
-    if capacity is not None and reserved > capacity:
-        raise ValueError("Reserved spots can't be more than the number of people.")
     # Blank, or the coach's own time zone, means the event follows the coach's.
     zone = check_timezone(data['timezone']) if data.get('timezone') else ''
     if zone == coaching_timezone(request.user):
         zone = ''
-    min_age = optional_count(data, 'minAge', 'The youngest age')
-    max_age = optional_count(data, 'maxAge', 'The oldest age')
-    if min_age is not None and max_age is not None and min_age > max_age:
-        raise ValueError('The youngest age has to be at or below the oldest age.')
-    return fields | {'title': title, 'description': description, 'date': day, 'start': start, 'end': end, 'timezone': zone, 'location': found,
-                     'capacity': capacity, 'reserved': reserved, 'min_age': min_age, 'max_age': max_age}
+    return fields | {'timezone': zone, 'location': found}
+
+
+def organization_event_fields(organization, data, event=None):
+    """Model fields for an organization's event, and the other coaches working it, from the API's names: the event's
+    own, plus locationId (one of the organization's locations), coachId (the coach running it), and otherCoachIds.
+    Coaches are from its staff, with coach accounts. Raises ValueError."""
+    fields = event_basics(data, event)
+    location_id = data.get('locationId')
+    found = CoachLocation.objects.filter(
+        organization=organization, pk=location_id if is_int(location_id) else 0, archived=False
+    ).first()
+    if found is None:
+        raise ValueError("Choose one of the organization's locations.")
+    # Blank, or the organization's own time zone, means the event follows the organization's.
+    zone = check_timezone(data['timezone']) if data.get('timezone') else ''
+    if zone == organization.timezone:
+        zone = ''
+    coaches = User.objects.filter(organization_staff__organization=organization, is_coach=True, is_active=True)
+    lead = coaches.filter(pk=parse_id(data.get('coachId'))).first()
+    if lead is None:
+        raise ValueError("Choose the coach running it from the organization's coaches.")
+    ids = data.get('otherCoachIds') or []
+    if not isinstance(ids, list) or not all(is_int(i) for i in ids):
+        raise ValueError('otherCoachIds must be a list of ids.')
+    wanted = set(ids) - {lead.pk}
+    others = list(coaches.filter(pk__in=wanted))
+    if len(others) != len(wanted):
+        raise ValueError("Choose the other coaches from the organization's coaches.")
+    return fields | {'timezone': zone, 'location': found, 'coach': lead}, others
+
+
+def save_organization_event(request, organization, fields, others, event=None):
+    """Adds or changes an organization's event, and tells coaches newly put on it. The event, or an error response
+    when its link name was taken a moment ago."""
+    before = set() if event is None else {event.coach_id, *event.other_coaches.values_list('pk', flat=True)}
+    try:
+        with transaction.atomic():
+            if event is None:
+                event = CoachEvent.objects.create(organization=organization, **fields)
+            else:
+                for name, value in fields.items():
+                    setattr(event, name, value)
+                event.save()
+            event.other_coaches.set(others)
+    except IntegrityError:
+        return None, error('That link name is taken. Try adding the year or the organization\'s name.')
+    added = ({fields['coach'].pk} | {u.pk for u in others}) - before - {request.user.pk}
+    Notification.objects.bulk_create([
+        Notification(user_id=pk, kind=Notification.Kind.ORGANIZATION_EVENT_COACHING, coach_event=event) for pk in added
+    ])
+    return event, None
 
 
 def optional_count(data, field, label):
@@ -337,7 +398,8 @@ def events(request):
     marked canceled. POST {title, description, date, start, end, timezone, locationId} adds an event; start and
     end are minutes after midnight, in timezone if it's somewhere else (left off: the coach's own). Instead of
     locationId, newLocation {name, address, sport} adds a place to the coach's locations for it; sport is one of
-    theirs, defaulting to their first."""
+    theirs, defaulting to their first. GET also lists the organizations' events they lead or help with: those have an
+    organization, and only its admins change them."""
     if request.method == 'POST':
         try:
             fields = event_fields(request, request.data)
@@ -353,7 +415,8 @@ def events(request):
         except IntegrityError:  # someone took the link name a moment ago
             return error('That link name is taken. Try adding the year or your name.')
         return Response(coach_event_json(event), status=status.HTTP_201_CREATED)
-    found = CoachEvent.objects.filter(coach=request.user).select_related('location')
+    # Also the organizations' events they work.
+    found = CoachEvent.objects.filter(CoachEvent.worked_by(request.user)).select_related('location', 'organization')
     if request.query_params.get('when') == 'past':
         found = found.filter(date__lt=date.today()).order_by('-date', '-start')
     elif request.query_params.get('when') == 'canceled':
@@ -378,10 +441,17 @@ def too_far(request, fields, leaving_out=None):
     return error(warning, status.HTTP_409_CONFLICT) if warning else None
 
 
+def find_run_event(request, event_id):
+    """The event, if the user runs it (see CoachEvent.runs), or None."""
+    found = CoachEvent.objects.filter(pk=event_id).select_related('location', 'organization').first()
+    return found if found is not None and found.runs(request.user) else None
+
+
 @api_view(['PUT', 'DELETE'])
-@coaches_only
 def event(request, event_id):
-    found = CoachEvent.objects.filter(coach=request.user, pk=event_id).select_related('location').first()
+    """PUT changes an event, with the same fields it was added with: a coach's own (see events), or an organization's
+    (see /api/organizations/<id>/events/), for its admins. DELETE removes one nobody ever signed up for."""
+    found = find_run_event(request, event_id)
     if found is None:
         return error('No such event.', status.HTTP_404_NOT_FOUND)
     if request.method == 'DELETE':
@@ -395,6 +465,13 @@ def event(request, event_id):
         return Response(status=status.HTTP_204_NO_CONTENT)
     if found.canceled:
         return error('This event is canceled. Put it back on to change it.')
+    if found.organization_id:
+        try:
+            fields, others = organization_event_fields(found.organization, request.data, found)
+        except ValueError as e:
+            return error(str(e))
+        found, refused = save_organization_event(request, found.organization, fields, others, found)
+        return refused or Response(coach_event_json(found))
     try:
         fields = event_fields(request, request.data, found)
     except ValueError as e:
@@ -424,11 +501,10 @@ def tell_signed_up(event, kind, actor):
 
 
 @api_view(['POST'])
-@coaches_only
 def cancel_event(request, event_id):
     """Cancels an event: it stays on everyone's calendars, marked canceled, and its time is free again. Everyone signed
     up keeps their spot on the list, so the coach knows who to refund, and is told if it hasn't happened yet."""
-    found = CoachEvent.objects.filter(coach=request.user, pk=event_id).select_related('location').first()
+    found = find_run_event(request, event_id)
     if found is None:
         return error('No such event.', status.HTTP_404_NOT_FOUND)
     if found.canceled:
@@ -441,10 +517,9 @@ def cancel_event(request, event_id):
 
 
 @api_view(['POST'])
-@coaches_only
 def restore_event(request, event_id):
     """Puts a canceled event back on, with the same people signed up, and tells them if it hasn't happened yet."""
-    found = CoachEvent.objects.filter(coach=request.user, pk=event_id).select_related('location').first()
+    found = find_run_event(request, event_id)
     if found is None:
         return error('No such event.', status.HTTP_404_NOT_FOUND)
     if not found.canceled:
@@ -457,20 +532,21 @@ def restore_event(request, event_id):
 
 
 def event_page_json(event, user):
-    """What the event's sign-up page shows. With a user, also who they can sign up and whether they are, and for the
-    event's coach, everyone who's signed up."""
+    """What the event's sign-up page shows. With a user, also who they can sign up and whether they are, and for
+    whoever runs it (see CoachEvent.runs) and the coaches working it, everyone who's signed up."""
     all_signups = list(event.signups.select_related('person', 'signed_up_by'))
     signups = {s.person_id: s.id for s in all_signups}
     data = event.to_json(taken=len(signups)) | {
         'coachName': event.coach.full_name or 'Your coach',
         'past': event.date < date.today(),
-        # Its coach can edit it from the page.
-        'youRun': user.is_authenticated and user.id == event.coach_id,
+        # Whoever runs it can edit it from the page.
+        'youRun': event.runs(user),
     }
-    if data['youRun']:
+    if data['youRun'] or event.works(user):
         data['signups'] = [s.to_json() for s in all_signups]
         data |= coach_extras(event, all_signups)
     if user.is_authenticated:
+        asked = not user.answers_for_self and event.asks.filter(youth=user, status=EventAsk.Status.PENDING).exists()
         data['people'] = [
             {
                 'id': person.id,
@@ -480,6 +556,8 @@ def event_page_json(event, user):
                 'signupId': signups.get(person.id),
                 # A youth whose parents haven't let them sign up themselves.
                 'askParent': person == user and not user.answers_for_self,
+                # They asked, and are waiting for a parent.
+                'asked': person == user and asked,
             }
             for person in sign_up_people(user)
         ]
@@ -506,11 +584,38 @@ def event_page_by_slug(request, slug):
     return Response(event_page_json(found, request.user))
 
 
+def check_sign_up(event, person, confirm_age):
+    """Raises ValueError if the person can't go to the event: it's canceled, over, or full, they're already signed up,
+    or they're outside its ages. confirm_age says they'll fit its ages, when we don't know their date of birth."""
+    name = person.first_name or 'They'
+    if event.canceled:
+        raise ValueError('This event was canceled.')
+    if event.date < date.today():
+        raise ValueError('This event has already happened.')
+    if event.signups.filter(person=person).exists():
+        raise ValueError(f'{name} is already signed up.')
+    if event.min_age is not None or event.max_age is not None:
+        if person.birth_date:
+            age = age_on(person.birth_date, event.date)
+            if not fits_ages(event, age):
+                raise ValueError(f"{name} will be {age}, and this event is for {ages_label(event)}.")
+        elif not confirm_age:
+            raise ValueError(f'Confirm that {name} will be {ages_label(event)} on the day.')
+    if event.available(event.signups.count()) == 0:
+        raise ValueError('This event is full.')
+
+
+def sign_up(event, person, by, confirm_age):
+    """Signs the person up for the event, which the caller has locked. Raises ValueError if they can't go."""
+    check_sign_up(event, person, confirm_age)
+    EventSignup.objects.create(event=event, person=person, signed_up_by=by)
+
+
 @api_view(['POST'])
 def event_signups(request, event_id):
     """POST {personId, confirmAge} signs up you (if you're a player) or a youth player you're a parent of. A youth signs up themselves
     only if their parents let them (canRsvp). confirmAge is needed for an event with ages when the person has no date
-    of birth."""
+    of birth. Settles the person asking their parents to sign them up."""
     with transaction.atomic():
         # Locked, so two people can't both take the last spot.
         found = CoachEvent.objects.select_for_update().filter(pk=event_id).first()
@@ -523,24 +628,34 @@ def event_signups(request, event_id):
             return error('You can only sign up yourself or your children.', status.HTTP_403_FORBIDDEN)
         if person == request.user and not person.answers_for_self:
             return error('Ask a parent to sign you up.', status.HTTP_403_FORBIDDEN)
-        name = person.first_name or 'They'
-        if found.canceled:
-            return error('This event was canceled.')
-        if found.date < date.today():
-            return error('This event has already happened.')
-        if found.signups.filter(person=person).exists():
-            return error(f'{name} is already signed up.')
-        if found.min_age is not None or found.max_age is not None:
-            if person.birth_date:
-                age = age_on(person.birth_date, found.date)
-                if not fits_ages(found, age):
-                    return error(f"{name} will be {age}, and this event is for {ages_label(found)}.")
-            elif request.data.get('confirmAge') is not True:
-                return error(f'Confirm that {name} will be {ages_label(found)} on the day.')
-        if found.available(found.signups.count()) == 0:
-            return error('This event is full.')
-        EventSignup.objects.create(event=found, person=person, signed_up_by=request.user)
+        try:
+            sign_up(found, person, request.user, request.data.get('confirmAge') is True)
+        except ValueError as e:
+            return error(str(e))
+        end_event_asks(EventAsk.Status.ANSWERED, request.user, person, coach_event=found)
     return Response(event_page_json(found, request.user), status=status.HTTP_201_CREATED)
+
+
+@api_view(['PUT', 'DELETE'])
+def ask(request, event_id):
+    """For a youth whose parents sign them up: PUT asks their parents to sign them up for the event. DELETE takes it
+    back. Their parents approve or decline it from their notifications."""
+    found = CoachEvent.objects.filter(pk=event_id).select_related('location', 'coach').first()
+    if found is None:
+        return error('No such event.', status.HTTP_404_NOT_FOUND)
+    youth = request.user
+    if youth.answers_for_self:
+        return error('You can sign yourself up.')
+    if request.method == 'DELETE':
+        end_event_asks(EventAsk.Status.CANCELED, youth, youth, coach_event=found)
+        return Response(event_page_json(found, youth))
+    try:
+        # Their parent confirms their age fits when approving, if we don't know their date of birth.
+        check_sign_up(found, youth, confirm_age=True)
+        ask_about_event(youth, coach_event=found)
+    except ValueError as e:
+        return error(str(e))
+    return Response(event_page_json(found, youth))
 
 
 @api_view(['GET'])
@@ -572,17 +687,17 @@ def my_schedule(request):
 
 @api_view(['DELETE'])
 def event_signup(request, event_id, signup_id):
-    """Cancels a signup. The event's coach, whoever signed them up, the person, or their parents can, but a youth
-    only if their parents let them sign up themselves. It's kept as a CanceledSignup for the coach, who's told unless
-    they removed them."""
-    found = EventSignup.objects.filter(pk=signup_id, event_id=event_id).select_related('event', 'person').first()
+    """Cancels a signup. Whoever runs the event (see CoachEvent.runs), whoever signed them up, the person, or their
+    parents can, but a youth only if their parents let them sign up themselves. It's kept as a CanceledSignup for the
+    event's coach, who's told unless they removed them, and for an organization's event, its admins too."""
+    found = EventSignup.objects.filter(pk=signup_id, event_id=event_id).select_related('event__organization', 'person').first()
+    runs = found is not None and found.event.runs(request.user)
     allowed = found is not None and (
-        request.user.id in (found.event.coach_id, found.signed_up_by_id, found.person_id)
-        or found.person in family(request.user)
+        runs or request.user.id in (found.signed_up_by_id, found.person_id) or found.person in family(request.user)
     )
     if not allowed:
         return error('No such signup.', status.HTTP_404_NOT_FOUND)
-    if request.user.id not in (found.event.coach_id, found.signed_up_by_id) and not request.user.answers_for_self:
+    if not runs and request.user.id != found.signed_up_by_id and not request.user.answers_for_self:
         return error('Ask a parent to cancel your spot.', status.HTTP_403_FORBIDDEN)
     with transaction.atomic():
         record = CanceledSignup.objects.create(
@@ -590,9 +705,12 @@ def event_signup(request, event_id, signup_id):
             signed_up_at=found.created_at, canceled_by=request.user,
         )
         found.delete()
-        if request.user.id != found.event.coach_id:
-            Notification.objects.create(
-                user_id=found.event.coach_id, kind=Notification.Kind.EVENT_SIGNUP_CANCELED,
-                coach_event=found.event, canceled_signup=record,
-            )
+        event = found.event
+        told = {event.coach_id}
+        if event.organization_id:
+            told |= set(event.organization.staff.filter(role='admin').values_list('user_id', flat=True))
+        Notification.objects.bulk_create([
+            Notification(user_id=pk, kind=Notification.Kind.EVENT_SIGNUP_CANCELED, coach_event=event, canceled_signup=record)
+            for pk in told - {request.user.id}
+        ])
     return Response(status=status.HTTP_204_NO_CONTENT)

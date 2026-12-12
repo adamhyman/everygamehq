@@ -1,6 +1,7 @@
 // A team's schedule, on its page: practices, games, and other events. Families answer whether their player is
 // coming; whoever keeps the schedule (its coaches and manager) adds, changes, and cancels events and sees every
-// player's answer. The team is told about new events, changes to when or where, and cancellations.
+// player's answer. The team is told about new events, changes to when or where, and cancellations. Each event also has
+// a page of its own, /team-event/<id>, with the same answers and changes.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
@@ -9,6 +10,8 @@ import {
   api,
   ApiError,
   fullName,
+  teamEventPath,
+  teamPath,
   RSVP_ANSWERS,
   showDate,
   teamEventName,
@@ -21,7 +24,7 @@ import {
   type TeamEventKind,
   type TeamSchedule as Schedule,
 } from './api';
-import { longDate, MapLinks, parseTime, timeLabel } from './CoachScheduleScreen';
+import { longDate, MapLinks, parseTime, timeLabel, todayIso } from './CoachScheduleScreen';
 import { zoneName, zoneNote } from './timezones';
 import { Button, Card, Choice, confirm, EventZoneField, Field, Message, TimeZoneField } from './ui';
 
@@ -267,28 +270,53 @@ function TeamZone({ teamId, zone, onSaved }: { teamId: number; zone: string; onS
 }
 
 // zoneInSettings: where the team plays is changed in its Settings tab (a coach's own team), not here.
-export function TeamSchedule({ teamId, zoneInSettings = false }: { teamId: number; zoneInSettings?: boolean }) {
+/** A team event's page: the event, as the team's schedule shows it, with a link back to its team. */
+export function TeamEventScreen({ id, goTo }: { id: number; goTo: (path: string) => void }) {
+  return (
+    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
+      <TeamSchedule eventId={id} goTo={goTo} />
+    </View>
+  );
+}
+
+// teamId: the team's whole schedule. eventId instead: only that event, for its own page, with whose it is. goTo opens
+// an event's page from its name.
+export function TeamSchedule({
+  teamId,
+  eventId,
+  zoneInSettings = false,
+  goTo,
+}: {
+  teamId?: number;
+  eventId?: number;
+  zoneInSettings?: boolean;
+  goTo?: (path: string) => void;
+}) {
   const { t } = useTheme();
+  const single = eventId !== undefined;
   const [past, setPast] = useState(false);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   // The event being edited, or 'new' while adding one.
   const [editing, setEditing] = useState<number | 'new' | null>(null);
-  // The event whose answers are open.
-  const [showing, setShowing] = useState<number | null>(null);
+  // The event whose answers are open. On an event's own page, they start open.
+  const [showing, setShowing] = useState<number | null>(eventId ?? null);
   const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
+  // The whole schedule, or the one event, as it is now.
+  const fetch = () => (single ? api.teamEvent(eventId) : api.teamSchedule(teamId!, past));
+
   useEffect(() => {
     setSchedule(null);
-    api.teamSchedule(teamId, past).then(setSchedule, (e) => setNote({ text: errorText(e), kind: 'error' }));
-  }, [teamId, past]);
+    fetch().then(setSchedule, (e) => setNote({ text: errorText(e), kind: 'error' }));
+  }, [teamId, eventId, past]);
 
   const run = async (key: string, action: () => Promise<Schedule>, done?: string) => {
     setBusy(key);
     setNote(null);
     try {
-      const next = await action();
-      // Changes answer with the upcoming events.
+      // Changes answer with the team's upcoming events, so an event's own page loads it again.
+      const next = single ? (await action(), await fetch()) : await action();
       setPast(false);
       setSchedule(next);
       if (done) setNote({ text: done, kind: 'success' });
@@ -304,24 +332,42 @@ export function TeamSchedule({ teamId, zoneInSettings = false }: { teamId: numbe
     run(`cancel-${e.id}`, () => api.cancelTeamEvent(e.id), 'Canceled. The team has been told.');
   };
 
-  const saved = (next: Schedule, message: string) => {
+  const saved = async (next: Schedule, message: string) => {
     setEditing(null);
     setPast(false);
-    setSchedule(next);
+    setSchedule(single ? await fetch().catch(() => next) : next);
     setNote({ text: message, kind: 'success' });
   };
 
   const answerLabel = (answer: string | null) => RSVP_ANSWERS.find((a) => a.key === answer)?.label ?? 'No answer';
   const row = { paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 4 };
 
-  const card = (e: TeamEvent) => {
-    const upcoming = !past && !e.canceled && !schedule!.archived;
+  const card = (e: TeamEvent, i: number) => {
+    const upcoming = !(single ? e.date < todayIso() : past) && !e.canceled && !schedule!.archived;
     const { going, maybe, not_going: notGoing, none } = e.counts;
+    const name = (
+      <Text style={{ color: t.heading, fontWeight: '700', fontSize: single ? 22 : 16, textDecorationLine: e.canceled ? 'line-through' : 'none' }}>
+        {teamEventName(e)}
+      </Text>
+    );
     return (
-      <View key={e.id} style={[row, e.canceled && { opacity: 0.6 }]}>
-        <Text style={{ color: t.heading, fontWeight: '700', fontSize: 16, textDecorationLine: e.canceled ? 'line-through' : 'none' }}>
-          {teamEventName(e)}
-        </Text>
+      <View key={e.id} style={[row, single && i === 0 && { borderTopWidth: 0, paddingTop: 0 }, e.canceled && { opacity: 0.6 }]}>
+        {single && schedule!.team && (
+          <Text
+            accessibilityRole="link"
+            style={{ color: t.accent, fontWeight: '600' }}
+            onPress={() => goTo?.(teamPath(schedule!.team!.id))}
+          >
+            {schedule!.team.name}
+          </Text>
+        )}
+        {!single && goTo ? (
+          <Pressable onPress={() => goTo(teamEventPath(e.id))} accessibilityRole="link">
+            {name}
+          </Pressable>
+        ) : (
+          name
+        )}
         {e.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled</Text>}
         <Text style={{ color: t.text }}>
           {longDate(e.date)}, {timeLabel(e.start)} – {timeLabel(e.end)}
@@ -336,13 +382,37 @@ export function TeamSchedule({ teamId, zoneInSettings = false }: { teamId: numbe
 
         {upcoming &&
           e.yours.map((y) => (
-            <View key={y.player.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 4 }}>
-              <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 12 }}>{y.player.firstName}:</Text>
-              <Choice<RsvpAnswer | ''>
-                options={RSVP_ANSWERS}
-                value={y.answer ?? ''}
-                onChange={(answer) => answer && run(`rsvp-${e.id}-${y.player.id}`, () => api.rsvp(e.id, y.player.id, answer))}
-              />
+            <View key={y.player.id} style={{ marginTop: 4 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 12 }}>{y.player.firstName}:</Text>
+                <Choice<RsvpAnswer | ''>
+                  options={RSVP_ANSWERS}
+                  // A youth whose parents answer for them sees what they asked for, while they wait.
+                  value={y.asked ?? y.answer ?? ''}
+                  onChange={(answer) =>
+                    answer &&
+                    (y.askParent
+                      ? answer !== y.asked && run(`rsvp-${e.id}-${y.player.id}`, () => api.askRsvp(e.id, answer), 'Asked your parents. You\'ll hear when they answer.')
+                      : run(`rsvp-${e.id}-${y.player.id}`, () => api.rsvp(e.id, y.player.id, answer)))
+                  }
+                />
+              </View>
+              {y.askParent &&
+                (y.asked ? (
+                  <Text style={{ color: t.muted, fontSize: 13 }}>
+                    Waiting for a parent to OK "{answerLabel(y.asked)}"
+                    {y.answer ? ` (now: ${answerLabel(y.answer)})` : ''}.{' '}
+                    <Text
+                      style={{ color: t.accent, fontWeight: '600' }}
+                      accessibilityRole="link"
+                      onPress={() => run(`rsvp-${e.id}-${y.player.id}`, () => api.takeBackRsvpAsk(e.id))}
+                    >
+                      Take it back
+                    </Text>
+                  </Text>
+                ) : (
+                  <Text style={{ color: t.muted, fontSize: 13 }}>Your parents answer for you. Pick one to ask them.</Text>
+                ))}
             </View>
           ))}
         {!e.canceled && (
@@ -368,7 +438,7 @@ export function TeamSchedule({ teamId, zoneInSettings = false }: { teamId: numbe
           ))}
         {editing === e.id && (
           <EventForm
-            teamId={teamId}
+            teamId={schedule!.team?.id ?? teamId!}
             teamZone={schedule!.timezone}
             event={e}
             places={schedule?.places ?? []}
@@ -379,6 +449,15 @@ export function TeamSchedule({ teamId, zoneInSettings = false }: { teamId: numbe
       </View>
     );
   };
+
+  if (single) {
+    return (
+      <Card>
+        {note && <Message text={note.text} kind={note.kind} />}
+        {schedule ? schedule.events.map(card) : !note && <ActivityIndicator />}
+      </Card>
+    );
+  }
 
   return (
     <Card title="Schedule">
@@ -398,10 +477,10 @@ export function TeamSchedule({ teamId, zoneInSettings = false }: { teamId: numbe
         (zoneInSettings ? (
           <Text style={{ color: t.mutedStrong, marginBottom: 8 }}>The team plays in {zoneName(schedule.timezone)}. You can change it in Settings.</Text>
         ) : (
-          <TeamZone teamId={teamId} zone={schedule.timezone} onSaved={(next) => saved(next, `Saved. Times are in ${zoneName(next.timezone)}.`)} />
+          <TeamZone teamId={teamId!} zone={schedule.timezone} onSaved={(next) => saved(next, `Saved. Times are in ${zoneName(next.timezone)}.`)} />
         ))}
       {editing === 'new' && schedule && (
-        <EventForm teamId={teamId} teamZone={schedule.timezone} places={schedule.places ?? []} onSaved={saved} onCancel={() => setEditing(null)} />
+        <EventForm teamId={teamId!} teamZone={schedule.timezone} places={schedule.places ?? []} onSaved={saved} onCancel={() => setEditing(null)} />
       )}
       {!schedule ? (
         <ActivityIndicator />
