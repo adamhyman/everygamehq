@@ -989,6 +989,12 @@ export function divisionRange(method: DivisionMethod, season: Pick<Season, 'ageC
 
 // sport is the one they coach there: one of the coach's sports.
 // color is how its times show on the coach's hours, like #2a78d6.
+// Where something is on the map.
+export type MapPoint = { latitude: number; longitude: number };
+
+// A place or address matching what someone typed: main is its name or street address, secondary the rest.
+export type PlaceSuggestion = { placeId: string; text: string; main: string; secondary: string | null };
+
 export type CoachLocation = { id: number; name: string; address: string; sport: Sport; color: string; archived: boolean };
 
 export type CoachEvent = {
@@ -1053,7 +1059,7 @@ export type EventFields = Pick<
   'title' | 'slug' | 'description' | 'date' | 'start' | 'end' | 'capacity' | 'reserved' | 'minAge' | 'maxAge'
 > & { timezone: string | null; travelOk?: boolean } &
   // One of the coach's locations, or a new place, which is added to their locations.
-  ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport } });
+  ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport } & Partial<MapPoint> });
 
 // An organization's event: at one of its locations, run by one of its coaches, with others helping.
 export type OrganizationEventFields = EventFields & { locationId: number; coachId: number; otherCoachIds: number[] };
@@ -1201,10 +1207,31 @@ export const api = {
   setDateHours: (date: string, ranges: Ranges) => call<CalendarDay>(`/api/coach-schedule/dates/${date}/`, { ranges }, 'PUT'),
   clearDateHours: (date: string) => call<CalendarDay>(`/api/coach-schedule/dates/${date}/`, undefined, 'DELETE'),
   locations: () => call<CoachLocation[]>('/api/locations/'),
-  addLocation: (name: string, address: string, sport: Sport, color: string) =>
-    call<CoachLocation>('/api/locations/', { name, address, sport, color }),
-  editLocation: (id: number, name: string, address: string, sport: Sport, color: string) =>
-    call<CoachLocation>(`/api/locations/${id}/`, { name, address, sport, color }, 'PUT'),
+  // Google Maps' driving time between each pair of your locations with addresses, as [locationId, locationId, minutes].
+  // available is false when the server can't ask Google Maps.
+  // Places and addresses matching what's typed, from Google Maps, and the full address of the one picked with where it
+  // is. Both carry the same session token, so Google bills the typing and the pick as one lookup. available is false
+  // without Google Maps. Suggestions favor places near your locations (or organizationId's, when adding one for it), or
+  // with none on the map, in region, a country like US.
+  placeSuggestions: (input: string, session: string, region: string | null, organizationId?: number) =>
+    call<{ available: boolean; suggestions: PlaceSuggestion[] }>(
+      `/api/places/autocomplete/?${new URLSearchParams({
+        input,
+        session,
+        ...(region && { region }),
+        ...(organizationId && { organization: String(organizationId) }),
+      })}`,
+    ),
+  placeAddress: (placeId: string, session: string) =>
+    call<{ address: string; latitude: number | null; longitude: number | null }>(
+      `/api/places/${encodeURIComponent(placeId)}/?session=${encodeURIComponent(session)}`,
+    ),
+  travelSuggestions: () => call<{ available: boolean; suggestions: [number, number, number][] }>('/api/locations/travel-suggestions/'),
+  // point: where an address picked from Google Maps' suggestions is, saved with it.
+  addLocation: (name: string, address: string, sport: Sport, color: string, point?: MapPoint | null) =>
+    call<CoachLocation>('/api/locations/', { name, address, sport, color, ...point }),
+  editLocation: (id: number, name: string, address: string, sport: Sport, color: string, point?: MapPoint | null) =>
+    call<CoachLocation>(`/api/locations/${id}/`, { name, address, sport, color, ...point }, 'PUT'),
   removeLocation: (id: number) => call<void>(`/api/locations/${id}/`, undefined, 'DELETE'),
   league: (slug: string) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`),
   updateLeague: (slug: string, settings: LeagueSettings) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`, settings, 'PUT'),
@@ -1285,10 +1312,10 @@ export const api = {
   changeOrganizationStaff: (staffId: number, role: OrganizationRole) => call<Organization>(`/api/organization-staff/${staffId}/`, { role }, 'PUT'),
   removeOrganizationStaff: (staffId: number) => call<Organization>(`/api/organization-staff/${staffId}/`, undefined, 'DELETE'),
   organizationLocations: (id: number) => call<CoachLocation[]>(`/api/organizations/${id}/locations/`),
-  addOrganizationLocation: (id: number, name: string, address: string, sport: Sport) =>
-    call<CoachLocation>(`/api/organizations/${id}/locations/`, { name, address, sport }),
-  editOrganizationLocation: (locationId: number, name: string, address: string, sport: Sport) =>
-    call<CoachLocation>(`/api/organization-locations/${locationId}/`, { name, address, sport }, 'PUT'),
+  addOrganizationLocation: (id: number, name: string, address: string, sport: Sport, point?: MapPoint | null) =>
+    call<CoachLocation>(`/api/organizations/${id}/locations/`, { name, address, sport, ...point }),
+  editOrganizationLocation: (locationId: number, name: string, address: string, sport: Sport, point?: MapPoint | null) =>
+    call<CoachLocation>(`/api/organization-locations/${locationId}/`, { name, address, sport, ...point }, 'PUT'),
   removeOrganizationLocation: (locationId: number) => call<void>(`/api/organization-locations/${locationId}/`, undefined, 'DELETE'),
   // Its events from today on, or the past ones or canceled ones, newest first. Changed with editEvent and the rest.
   organizationEvents: (id: number, when?: 'past' | 'canceled') =>

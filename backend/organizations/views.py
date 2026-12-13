@@ -22,6 +22,7 @@ from scheduling.views import (
     organization_event_fields,
     parse_date,
     save_organization_event,
+    set_address,
     text_field,
 )
 from teams.models import Team, TeamStaff
@@ -229,20 +230,22 @@ def organization_by_slug(request, slug):
 
 @api_view(['GET', 'POST'])
 def organization_locations(request, organization_id):
-    """GET, for its admins: its locations (?all=1 includes removed ones). POST {name, address, sport, color} adds one,
-    where its events can be. color is like #2a78d6; without it, one its other locations aren't using is picked."""
+    """GET, for its admins: its locations (?all=1 includes removed ones). POST {name, address, latitude, longitude,
+    sport, color} adds one, where its events can be; latitude and longitude are only for an address picked from Google
+    Maps' suggestions. color is like #2a78d6; without it, one its other locations aren't using is picked."""
     found, refused = find_run(request, organization_id, 'change its locations')
     if refused:
         return refused
     if request.method == 'POST':
+        location = CoachLocation(organization=found)
         try:
-            name = text_field(request.data, 'name', 100, required=True)
-            address = text_field(request.data, 'address', 200)
-            sport = location_sport(request.data)
-            color = location_color(request.data) or CoachLocation.next_color(organization=found)
+            location.name = text_field(request.data, 'name', 100, required=True)
+            set_address(location, request.data)
+            location.sport = location_sport(request.data)
+            location.color = location_color(request.data) or CoachLocation.next_color(organization=found)
         except ValueError as e:
             return error(str(e))
-        location = CoachLocation.objects.create(organization=found, name=name, address=address, sport=sport, color=color)
+        location.save()
         return Response(location.to_json(), status=status.HTTP_201_CREATED)
     places = found.locations.order_by('name')
     if request.query_params.get('all') != '1':
@@ -260,7 +263,7 @@ def location_sport(data, current=None):
 
 @api_view(['PUT', 'DELETE'])
 def organization_location(request, location_id):
-    """PUT {name, address, sport, color}, for the organization's admins, changes one of its locations; sport and color
+    """PUT {name, address, latitude, longitude, sport, color}, for the organization's admins, changes one of its locations; sport and color
     are kept when they aren't sent. DELETE removes it: events there keep it."""
     found = CoachLocation.objects.filter(pk=location_id, organization__isnull=False, archived=False).select_related('organization').first()
     if found is None or not found.organization.is_admin(request.user):
@@ -271,7 +274,7 @@ def organization_location(request, location_id):
         return Response(status=status.HTTP_204_NO_CONTENT)
     try:
         found.name = text_field(request.data, 'name', 100, required=True)
-        found.address = text_field(request.data, 'address', 200)
+        set_address(found, request.data)
         found.sport = location_sport(request.data, found.sport)
         found.color = location_color(request.data, found.color)
     except ValueError as e:

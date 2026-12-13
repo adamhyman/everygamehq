@@ -26,7 +26,7 @@ import {
 } from './api';
 import { longDate, MapLinks, parseTime, timeLabel, todayIso } from './CoachScheduleScreen';
 import { zoneName, zoneNote } from './timezones';
-import { Button, Card, Choice, confirm, EventZoneField, Field, Message, TimeZoneField } from './ui';
+import { AddressField, Button, Card, Choice, confirm, EventZoneField, Field, Message, TimeZoneField } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -195,7 +195,13 @@ function EventForm({
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
           <Field label="Place" value={locationName} onChangeText={setLocationName} maxLength={100} placeholder="Lincoln Gym" />
-          <Field label="Address" value={address} onChangeText={setAddress} maxLength={200} placeholder="123 Main St" />
+          <AddressField
+            label="Address"
+            value={address}
+            onChangeText={setAddress}
+            onName={(found) => !locationName.trim() && setLocationName(found)}
+            placeholder="123 Main St"
+          />
         </View>
       )}
       <Field label="Notes (optional)" value={notes} onChangeText={setNotes} multiline numberOfLines={3} maxLength={2000} placeholder="Wear white jerseys." />

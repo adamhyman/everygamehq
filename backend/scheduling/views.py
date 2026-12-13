@@ -16,6 +16,7 @@ from accounts.approvals import ask_about_event, end_event_asks
 from accounts.models import EventAsk, Notification, User, check_timezone, link_name_taken, normalize_link_name
 from accounts.profiles import parse_id
 
+from . import directions
 from .coach_schedule import (
     check_times,
     calendar,
@@ -164,6 +165,22 @@ def text_field(data, field, max_length, required=False):
     return value
 
 
+def set_address(location, data):
+    """Sets a location's address from the API's address, with where it is on the map when latitude and longitude are
+    sent (an address picked from Google Maps' suggestions). A different address without them clears the map point, so
+    it never belongs to another address. Raises ValueError."""
+    address = text_field(data, 'address', 200)
+    latitude, longitude = data.get('latitude'), data.get('longitude')
+    if latitude is not None or longitude is not None:
+        numbers = all(isinstance(n, (int, float)) and not isinstance(n, bool) for n in (latitude, longitude))
+        if not numbers or not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            raise ValueError('latitude and longitude must be numbers on the map.')
+        location.latitude, location.longitude = float(latitude), float(longitude)
+    elif address != location.address:
+        location.latitude = location.longitude = None
+    location.address = address
+
+
 def location_sport(data, coach, current=None):
     """The sport a location is for: one of the coach's sports (see User.active_sports). Without the multi-sport beta
     that's always basketball. Unchanged when it isn't sent. Raises ValueError."""
@@ -186,18 +203,19 @@ def location_color(data, current=None):
 @api_view(['GET', 'POST'])
 @coaches_only
 def locations(request):
-    """GET the coach's locations (?all=1 includes removed ones). POST {name, address, sport, color} adds one; sport is
-    one of the coach's sports, and defaults to their first. color is like #2a78d6; without it, one they aren't using
-    is picked."""
+    """GET the coach's locations (?all=1 includes removed ones). POST {name, address, latitude, longitude, sport, color}
+    adds one; latitude and longitude are only for an address picked from Google Maps' suggestions. sport is one of the
+    coach's sports, and defaults to their first. color is like #2a78d6; without it, one they aren't using is picked."""
     if request.method == 'POST':
+        location = CoachLocation(coach=request.user)
         try:
-            name = text_field(request.data, 'name', 100, required=True)
-            address = text_field(request.data, 'address', 200)
-            sport = location_sport(request.data, request.user)
-            color = location_color(request.data) or CoachLocation.next_color(request.user)
+            location.name = text_field(request.data, 'name', 100, required=True)
+            set_address(location, request.data)
+            location.sport = location_sport(request.data, request.user)
+            location.color = location_color(request.data) or CoachLocation.next_color(request.user)
         except ValueError as e:
             return error(str(e))
-        location = CoachLocation.objects.create(coach=request.user, name=name, address=address, sport=sport, color=color)
+        location.save()
         return Response(location.to_json(), status=status.HTTP_201_CREATED)
     found = CoachLocation.objects.filter(coach=request.user).order_by('name')
     if request.query_params.get('all') != '1':
@@ -205,18 +223,28 @@ def locations(request):
     return Response([location.to_json() for location in found])
 
 
+@api_view(['GET'])
+@coaches_only
+def travel_suggestions(request):
+    """{available, suggestions}: Google Maps' driving time between each pair of the coach's locations with addresses,
+    as [[locationId, locationId, minutes]] like saved travel times, rounded up to 5 minutes. available is false when
+    the server has no Google Maps key, and then there are none."""
+    places = CoachLocation.objects.filter(coach=request.user, archived=False)
+    return Response({'available': directions.available(), 'suggestions': directions.suggestions(places)})
+
+
 @api_view(['PUT', 'DELETE'])
 @coaches_only
 def location(request, location_id):
-    """PUT {name, address, sport, color} changes a location; sport and color are kept when they aren't sent. DELETE
-    removes it: events there keep it, but hours there are taken off the coach's schedule."""
+    """PUT {name, address, latitude, longitude, sport, color} changes a location; sport and color are kept when they
+    aren't sent. DELETE removes it: events there keep it, but hours there are taken off the coach's schedule."""
     found = CoachLocation.objects.filter(coach=request.user, pk=location_id, archived=False).first()
     if found is None:
         return error('No such location.', status.HTTP_404_NOT_FOUND)
     if request.method == 'PUT':
         try:
             found.name = text_field(request.data, 'name', 100, required=True)
-            found.address = text_field(request.data, 'address', 200)
+            set_address(found, request.data)
             found.sport = location_sport(request.data, request.user, found.sport)
             found.color = location_color(request.data, found.color)
         except ValueError as e:
@@ -280,14 +308,12 @@ def event_fields(request, data, event=None):
         # A place that isn't one of their locations yet. It's added to them when the event is saved.
         if not isinstance(new_place, dict):
             raise ValueError("Enter the place's name and address.")
-        name = text_field(new_place, 'name', 100)
-        address = text_field(new_place, 'address', 200)
-        if not name or not address:
+        found = CoachLocation(coach=request.user, name=text_field(new_place, 'name', 100))
+        set_address(found, new_place)
+        if not found.name or not found.address:
             raise ValueError("Enter the place's name and address.")
-        found = CoachLocation(
-            coach=request.user, name=name, address=address, sport=location_sport(new_place, request.user),
-            color=CoachLocation.next_color(request.user),
-        )
+        found.sport = location_sport(new_place, request.user)
+        found.color = CoachLocation.next_color(request.user)
     else:
         location_id = data.get('locationId')
         found = CoachLocation.objects.filter(coach=request.user, pk=location_id if is_int(location_id) else 0, archived=False).first()

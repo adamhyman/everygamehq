@@ -18,6 +18,7 @@ import {
   type ApiUser,
   type CoachEvent,
   type CoachLocation,
+  type MapPoint,
   type Organization,
   type OrganizationRole,
   type OrganizationStaff,
@@ -25,7 +26,7 @@ import {
 import { cancelOrDelete, EventForm, longDate } from './CoachScheduleScreen';
 import { RunEventDetails } from './EventList';
 import { GroupPhoto } from './ProfilePhoto';
-import { Button, Card, Choice, confirm, Field, Message, NameLink, TimeZoneField } from './ui';
+import { AddressField, Button, Card, Choice, confirm, Field, Message, NameLink, TimeZoneField } from './ui';
 
 const SPORT_OPTIONS = (Object.keys(SPORTS) as Sport[]).map((key) => ({ key, label: SPORTS[key].name }));
 
@@ -162,6 +163,8 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
+  // Where the address is, when it was picked from Google Maps' suggestions.
+  const [point, setPoint] = useState<MapPoint | null>(null);
   const [sport, setSport] = useState<Sport>('basketball');
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
@@ -170,6 +173,7 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
     setEditing(place === 'new' ? 'new' : place.id);
     setName(place === 'new' ? '' : place.name);
     setAddress(place === 'new' ? '' : place.address);
+    setPoint(null);
     setSport(place === 'new' ? 'basketball' : place.sport);
     setNote(null);
   };
@@ -178,8 +182,8 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
     setBusy(true);
     setNote(null);
     try {
-      if (editing === 'new') await api.addOrganizationLocation(org.id, name, address, sport);
-      else await api.editOrganizationLocation(editing!, name, address, sport);
+      if (editing === 'new') await api.addOrganizationLocation(org.id, name, address, sport, point);
+      else await api.editOrganizationLocation(editing!, name, address, sport, point);
       setEditing(null);
       onChanged();
     } catch (e) {
@@ -203,7 +207,15 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
     <View style={{ marginTop: 12 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
         <Field label="Place" value={name} onChangeText={setName} maxLength={100} placeholder="Westside Gym" />
-        <Field label="Address" value={address} onChangeText={setAddress} maxLength={200} placeholder="123 Main St" />
+        <AddressField
+          label="Address"
+          value={address}
+          onChangeText={setAddress}
+          onName={(found) => !name.trim() && setName(found)}
+          onPoint={setPoint}
+          organizationId={org.id}
+          placeholder="123 Main St"
+        />
       </View>
       {SPORT_OPTIONS.length > 1 && <Choice options={SPORT_OPTIONS} value={sport} onChange={setSport} />}
       <View style={{ flexDirection: 'row', gap: 8 }}>

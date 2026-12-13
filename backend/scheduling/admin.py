@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import CoachEvent, CoachLocation, CoachSchedule, DateChange, EventSignup
+from .models import CoachEvent, CoachLocation, CoachSchedule, DateChange, EventSignup, TravelEstimate
 
 
 @admin.register(CoachSchedule)
@@ -29,3 +29,11 @@ class CoachEventAdmin(admin.ModelAdmin):
 @admin.register(EventSignup)
 class EventSignupAdmin(admin.ModelAdmin):
     list_display = ['person', 'event', 'signed_up_by', 'created_at']
+
+
+@admin.register(TravelEstimate)
+class TravelEstimateAdmin(admin.ModelAdmin):
+    """Google Maps' driving times between addresses, kept so each is asked about once. Delete one to ask again."""
+
+    list_display = ['origin', 'destination', 'seconds', 'created_at']
+    search_fields = ['origin', 'destination']

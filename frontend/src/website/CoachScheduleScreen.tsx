@@ -45,13 +45,14 @@ import {
   type EventFields,
   type EventSignup,
   type HolidayOption,
+  type MapPoint,
   type Ranges,
   type TravelBlock,
 } from './api';
 import { CalendarFeedCard } from './CalendarFeed';
 import { inkOn, useCalendarColors } from './calendarColors';
 import { momentOf, zoneName, zoneNote } from './timezones';
-import { Button, Card, Checkbox, Choice, confirm, copy, EventZoneField, Field, Message } from './ui';
+import { AddressField, Button, Card, Checkbox, Choice, confirm, copy, EventZoneField, Field, Message } from './ui';
 
 // The grid shows half hours from 5 AM to 11 PM.
 const FIRST_MINUTE = 5 * 60;
@@ -900,6 +901,16 @@ function TravelTimes({
   const [dirty, setDirty] = useState(false);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
+  // Google Maps' driving times, by pair, to fill in what's blank.
+  const [suggested, setSuggested] = useState<Record<string, number>>({});
+  const places = locations.map((l) => `${l.id}:${l.address}`).join('|');
+  useEffect(() => {
+    if (locations.length < 2) return;
+    api.travelSuggestions().then(
+      (found) => setSuggested(Object.fromEntries(found.suggestions.map(([a, b, m]) => [travelKey(a, b), m]))),
+      () => {},
+    );
+  }, [places]);
   if (locations.length < 2) return null;
 
   const sorted = [...locations].sort((a, b) => a.name.localeCompare(b.name));
@@ -907,6 +918,14 @@ function TravelTimes({
 
   const change = (key: string, text: string) => {
     setMinutes({ ...minutes, [key]: text });
+    setDirty(true);
+    setNote(null);
+  };
+
+  // Pairs left blank that Google Maps has a time for.
+  const unfilled = pairs.map(([a, b]) => travelKey(a.id, b.id)).filter((key) => !minutes[key]?.trim() && suggested[key] !== undefined);
+  const useAll = () => {
+    setMinutes({ ...minutes, ...Object.fromEntries(unfilled.map((key) => [key, String(suggested[key])])) });
     setDirty(true);
     setNote(null);
   };
@@ -942,6 +961,15 @@ function TravelTimes({
         and after an event somewhere else, and you'll be warned when you add an event too close to another. A team event
         counts as being at the location with the same name. Leave it blank for no travel time.
       </Text>
+      {unfilled.length > 0 && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+          <Text style={{ color: t.muted, flex: 1, minWidth: 200 }}>
+            Suggested times are Google Maps' driving time with a quarter more for traffic, rounded up to 5 minutes. Check
+            them before you save.
+          </Text>
+          <Button label={unfilled.length === 1 ? 'Use the suggestion' : 'Use all suggestions'} kind="secondary" onPress={useAll} />
+        </View>
+      )}
       <Message text={note?.text ?? null} kind={note?.kind} />
       {pairs.map(([a, b]) => {
         const key = travelKey(a.id, b.id);
@@ -950,9 +978,19 @@ function TravelTimes({
             key={key}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.grid }}
           >
-            <Text style={{ flex: 1, color: t.text }}>
-              {a.name} ↔ {b.name}
-            </Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.text }}>
+                {a.name} ↔ {b.name}
+              </Text>
+              {suggested[key] !== undefined && String(suggested[key]) !== minutes[key]?.trim() && (
+                <Text style={{ color: t.muted, fontSize: 13 }}>
+                  Suggested: about {suggested[key]} min by car{' '}
+                  <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="button" onPress={() => change(key, String(suggested[key]))}>
+                    Use
+                  </Text>
+                </Text>
+              )}
+            </View>
             <TextInput
               value={minutes[key] ?? ''}
               onChangeText={(text) => change(key, text)}
@@ -979,6 +1017,8 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   const [name, setName] = useState('');
   const [address, setAddress] = useState('');
+  // Where the address is, when it was picked from Google Maps' suggestions.
+  const [point, setPoint] = useState<MapPoint | null>(null);
   const [sport, setSport] = useState<Sport>(sports[0]);
   const [color, setColor] = useState(LOCATION_COLORS[0]);
   const [note, setNote] = useState<Note>(null);
@@ -988,6 +1028,7 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
     setEditing(location === 'new' ? 'new' : location.id);
     setName(location === 'new' ? '' : location.name);
     setAddress(location === 'new' ? '' : location.address);
+    setPoint(null);
     setSport(location === 'new' ? sports[0] : location.sport);
     // A new one starts with a color none of the others use.
     const used = new Set(locations.map((l) => l.color));
@@ -1018,8 +1059,8 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
     run(
       () =>
         editing === 'new'
-          ? api.addLocation(name, address, sport, color)
-          : api.editLocation(editing as number, name, address, sport, color),
+          ? api.addLocation(name, address, sport, color, point)
+          : api.editLocation(editing as number, name, address, sport, color, point),
       'Location saved.',
     );
 
@@ -1032,7 +1073,14 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
     <View style={{ marginTop: 12 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
         <Field label="Name" value={name} onChangeText={setName} placeholder="Roxbury Park" />
-        <Field label="Address (optional)" value={address} onChangeText={setAddress} placeholder="471 S Roxbury Dr, Beverly Hills" />
+        <AddressField
+          label="Address (optional)"
+          value={address}
+          onChangeText={setAddress}
+          onName={(found) => !name.trim() && setName(found)}
+          onPoint={setPoint}
+          placeholder="471 S Roxbury Dr, Beverly Hills"
+        />
       </View>
       {sports.length > 1 && (
         <>
@@ -1717,6 +1765,7 @@ export function EventForm({
   const [otherCoachIds, setOtherCoachIds] = useState<number[]>(event?.otherCoaches?.map((c) => c.id) ?? []);
   const [placeName, setPlaceName] = useState('');
   const [placeAddress, setPlaceAddress] = useState('');
+  const [placePoint, setPlacePoint] = useState<MapPoint | null>(null);
   const [placeSport, setPlaceSport] = useState<Sport>(sports[0]);
   const [description, setDescription] = useState(event?.description ?? '');
   const [capacity, setCapacity] = useState(event?.capacity?.toString() ?? '');
@@ -1766,7 +1815,7 @@ export function EventForm({
     }
     setBusy(true);
     setError(null);
-    const place = where === 'saved' ? { locationId: locationId! } : { newLocation: { name: placeName, address: placeAddress, sport: placeSport } };
+    const place = where === 'saved' ? { locationId: locationId! } : { newLocation: { name: placeName, address: placeAddress, sport: placeSport, ...placePoint } };
     const fields: EventFields = {
       title,
       slug: slug || null,
@@ -1885,11 +1934,12 @@ export function EventForm({
       {where === 'new' ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
           <Field label="Place" value={placeName} onChangeText={setPlaceName} maxLength={100} placeholder="Lincoln Gym" />
-          <Field
+          <AddressField
             label="Address"
             value={placeAddress}
             onChangeText={setPlaceAddress}
-            maxLength={200}
+            onName={(found) => !placeName.trim() && setPlaceName(found)}
+            onPoint={setPlacePoint}
             placeholder="123 Main St"
             hint="It's added to your locations, so you can use it again."
           />

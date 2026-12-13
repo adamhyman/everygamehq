@@ -56,6 +56,11 @@ services:
         sync: false
       - key: TWILIO_FROM
         sync: false
+      # Google Maps: suggested travel times between a coach's locations, and address suggestions as people type one.
+      # A key from a Google Cloud project with the Routes API and Places API (New) turned on. Entered in the Render
+      # dashboard; without it there are no suggestions.
+      - key: GOOGLE_MAPS_API_KEY
+        sync: false
       # The parents and coaches website below. Change it if Render gives the site a different address.
       - key: WEB_APP_URL
         value: https://www.everygamehq.com

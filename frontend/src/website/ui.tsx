@@ -1,5 +1,5 @@
 // Small building blocks for the website's forms and cards.
-import { createElement, useState, type ReactNode } from 'react';
+import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Linking, Platform, Pressable, Text, TextInput, View, type TextInputProps } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
@@ -7,7 +7,7 @@ import { CalendarPicker } from '../components/CalendarPicker';
 import { formatDate, startOfDay } from '../dates';
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { fullName, pagePath, pageRoleOf, ROLES, type ApiUser, type Role } from './api';
+import { api, fullName, pagePath, pageRoleOf, ROLES, type ApiUser, type MapPoint, type PlaceSuggestion, type Role } from './api';
 import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
 
 // grow fills the space it's given, like when cards side by side should be the same height.
@@ -51,6 +51,133 @@ export function Field({ label, hint, ...input }: TextInputProps & { label: strin
         {...input}
       />
       {hint && <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>{hint}</Text>}
+    </View>
+  );
+}
+
+// The country from the browser's language, like US from en-US, which address suggestions favor when nothing else says
+// where someone is.
+const browserRegion = () => {
+  const language = typeof navigator !== 'undefined' ? navigator.language : '';
+  const region = language?.split('-')[1];
+  return region && /^[A-Za-z]{2}$/.test(region) ? region : null;
+};
+
+// A new token for one round of typing an address and picking one, which Google bills as one lookup.
+const newSession = () =>
+  globalThis.crypto?.randomUUID?.() ?? Array.from({ length: 32 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
+
+/** An address field that suggests places and addresses from Google Maps as it's typed in, when the server has it.
+ * Picking one fills in its full address. onName gets a named place's name, like Roxbury Park, to fill in what the
+ * place is called; a plain street address has none. onPoint gets where a picked address is, to save with it, and
+ * null once the address is typed in instead. Typing your own still works. organizationId: the address is for that
+ * organization's location, so suggestions favor places near its others. */
+export function AddressField({
+  label,
+  value,
+  onChangeText,
+  onName,
+  onPoint,
+  organizationId,
+  placeholder,
+  hint,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (text: string) => void;
+  onName?: (name: string) => void;
+  onPoint?: (point: MapPoint | null) => void;
+  organizationId?: number;
+  placeholder?: string;
+  hint?: string;
+}) {
+  const { t } = useTheme();
+  const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [picking, setPicking] = useState(false);
+  const session = useRef(newSession());
+  // Only what they type is looked up: not an address already there, or one just picked.
+  const typed = useRef(false);
+  // The server has no Google Maps, so there's nothing to ask.
+  const off = useRef(false);
+
+  useEffect(() => {
+    const text = value.trim();
+    if (!typed.current || off.current || text.length < 3) {
+      setSuggestions([]);
+      return;
+    }
+    // Asked once they pause, not on every letter.
+    const timer = setTimeout(() => {
+      api.placeSuggestions(text, session.current, browserRegion(), organizationId).then(
+        (found) => {
+          off.current = !found.available;
+          if (typed.current) setSuggestions(found.suggestions);
+        },
+        () => setSuggestions([]),
+      );
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [value]);
+
+  const pick = async (s: PlaceSuggestion) => {
+    typed.current = false;
+    setSuggestions([]);
+    setPicking(true);
+    try {
+      const found = await api.placeAddress(s.placeId, session.current);
+      onChangeText(found.address || s.text);
+      onPoint?.(found.address && found.latitude !== null && found.longitude !== null ? { latitude: found.latitude, longitude: found.longitude } : null);
+    } catch {
+      onChangeText(s.text);
+      onPoint?.(null);
+    } finally {
+      setPicking(false);
+      session.current = newSession();
+    }
+    // A street address starts with its number; a named place doesn't.
+    if (onName && !/^\d/.test(s.main)) onName(s.main);
+  };
+
+  return (
+    <View style={{ flexGrow: 1, minWidth: 220 }}>
+      <Field
+        label={label}
+        value={value}
+        onChangeText={(text) => {
+          typed.current = true;
+          onChangeText(text);
+          onPoint?.(null);
+        }}
+        maxLength={200}
+        placeholder={placeholder}
+        hint={picking ? 'Getting the address…' : hint}
+        autoCorrect={false}
+      />
+      {suggestions.length > 0 && (
+        <View accessibilityRole="list" style={{ marginTop: -8, marginBottom: 12, borderWidth: 1, borderColor: t.border, borderRadius: 8, overflow: 'hidden' }}>
+          {suggestions.map((s, i) => (
+            <Pressable
+              key={s.placeId}
+              onPress={() => pick(s)}
+              accessibilityRole="button"
+              accessibilityLabel={s.text}
+              style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => ({
+                paddingVertical: 8,
+                paddingHorizontal: 10,
+                borderTopWidth: i ? 1 : 0,
+                borderTopColor: t.grid,
+                backgroundColor: hovered || pressed ? t.chip : t.background,
+              })}
+            >
+              <Text style={{ color: t.text, fontWeight: '600' }}>{s.main}</Text>
+              {!!s.secondary && <Text style={{ color: t.muted, fontSize: 13 }}>{s.secondary}</Text>}
+            </Pressable>
+          ))}
+          <Text style={{ color: t.muted, fontSize: 11, paddingHorizontal: 10, paddingVertical: 4, textAlign: 'right' }}>
+            Suggestions from Google Maps
+          </Text>
+        </View>
+      )}
     </View>
   );
 }

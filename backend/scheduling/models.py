@@ -64,6 +64,10 @@ class CoachLocation(models.Model):
     )
     name = models.CharField(max_length=100)
     address = models.CharField(max_length=200, blank=True)
+    # Where the address is on the map, when it was picked from Google Maps' suggestions. Address suggestions favor
+    # places near someone's locations (see scheduling/places.py). Cleared when the address is typed in instead.
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
     # The sport they coach there, from tracker/sports.py: one of the coach's sports.
     sport = models.CharField(max_length=20, default=BASKETBALL)
     # How its times show on the coach's hours, like #2a78d6. The coach can change it.
@@ -325,3 +329,20 @@ class CalendarFeed(models.Model):
     def reset(cls, user):
         """Stops the person's feed link from working. Asking for it again makes a new one."""
         cls.objects.filter(user=user).delete()
+
+
+class TravelEstimate(models.Model):
+    """Google Maps' driving time between two addresses, kept so each pair is only asked about once. The addresses are
+    as scheduling.directions.address_key has them, the smaller first; it takes as long either way. seconds is Google's
+    time, as it gave it (directions.rounded makes it a suggestion), or None when Google found no route."""
+
+    origin = models.CharField(max_length=200)
+    destination = models.CharField(max_length=200)
+    seconds = models.PositiveIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['origin', 'destination'], name='one_estimate_per_pair')]
+
+    def __str__(self):
+        return f'{self.origin} to {self.destination}: {self.seconds} seconds'

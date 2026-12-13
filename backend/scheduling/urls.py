@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import feeds, views
+from . import feeds, places, views
 
 urlpatterns = [
     path('coach-schedule/', views.coach_schedule),
@@ -14,6 +14,9 @@ urlpatterns = [
     path('availability/holidays/', views.holidays),
     path('locations/', views.locations),
     path('locations/<int:location_id>/', views.location),
+    path('locations/travel-suggestions/', views.travel_suggestions),
+    path('places/autocomplete/', places.autocomplete),
+    path('places/<str:place_id>/', places.place),
     path('events/', views.events),
     path('events/<int:event_id>/', views.event),
     path('events/<int:event_id>/cancel/', views.cancel_event),
