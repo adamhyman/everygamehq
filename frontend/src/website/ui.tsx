@@ -44,6 +44,8 @@ export function Field({ label, hint, ...input }: TextInputProps & { label: strin
     <View style={{ marginBottom: 12, flexGrow: 1, minWidth: 220 }}>
       <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>{label}</Text>
       <TextInput
+        // Screen readers name the field by its label.
+        accessibilityLabel={label}
         placeholderTextColor={t.muted}
         style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background }}
         {...input}
@@ -239,6 +241,7 @@ export function TimeZoneField({ label, value, onChange }: { label: string; value
         onChangeText={setSearch}
         placeholder="Search for a city, like London"
         placeholderTextColor={t.muted}
+        accessibilityLabel={`${label}: search for a city`}
         autoCorrect={false}
         style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background, marginBottom: 8 }}
       />

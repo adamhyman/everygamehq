@@ -274,13 +274,13 @@ export default function Website() {
     );
   }
   else if (view === 'account') page = <AccountScreen key={user.id} user={user} onUserChanged={setUser} />;
-  else if (view === 'notifications') page = <NotificationsScreen user={user} onUnreadChanged={onUnreadChanged} />;
-  else if (view === 'photos') page = <PhotosScreen user={user} />;
+  else if (view === 'notifications') page = <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;
+  else if (view === 'photos') page = <PhotosScreen key={user.id} user={user} />;
   else if (view === 'practice') page = <PracticeScreen key={user.id} user={user} />;
-  else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen user={user} onUserChanged={setUser} goTo={goTo} />;
+  else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen key={user.id} user={user} onUserChanged={setUser} goTo={goTo} />;
   else if (teamId !== null) page = <TeamScreen key={teamId} id={teamId} goTo={goTo} />;
   else if (teamEventId !== null) page = <TeamEventScreen key={teamEventId} id={teamEventId} goTo={goTo} />;
-  else if (view === 'teams') page = <TeamsScreen user={user} goTo={goTo} />;
+  else if (view === 'teams') page = <TeamsScreen key={user.id} user={user} goTo={goTo} />;
   else page = <HomeScreen key={user.id} user={user} unread={unread} onUnreadChanged={onUnreadChanged} open={show} goTo={goTo} />;
 
   const navLink = (key: typeof view, label: string) => (
