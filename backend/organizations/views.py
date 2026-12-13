@@ -297,7 +297,7 @@ def organization_events(request, organization_id):
         except ValueError as e:
             return error(str(e))
         event, refused = save_organization_event(request, found, fields, others)
-        return refused or Response(coach_event_json(event), status=status.HTTP_201_CREATED)
+        return refused or Response(coach_event_json(event, request.user), status=status.HTTP_201_CREATED)
     events = found.events.select_related('location', 'organization', 'coach')
     when = request.query_params.get('when')
     if when == 'past':
@@ -306,7 +306,7 @@ def organization_events(request, organization_id):
         events = events.filter(canceled_at__isnull=False).order_by('-date', '-start')
     else:
         events = events.filter(date__gte=parse_date(request.query_params.get('start')) or date.today())
-    return Response([coach_event_json(event) for event in events])
+    return Response([coach_event_json(event, request.user) for event in events])
 
 
 @api_view(['POST'])

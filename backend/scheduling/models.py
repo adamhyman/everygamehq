@@ -273,8 +273,8 @@ class EventSignup(models.Model):
 
 
 class CanceledSignup(models.Model):
-    """A sign-up someone canceled, or the coach removed: who it was for, and when they signed up and canceled, so the
-    coach can decide on refunds. The sign-up itself is deleted, freeing the spot."""
+    """A sign-up someone canceled, or whoever runs the event removed: who it was for, and when they signed up and
+    canceled, so the coach can decide on refunds. The sign-up itself is deleted, freeing the spot."""
 
     event = models.ForeignKey(CoachEvent, on_delete=models.CASCADE, related_name='canceled_signups')
     person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
@@ -282,6 +282,8 @@ class CanceledSignup(models.Model):
     signed_up_at = models.DateTimeField()
     canceled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
     canceled_at = models.DateTimeField(auto_now_add=True)
+    # Whoever ran the event took them off the list, rather than their family canceling.
+    removed = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-canceled_at', '-id']
@@ -289,7 +291,8 @@ class CanceledSignup(models.Model):
     def __str__(self):
         return f'{self.person} canceled {self.event}'
 
-    def to_json(self):
+    def to_json(self, viewer=None):
+        """byYou: viewer is who canceled it."""
         return {
             'id': self.id,
             'personId': self.person_id,
@@ -297,8 +300,8 @@ class CanceledSignup(models.Model):
             'signedUpBy': self.signed_up_by.full_name or 'No name',
             'signedUpAt': round(self.signed_up_at.timestamp() * 1000),
             'canceledBy': self.canceled_by.full_name or 'No name',
-            # The coach took them off the list, rather than their family canceling.
-            'byCoach': self.canceled_by_id == self.event.coach_id,
+            'removed': self.removed,
+            'byYou': viewer is not None and self.canceled_by_id == viewer.id,
             'canceledAt': round(self.canceled_at.timestamp() * 1000),
         }
 

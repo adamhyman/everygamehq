@@ -706,7 +706,7 @@ class EventSignupTests(TestCase):
         mine = self.coach_client.get('/api/events/').data[0]
         self.assertEqual(mine['signups'], [])
         [canceled] = mine['cancellations']
-        self.assertEqual((canceled['name'], canceled['canceledBy'], canceled['byCoach']), ('Kim', 'Pat', False))
+        self.assertEqual((canceled['name'], canceled['canceledBy'], canceled['removed'], canceled['byYou']), ('Kim', 'Pat', False, False))
         self.assertLessEqual(canceled['signedUpAt'], canceled['canceledAt'])
         note = Notification.objects.get(user=self.coach)
         self.assertEqual(note.kind, 'event_signup_canceled')
@@ -716,7 +716,7 @@ class EventSignupTests(TestCase):
         signup = next(p['signupId'] for p in page['people'] if p['id'] == self.kid.id)
         self.coach_client.delete(f'/api/events/{event["id"]}/signups/{signup}/')
         mine = self.coach_client.get('/api/events/').data[0]
-        self.assertEqual([c['byCoach'] for c in mine['cancellations']], [True, False])
+        self.assertEqual([(c['removed'], c['byYou']) for c in mine['cancellations']], [(True, True), (False, False)])
         self.assertEqual(Notification.objects.filter(user=self.coach).count(), 1)
         # Families don't see the list.
         self.assertNotIn('cancellations', self.client.get(f'/api/events/{event["id"]}/page/').data)

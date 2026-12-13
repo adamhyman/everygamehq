@@ -108,6 +108,13 @@ class OrganizationEventTests(TestCase):
         self.assertTrue(client_for(self.admin).get(f'/api/events/{event.id}/page/').data['youRun'])
         self.assertFalse(client_for(self.helper).get(f'/api/events/{event.id}/page/').data['youRun'])
         self.assertNotIn('signups', client_for(self.outsider).get(f'/api/events/{event.id}/page/').data)
+        # Its admins remove someone: they see it as removed by them, and the coaches working it see who did.
+        self.assertEqual(client_for(self.admin).delete(f'/api/events/{event.id}/signups/{signup.id}/').status_code, 204)
+        [removed] = client_for(self.admin).get(f'/api/events/{event.id}/page/').data['cancellations']
+        self.assertEqual((removed['removed'], removed['byYou'], removed['canceledBy']), (True, True, 'Ann'))
+        [removed] = client_for(self.lead).get('/api/events/').data[0]['cancellations']
+        self.assertEqual((removed['removed'], removed['byYou']), (True, False))
+        signup = EventSignup.objects.create(event=event, person=player, signed_up_by=player)
         # When they cancel, the lead coach and its admins are told.
         Notification.objects.all().delete()
         self.assertEqual(client_for(player).delete(f'/api/events/{event.id}/signups/{signup.id}/').status_code, 204)

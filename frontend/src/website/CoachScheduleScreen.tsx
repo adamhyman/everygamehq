@@ -1634,7 +1634,7 @@ function Cancellations({ event }: { event: CoachEvent }) {
   const back = new Set((event.signups ?? []).map((s) => s.personId));
   const line = (c: CanceledSignup) =>
     [
-      c.byCoach ? `Removed by you ${momentLabel(c.canceledAt)}` : `Canceled by ${c.canceledBy} ${momentLabel(c.canceledAt)}`,
+      `${c.removed ? 'Removed' : 'Canceled'} by ${c.byYou ? 'you' : c.canceledBy} ${momentLabel(c.canceledAt)}`,
       howEarly(event, c.canceledAt),
       c.signedUpBy === c.name ? `had signed up ${momentLabel(c.signedUpAt)}` : `signed up by ${c.signedUpBy} ${momentLabel(c.signedUpAt)}`,
       back.has(c.personId) && 'signed up again since',

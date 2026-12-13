@@ -399,6 +399,6 @@ def coaching_day(request):
         )
     return Response({
         'date': day.isoformat(),
-        'events': [coach_event_json(e) for e in own if e.date == day],
+        'events': [coach_event_json(e, request.user) for e in own if e.date == day],
         'teamEvents': team_json,
     })

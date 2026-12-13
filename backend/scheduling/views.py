@@ -375,16 +375,17 @@ def fits_ages(event, age):
     return (event.min_age is None or age >= event.min_age) and (event.max_age is None or age <= event.max_age)
 
 
-def coach_event_json(event):
-    """The event as its coach sees it: who's signed up, who canceled, and whether it can still be deleted."""
+def coach_event_json(event, viewer):
+    """The event as whoever runs it (and the coaches working it) see it: who's signed up, who canceled, and whether it
+    can still be deleted. viewer is who's looking."""
     signups = list(event.signups.select_related('person', 'signed_up_by'))
-    return event.to_json(taken=len(signups)) | {'signups': [s.to_json() for s in signups]} | coach_extras(event, signups)
+    return event.to_json(taken=len(signups)) | {'signups': [s.to_json() for s in signups]} | coach_extras(event, signups, viewer)
 
 
-def coach_extras(event, signups):
+def coach_extras(event, signups, viewer):
     canceled = list(event.canceled_signups.select_related('person', 'signed_up_by', 'canceled_by', 'event'))
     return {
-        'cancellations': [c.to_json() for c in canceled],
+        'cancellations': [c.to_json(viewer) for c in canceled],
         # Once anyone has signed up, it can only be canceled, so there's a record of it.
         'canDelete': not signups and not canceled,
     }
@@ -414,7 +415,7 @@ def events(request):
                 event = CoachEvent.objects.create(coach=request.user, **fields)
         except IntegrityError:  # someone took the link name a moment ago
             return error('That link name is taken. Try adding the year or your name.')
-        return Response(coach_event_json(event), status=status.HTTP_201_CREATED)
+        return Response(coach_event_json(event, request.user), status=status.HTTP_201_CREATED)
     # Also the organizations' events they work.
     found = CoachEvent.objects.filter(CoachEvent.worked_by(request.user)).select_related('location', 'organization')
     if request.query_params.get('when') == 'past':
@@ -426,7 +427,7 @@ def events(request):
         end = parse_date(request.query_params.get('end'))
         if end:
             found = found.filter(date__lte=end)
-    return Response([coach_event_json(event) for event in found])
+    return Response([coach_event_json(event, request.user) for event in found])
 
 
 def too_far(request, fields, leaving_out=None):
@@ -471,7 +472,7 @@ def event(request, event_id):
         except ValueError as e:
             return error(str(e))
         found, refused = save_organization_event(request, found.organization, fields, others, found)
-        return refused or Response(coach_event_json(found))
+        return refused or Response(coach_event_json(found, request.user))
     try:
         fields = event_fields(request, request.data, found)
     except ValueError as e:
@@ -487,7 +488,7 @@ def event(request, event_id):
             found.save()
     except IntegrityError:
         return error('That link name is taken. Try adding the year or your name.')
-    return Response(coach_event_json(found))
+    return Response(coach_event_json(found, request.user))
 
 
 def tell_signed_up(event, kind, actor):
@@ -513,7 +514,7 @@ def cancel_event(request, event_id):
     found.save()
     if found.date >= date.today():
         tell_signed_up(found, Notification.Kind.EVENT_CANCELED, request.user)
-    return Response(coach_event_json(found))
+    return Response(coach_event_json(found, request.user))
 
 
 @api_view(['POST'])
@@ -528,7 +529,7 @@ def restore_event(request, event_id):
     found.save()
     if found.date >= date.today():
         tell_signed_up(found, Notification.Kind.EVENT_RESTORED, request.user)
-    return Response(coach_event_json(found))
+    return Response(coach_event_json(found, request.user))
 
 
 def event_page_json(event, user):
@@ -544,7 +545,7 @@ def event_page_json(event, user):
     }
     if data['youRun'] or event.works(user):
         data['signups'] = [s.to_json() for s in all_signups]
-        data |= coach_extras(event, all_signups)
+        data |= coach_extras(event, all_signups, user)
     if user.is_authenticated:
         asked = not user.answers_for_self and event.asks.filter(youth=user, status=EventAsk.Status.PENDING).exists()
         data['people'] = [
@@ -692,17 +693,17 @@ def event_signup(request, event_id, signup_id):
     event's coach, who's told unless they removed them, and for an organization's event, its admins too."""
     found = EventSignup.objects.filter(pk=signup_id, event_id=event_id).select_related('event__organization', 'person').first()
     runs = found is not None and found.event.runs(request.user)
-    allowed = found is not None and (
-        runs or request.user.id in (found.signed_up_by_id, found.person_id) or found.person in family(request.user)
+    theirs = found is not None and (
+        request.user.id in (found.signed_up_by_id, found.person_id) or found.person in family(request.user)
     )
-    if not allowed:
+    if not (runs or theirs):
         return error('No such signup.', status.HTTP_404_NOT_FOUND)
     if not runs and request.user.id != found.signed_up_by_id and not request.user.answers_for_self:
         return error('Ask a parent to cancel your spot.', status.HTTP_403_FORBIDDEN)
     with transaction.atomic():
         record = CanceledSignup.objects.create(
             event=found.event, person=found.person, signed_up_by_id=found.signed_up_by_id,
-            signed_up_at=found.created_at, canceled_by=request.user,
+            signed_up_at=found.created_at, canceled_by=request.user, removed=not theirs,
         )
         found.delete()
         event = found.event

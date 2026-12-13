@@ -1034,7 +1034,8 @@ export type CoachEvent = {
 
 export type EventSignup = { id: number; personId: number; name: string; signedUpBy: string };
 
-// A sign-up someone canceled, or the coach removed (byCoach). Times are in milliseconds.
+// A sign-up someone canceled, or whoever runs the event removed (removed). byYou: you canceled it. Times are in
+// milliseconds.
 export type CanceledSignup = {
   id: number;
   personId: number;
@@ -1042,7 +1043,8 @@ export type CanceledSignup = {
   signedUpBy: string;
   signedUpAt: number;
   canceledBy: string;
-  byCoach: boolean;
+  removed: boolean;
+  byYou: boolean;
   canceledAt: number;
 };
 

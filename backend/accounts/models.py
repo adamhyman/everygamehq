@@ -579,7 +579,7 @@ class Notification(models.Model):
             'pendingPhoto': self.pending_photo.to_json() if self.pending_photo else None,
             'juniorCoachRequest': self.junior_coach_request.to_json() if self.junior_coach_request else None,
             'coachEvent': self.coach_event.notice_json() if self.coach_event else None,
-            'canceledSignup': self.canceled_signup.to_json() if self.canceled_signup else None,
+            'canceledSignup': self.canceled_signup.to_json(self.user) if self.canceled_signup else None,
             'eventAsk': self.event_ask.to_json() if self.event_ask else None,
             'organizationStaff': self.organization_staff_json() if self.kind == self.Kind.ORGANIZATION_STAFF else None,
         }
