@@ -379,6 +379,18 @@ function Staff({ c, notes = [], label }: { c: Colors; notes?: [number, number][]
 // Notes for the staff pictures: a short tune climbing and falling.
 const TUNE: [number, number][] = [[62, 85], [82, 80], [102, 75], [122, 70], [142, 75], [162, 80]];
 
+// Karate: a stick figure facing right, in a front stance (left leg forward) unless the drill says otherwise.
+const FRONT_STANCE = { head: [98, 36] as Point, neck: [96, 46] as Point, hip: [92, 88] as Point };
+const FRONT_LEGS: Point[][] = [
+  [[92, 88], [118, 108], [124, 140]],
+  [[92, 88], [66, 114], [48, 140]],
+];
+// Hands up, guarding the face, for kicks and sparring.
+const GUARD: Point[][] = [[[100, 46], [116, 58], [120, 44]]];
+const GUARD_FAR: Point[][] = [[[100, 46], [94, 64], [104, 58]]];
+// The far fist pulled back to the hip, as each technique is thrown.
+const HIP_FIST: Point[][] = [[[96, 48], [82, 66], [88, 84]]];
+
 const DRAWINGS: Record<string, (c: Colors) => React.ReactNode> = {
   // Shooting
   'form-shooting': (c) => (
@@ -1599,4 +1611,183 @@ const DRAWINGS: Record<string, (c: Colors) => React.ReactNode> = {
   'piano-slow-practice': (c) => <Staff c={c} notes={TUNE.slice(0, 3)} label="One hand at a time, slowly" />,
   'piano-metronome-ladder': (c) => <Staff c={c} notes={TUNE} label="♩ = 60 → 64 → 68" />,
   'piano-run-through': (c) => <Staff c={c} notes={TUNE} label="Start to finish" />,
+  // Karate
+  'karate-reverse-punch': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [126, 48], [156, 48]]]} far={HIP_FIST} />
+      <MovePath c={c} d="M128 30 L172 30" tips={[[[172, 30], [128, 30]]]} />
+    </>
+  ),
+  'karate-jab-reverse': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [126, 50], [156, 50]]]} far={[[[96, 48], [118, 62], [130, 46]]]} />
+      <Badge c={c} at={[168, 50]} label="2" />
+      <Badge c={c} at={[140, 32]} label="1" />
+    </>
+  ),
+  'karate-knife-hand': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [124, 58], [150, 52]], [[150, 52], [164, 50]]]} far={HIP_FIST} />
+      <MovePath c={c} d="M118 22 Q150 22 162 40" tips={[[[162, 40], [152, 26]]]} />
+    </>
+  ),
+  'karate-front-kick': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[96, 34]}
+        neck={[96, 44]}
+        hip={[98, 88]}
+        limbs={[[[98, 88], [126, 82], [158, 76]], ...GUARD]}
+        far={[[[98, 88], [96, 114], [94, 140]], ...GUARD_FAR]}
+      />
+      <MovePath c={c} d="M132 64 L172 58" tips={[[[172, 58], [132, 64]]]} />
+    </>
+  ),
+  'karate-roundhouse-kick': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[82, 40]}
+        neck={[88, 50]}
+        hip={[102, 90]}
+        limbs={[[[102, 90], [130, 72], [160, 56]], [[88, 50], [102, 60], [106, 46]]]}
+        far={[[[102, 90], [100, 116], [98, 140]], [[88, 50], [82, 68], [92, 62]]]}
+      />
+      <MovePath c={c} d="M124 116 Q164 108 170 48" tips={[[[170, 48], [168, 66]]]} />
+    </>
+  ),
+  'karate-side-kick': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[66, 52]}
+        neck={[76, 58]}
+        hip={[104, 86]}
+        limbs={[[[104, 86], [134, 82], [166, 80]], [[76, 58], [92, 70], [94, 58]]]}
+        far={[[[104, 86], [102, 114], [100, 140]], [[76, 58], [70, 76], [80, 72]]]}
+      />
+      <MovePath c={c} d="M140 64 L176 64" tips={[[[176, 64], [140, 64]]]} />
+    </>
+  ),
+  'karate-rising-block': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [112, 30], [132, 20]]]} far={HIP_FIST} />
+      <MovePath c={c} d="M146 58 L146 18" tips={[[[146, 18], [146, 58]]]} />
+    </>
+  ),
+  'karate-outside-block': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [118, 60], [122, 36]]]} far={HIP_FIST} />
+      <MovePath c={c} d="M148 30 Q156 44 140 56" tips={[[[140, 56], [152, 48]]]} />
+    </>
+  ),
+  'karate-low-block': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [116, 72], [134, 94]]]} far={HIP_FIST} />
+      <MovePath c={c} d="M152 58 L152 100" tips={[[[152, 100], [152, 58]]]} />
+    </>
+  ),
+  'karate-front-stance': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={FRONT_LEGS} far={[...HIP_FIST, [[96, 48], [104, 66], [100, 84]]]} />
+      <MovePath c={c} d="M40 152 L160 152" tips={both([40, 152], [160, 152])} />
+    </>
+  ),
+  'karate-horse-stance': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[100, 36]}
+        neck={[100, 46]}
+        hip={[100, 90]}
+        limbs={[
+          [[100, 90], [70, 110], [66, 140]],
+          [[100, 90], [130, 110], [134, 140]],
+          [[100, 48], [84, 66], [88, 86]],
+          [[100, 48], [116, 66], [112, 86]],
+        ]}
+      />
+    </>
+  ),
+  'karate-kata': (c) => (
+    <>
+      <FloorLine c={c} from={[100, 140]} to={[100, 28]} />
+      <FloorLine c={c} from={[50, 28]} to={[150, 28]} />
+      <FloorLine c={c} from={[50, 90]} to={[150, 90]} />
+      <MovePath c={c} d="M100 136 L100 34" tips={[[[100, 34], [100, 136]]]} />
+      <MovePath c={c} d="M96 90 L56 90" tips={[[[56, 90], [96, 90]]]} />
+      <MovePath c={c} d="M104 28 L144 28" tips={[[[144, 28], [104, 28]]]} />
+      <Badge c={c} at={[100, 146]} label="1" />
+    </>
+  ),
+  'karate-shadow-sparring': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[100, 36]}
+        neck={[100, 46]}
+        hip={[98, 90]}
+        limbs={[[[98, 90], [116, 114], [122, 140]], ...GUARD]}
+        far={[[[98, 90], [84, 116], [76, 140]], ...GUARD_FAR]}
+      />
+      <MovePath c={c} d="M50 152 L150 152" tips={both([50, 152], [150, 152])} />
+    </>
+  ),
+  'karate-leg-swings': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[92, 34]}
+        neck={[92, 44]}
+        hip={[92, 88]}
+        limbs={[[[92, 88], [122, 64], [148, 42]], [[92, 46], [100, 66], [100, 84]]]}
+        far={[[[92, 88], [92, 114], [92, 140]]]}
+      />
+      <MovePath c={c} d="M120 124 Q164 100 160 36" tips={[[[160, 36], [164, 52]]]} />
+    </>
+  ),
+  'karate-butterfly-stretch': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[100, 70]}
+        neck={[100, 80]}
+        hip={[100, 124]}
+        limbs={[
+          [[100, 124], [66, 118], [94, 136]],
+          [[100, 124], [134, 118], [106, 136]],
+          [[100, 82], [92, 108], [98, 132]],
+          [[100, 82], [108, 108], [102, 132]],
+        ]}
+      />
+    </>
+  ),
+  'karate-hamstring-stretch': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[108, 96]}
+        neck={[98, 104]}
+        hip={[66, 136]}
+        limbs={[[[66, 136], [106, 138], [150, 138]], [[98, 106], [124, 120], [148, 130]]]}
+      />
+      <MovePath c={c} d="M110 80 Q140 84 156 110" tips={[[[156, 110], [146, 94]]]} />
+    </>
+  ),
 };

@@ -19,11 +19,16 @@ export type DrillCategory =
   | 'technique'
   | 'reading'
   | 'pieces'
+  | 'strikes'
+  | 'kicks'
+  | 'blocks'
+  | 'kata'
   | 'speed'
   | 'endurance'
   | 'agility'
   | 'jumping'
-  | 'strength';
+  | 'strength'
+  | 'flexibility';
 
 // The Practice tab a category is on.
 export type DrillTab = 'drills' | 'conditioning';
@@ -55,11 +60,16 @@ export const DRILL_CATEGORIES: { key: DrillCategory; label: string; tab: DrillTa
   { key: 'technique', label: 'Technique', tab: 'drills' },
   { key: 'reading', label: 'Reading and rhythm', tab: 'drills' },
   { key: 'pieces', label: 'Pieces', tab: 'drills' },
+  { key: 'strikes', label: 'Punches and strikes', tab: 'drills' },
+  { key: 'kicks', label: 'Kicks', tab: 'drills' },
+  { key: 'blocks', label: 'Blocks', tab: 'drills' },
+  { key: 'kata', label: 'Stances and kata', tab: 'drills' },
   { key: 'speed', label: 'Speed', tab: 'conditioning' },
   { key: 'endurance', label: 'Endurance', tab: 'conditioning' },
   { key: 'agility', label: 'Agility', tab: 'conditioning' },
   { key: 'jumping', label: 'Jumping', tab: 'conditioning' },
   { key: 'strength', label: 'Strength', tab: 'conditioning' },
+  { key: 'flexibility', label: 'Flexibility', tab: 'conditioning' },
 ];
 
 export const DRILLS: Drill[] = [
@@ -681,7 +691,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'jump-rope',
-    sports: ['basketball', 'soccer'],
+    sports: ['basketball', 'soccer', 'karate'],
     category: 'agility',
     name: 'Jump Rope',
     description: 'Quick, light jumps that build foot speed, timing, and stamina.',
@@ -751,7 +761,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'high-knees',
-    sports: ['basketball', 'soccer'],
+    sports: ['basketball', 'soccer', 'karate'],
     category: 'agility',
     name: 'High Knees',
     description: 'Running in place, or forward, bringing each knee up to your waist.',
@@ -779,7 +789,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'tuck-jumps',
-    sports: ['basketball', 'soccer'],
+    sports: ['basketball', 'soccer', 'karate'],
     category: 'jumping',
     name: 'Tuck Jumps',
     description: 'Jumps where you pull your knees up to your chest, for quick, powerful legs.',
@@ -849,7 +859,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'squats',
-    sports: ['basketball', 'soccer'],
+    sports: ['basketball', 'soccer', 'karate'],
     category: 'strength',
     name: 'Squats',
     description: 'Sitting back and down, then standing up. Builds the legs for jumping and defense.',
@@ -863,7 +873,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'lunges',
-    sports: ['basketball', 'soccer'],
+    sports: ['basketball', 'soccer', 'karate'],
     category: 'strength',
     name: 'Walking Lunges',
     description: 'Long steps forward, dropping your back knee toward the floor.',
@@ -877,7 +887,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'push-ups',
-    sports: ['basketball', 'soccer'],
+    sports: ['basketball', 'soccer', 'karate'],
     category: 'strength',
     name: 'Push-Ups',
     description: 'Lowering your body to the floor and pushing back up. Builds arms and chest.',
@@ -891,7 +901,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'plank',
-    sports: ['basketball', 'soccer'],
+    sports: ['basketball', 'soccer', 'karate'],
     category: 'strength',
     name: 'Plank',
     description: 'Holding your body straight and still on your forearms. Builds a strong core for balance.',
@@ -905,7 +915,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'wall-sit',
-    sports: ['basketball', 'soccer'],
+    sports: ['basketball', 'soccer', 'karate'],
     category: 'strength',
     name: 'Wall Sit',
     description: 'Holding a sitting position against a wall. Builds leg strength and endurance.',
@@ -1369,7 +1379,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'side-plank',
-    sports: ['soccer'],
+    sports: ['soccer', 'karate'],
     category: 'strength',
     name: 'Side Plank',
     description: 'Holding your body straight on one forearm. Builds the sides of your core for balance when kicking and turning.',
@@ -1591,6 +1601,232 @@ export const DRILLS: Drill[] = [
       'Play the whole piece at your performance speed.',
       'Don\'t stop or go back for mistakes. Keep the beat and keep going.',
       'Afterward, note the spots that need slow practice.',
+    ],
+  },
+
+  // Karate. Techniques are named in English, with the Japanese name most dojos use in the description.
+  {
+    id: 'karate-reverse-punch',
+    sports: ['karate'],
+    category: 'strikes',
+    name: 'Reverse Punch',
+    description: 'Gyaku-zuki: a punch with the rear hand from a front stance, driven by the hips. The most-used strike in karate.',
+    set: '10 punches with each hand',
+    steps: [
+      'Stand in a front stance with your left leg forward and both fists chambered at your hips, palms up.',
+      'Turn your hips forward and punch with your right hand, turning the fist palm-down just before it lands.',
+      'Pull the other fist back to your hip at the same time.',
+      'Breathe out sharply as you punch, then switch stances and do the other side.',
+    ],
+  },
+  {
+    id: 'karate-jab-reverse',
+    sports: ['karate'],
+    category: 'strikes',
+    name: 'Jab and Reverse Punch',
+    description: 'Kizami-zuki then gyaku-zuki: a quick front-hand jab followed by a strong reverse punch, the basic combination.',
+    set: '10 combinations on each side',
+    steps: [
+      'Start in a fighting stance, hands up, front hand guarding your face.',
+      'Snap a quick jab with your front hand and pull it straight back.',
+      'Right away, turn your hips and throw a reverse punch with your rear hand.',
+      'Return to your guard after each combination, then switch your lead.',
+    ],
+  },
+  {
+    id: 'karate-knife-hand',
+    sports: ['karate'],
+    category: 'strikes',
+    name: 'Knife-Hand Strike',
+    description: 'Shuto-uchi: a strike with the edge of an open hand, swung from beside your head.',
+    set: '10 strikes with each hand',
+    steps: [
+      'Stand in a front stance and bring your open hand up beside your ear, palm facing you.',
+      'Swing it forward and down, turning the palm down, and strike with the edge of your hand.',
+      'Keep your fingers together and your thumb tucked in.',
+      'Pull your other hand back to your hip as you strike.',
+    ],
+  },
+  {
+    id: 'karate-front-kick',
+    sports: ['karate'],
+    category: 'kicks',
+    name: 'Front Kick',
+    description: 'Mae-geri: lifting the knee and snapping the foot straight forward, striking with the ball of the foot.',
+    set: '10 kicks with each leg',
+    steps: [
+      'Start in a fighting stance with your hands up.',
+      'Lift your back knee high in front of you, toes pulled back.',
+      'Snap your lower leg straight out and strike with the ball of your foot.',
+      'Pull the foot back to your knee before you put it down, so you stay balanced.',
+    ],
+  },
+  {
+    id: 'karate-roundhouse-kick',
+    sports: ['karate'],
+    category: 'kicks',
+    name: 'Roundhouse Kick',
+    description: 'Mawashi-geri: a kick that swings around from the side, turning on the standing foot.',
+    set: '10 kicks with each leg',
+    steps: [
+      'From a fighting stance, lift your back knee out to the side.',
+      'Turn on the ball of your standing foot so your heel points toward the target.',
+      'Snap your leg around and strike with the top of your foot or the ball of your foot.',
+      'Pull it back the way it came, and put it down in your stance.',
+    ],
+  },
+  {
+    id: 'karate-side-kick',
+    sports: ['karate'],
+    category: 'kicks',
+    name: 'Side Kick',
+    description: 'Yoko-geri: a straight kick out to the side, pushing through with the edge or heel of the foot.',
+    set: '10 kicks with each leg',
+    steps: [
+      'Stand sideways to the target and lift your kicking knee up toward your chest.',
+      'Push your leg straight out, leading with the edge of your foot and the heel.',
+      'Lean your body away from the kick to stay balanced, keeping your hands up.',
+      'Pull your knee back in before you put the foot down.',
+    ],
+  },
+  {
+    id: 'karate-rising-block',
+    sports: ['karate'],
+    category: 'blocks',
+    name: 'Rising Block',
+    description: 'Age-uke: the forearm sweeps up to protect the head from a strike coming down.',
+    set: '10 blocks with each arm',
+    steps: [
+      'Stand in a front stance with the blocking arm across your belly.',
+      'Raise it up past your face, turning the forearm so it ends just above your forehead.',
+      'Stop with your arm angled up and a fist\'s width from your head.',
+      'Pull the other fist to your hip as you block, then switch arms.',
+    ],
+  },
+  {
+    id: 'karate-outside-block',
+    sports: ['karate'],
+    category: 'blocks',
+    name: 'Outside Block',
+    description: 'Soto-uke: the forearm swings across from outside to protect the body from a punch.',
+    set: '10 blocks with each arm',
+    steps: [
+      'Start with the blocking fist up beside your ear, elbow out.',
+      'Swing the forearm across in front of you, turning it as it moves.',
+      'Stop with the fist at shoulder height, in line with your body\'s edge.',
+      'Pull the other fist to your hip at the same time.',
+    ],
+  },
+  {
+    id: 'karate-low-block',
+    sports: ['karate'],
+    category: 'blocks',
+    name: 'Low Block',
+    description: 'Gedan-barai: a downward sweep of the forearm to knock away a kick or a low punch.',
+    set: '10 blocks with each arm',
+    steps: [
+      'Bring the blocking fist up to the opposite shoulder, palm facing you.',
+      'Sweep it down across your body and out over your front knee.',
+      'Stop with your arm straight and your fist a little above your knee.',
+      'Pull the other fist to your hip as you block.',
+    ],
+  },
+  {
+    id: 'karate-front-stance',
+    sports: ['karate'],
+    category: 'kata',
+    name: 'Stepping in Front Stance',
+    description: 'Zenkutsu-dachi: moving forward and back in a long, low stance, keeping your height and balance.',
+    set: '10 steps forward and 10 back',
+    steps: [
+      'Stand with one foot forward, the front knee bent over the toes and the back leg straight.',
+      'Step the back foot in toward the front foot, then out ahead into the stance on the other side.',
+      'Keep your head at the same height the whole way, without bobbing up.',
+      'Add a punch on each step once the stance is steady.',
+    ],
+  },
+  {
+    id: 'karate-horse-stance',
+    sports: ['karate'],
+    category: 'kata',
+    name: 'Horse Stance Hold',
+    description: 'Kiba-dachi: a wide, low stance held still. Builds the leg strength every other stance needs.',
+    set: '30 seconds',
+    steps: [
+      'Stand with your feet about twice shoulder-width apart, toes pointing forward.',
+      'Bend your knees and sink down, pushing the knees out over your toes.',
+      'Keep your back straight and your fists at your hips.',
+      'Hold still and breathe steadily. Go a little lower each week.',
+    ],
+  },
+  {
+    id: 'karate-kata',
+    sports: ['karate'],
+    category: 'kata',
+    name: 'Kata Practice',
+    description: 'A set pattern of moves done in order, like a fight against imaginary opponents. Practice for gradings.',
+    set: 'One kata, start to finish',
+    steps: [
+      'Pick the kata for your belt, and bow in at the starting point.',
+      'Go through it slowly first, checking each stance and technique.',
+      'Then do it at full speed and power, with sharp stops between moves.',
+      'Finish where you started, and bow out.',
+    ],
+  },
+  {
+    id: 'karate-shadow-sparring',
+    sports: ['karate'],
+    category: 'endurance',
+    name: 'Shadow Sparring Rounds',
+    description: 'Moving and striking against an imaginary partner, without stopping. Builds the fitness for sparring.',
+    set: 'One 2-minute round',
+    steps: [
+      'Get into a fighting stance and stay light on the balls of your feet.',
+      'Move in, out, and around, throwing punches, kicks, and combinations.',
+      'Keep your hands up between techniques, and keep moving the whole round.',
+      'Rest 30 seconds between rounds.',
+    ],
+  },
+  {
+    id: 'karate-leg-swings',
+    sports: ['karate'],
+    category: 'flexibility',
+    name: 'Leg Swings',
+    description: 'Swinging each leg up in front, under control, to loosen the hips for high kicks.',
+    set: '10 swings with each leg',
+    steps: [
+      'Stand tall and hold a wall or chair with one hand if you need to.',
+      'Swing your outside leg straight up in front of you, keeping it straight.',
+      'Let it come back down under control, then swing again a little higher.',
+      'Keep your back straight and your standing leg still, then switch legs.',
+    ],
+  },
+  {
+    id: 'karate-butterfly-stretch',
+    sports: ['karate'],
+    category: 'flexibility',
+    name: 'Butterfly Stretch',
+    description: 'Sitting with the soles of the feet together, knees out. Opens the hips for side and roundhouse kicks.',
+    set: '30 seconds',
+    steps: [
+      'Sit down and put the soles of your feet together, pulling them in close.',
+      'Hold your feet and let your knees fall out to the sides.',
+      'Sit up tall, then lean forward slowly from the hips.',
+      'Breathe and relax into it. Don\'t bounce.',
+    ],
+  },
+  {
+    id: 'karate-hamstring-stretch',
+    sports: ['karate'],
+    category: 'flexibility',
+    name: 'Hamstring Stretch',
+    description: 'Reaching for your toes with your legs straight out in front. Lets front and side kicks go higher.',
+    set: '30 seconds',
+    steps: [
+      'Sit with both legs straight out in front of you, toes pointing up.',
+      'Reach forward from your hips toward your toes, keeping your back long.',
+      'Go only as far as a gentle stretch, and hold it there.',
+      'Breathe out and reach a little further each time.',
     ],
   },
 ];

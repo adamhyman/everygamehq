@@ -142,7 +142,7 @@ export function DrillsPractice({
   if (!categories.length) {
     return (
       <Card title={`${SPORTS[sport].name} ${tab}: coming soon`}>
-        <Text style={body}>We're still putting together {SPORTS[sport].name.toLowerCase()} {tab}. Shooting practice works now.</Text>
+        <Text style={body}>We're still putting together {SPORTS[sport].name.toLowerCase()} {tab}.</Text>
       </Card>
     );
   }

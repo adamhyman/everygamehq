@@ -9,6 +9,7 @@ whether it has a place on the field, and its outcomes. Adding a sport here is wh
 BASKETBALL = 'basketball'
 SOCCER = 'soccer'
 PIANO = 'piano'
+KARATE = 'karate'
 
 SPORTS = {
     BASKETBALL: {
@@ -41,6 +42,14 @@ SPORTS = {
         'emoji': '🎹',
         'field': None,
         # No stats; only practice drills.
+        'kinds': {},
+    },
+    # Only people with the multi-sport beta see it.
+    KARATE: {
+        'name': 'Karate',
+        'emoji': '🥋',
+        'field': None,
+        # No stats; only practice.
         'kinds': {},
     },
 }
