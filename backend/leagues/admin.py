@@ -16,7 +16,7 @@ class OldLeagueLinkInline(admin.TabularInline):
 class SeasonInline(admin.TabularInline):
     model = Season
     extra = 0
-    fields = ['name', 'start_date', 'end_date', 'registration_opens', 'registration_closes', 'age_cutoff']
+    fields = ['name', 'start_date', 'end_date', 'timezone', 'registration_opens', 'registration_opens_at', 'registration_closes', 'division_method', 'age_cutoff']
     show_change_link = True
 
 
@@ -24,7 +24,7 @@ class SeasonInline(admin.TabularInline):
 class LeagueAdmin(admin.ModelAdmin):
     """Where leagues are made. Their admins set up seasons and divisions on the website."""
 
-    list_display = ['name', 'organization', 'slug', 'sport', 'team_mode', 'division_method', 'gender', 'created_at']
+    list_display = ['name', 'organization', 'slug', 'sport', 'team_mode', 'gender', 'created_at']
     list_filter = ['sport', 'team_mode']
     search_fields = ['name', 'slug']
     autocomplete_fields = ['organization', 'admins']

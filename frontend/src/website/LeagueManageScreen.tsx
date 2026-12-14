@@ -31,11 +31,13 @@ import {
   type Season,
   type SeasonFields,
 } from './api';
+import { parseTime, timeLabel } from './CoachScheduleScreen';
 import { registrationLabel, seasonDates } from './LeagueScreen';
+import { zoneName } from './timezones';
 import { PlacementBoard } from './PlacementBoard';
 import { TeamApplications } from './TeamApplications';
 import { GroupPhoto } from './ProfilePhoto';
-import { Button, Card, Checkbox, Choice, confirm, Dropdown, Field, Message } from './ui';
+import { Button, Card, Checkbox, Choice, confirm, Dropdown, EventZoneField, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -49,16 +51,12 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
   const [slug, setSlug] = useState(league.slug);
   const [description, setDescription] = useState(league.description);
   const [teamMode, setTeamMode] = useState(league.teamMode);
-  const [divisionMethod, setDivisionMethod] = useState(league.divisionMethod);
   const [gender, setGender] = useState(league.gender);
   const [showScores, setShowScores] = useState(league.showScores);
   const [showStandings, setShowStandings] = useState(league.showStandings);
   const [membersSee, setMembersSee] = useState(league.membersSee);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
-  // Division ranges are in the method's terms, so it's fixed once there are any.
-  const hasDivisions = league.seasons.some((s) => s.divisions.length > 0);
-  const method = DIVISION_METHODS.find((m) => m.key === league.divisionMethod)!.label;
 
   const save = async () => {
     // Link names follow the username rules.
@@ -69,7 +67,7 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
     setBusy(true);
     setNote(null);
     try {
-      const saved = await api.updateLeague(league.slug, { name, slug, description, teamMode, divisionMethod, gender, showScores, showStandings, membersSee });
+      const saved = await api.updateLeague(league.slug, { name, slug, description, teamMode, gender, showScores, showStandings, membersSee });
       onSaved(saved);
       setNote({
         text: saved.slug !== league.slug ? `Saved. The league's page is now ${leaguePath(saved.slug)}, and the old address still works.` : 'Saved.',
@@ -100,14 +98,6 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
       <Field label="About the league (optional)" value={description} onChangeText={setDescription} multiline numberOfLines={4} maxLength={5000} />
       <Text style={[label, { color: t.mutedStrong }]}>Teams</Text>
       <Choice options={TEAM_MODES} value={teamMode} onChange={setTeamMode} />
-      <Text style={[label, { color: t.mutedStrong }]}>Divide players by</Text>
-      {hasDivisions ? (
-        <Text style={{ color: t.text, marginBottom: 12, lineHeight: 20 }}>
-          {method}. Divisions are set up this way, so remove them all to divide players another way.
-        </Text>
-      ) : (
-        <Choice options={DIVISION_METHODS} value={divisionMethod} onChange={setDivisionMethod} />
-      )}
       <Text style={[label, { color: t.mutedStrong }]}>What people in the league see</Text>
       <Dropdown options={MEMBERS_SEE} value={membersSee} onChange={setMembersSee} label="What people in the league see" />
       <Text style={{ color: t.muted, fontSize: 13, marginTop: -8, marginBottom: 12, lineHeight: 18 }}>
@@ -142,16 +132,25 @@ function SeasonForm({
   onSaved: () => void;
   onCancel: () => void;
 }) {
+  const { t } = useTheme();
   const shown = (iso: string | null | undefined) => (iso ? showDate(iso) : '');
   const [name, setName] = useState(season?.name ?? '');
   const [start, setStart] = useState(shown(season?.startDate));
   const [end, setEnd] = useState(shown(season?.endDate));
   const [opens, setOpens] = useState(shown(season?.registrationOpens));
+  const [opensAt, setOpensAt] = useState(season?.registrationOpensAt == null ? '' : timeLabel(season.registrationOpensAt));
+  // A new season plays where the latest one did, or for the first, where the organization is.
+  const usualZone = season?.timezone ?? league.seasons[0]?.timezone ?? league.timezone;
+  const [zone, setZone] = useState(usualZone);
   const [closes, setCloses] = useState(shown(season?.registrationCloses));
   const [cutoff, setCutoff] = useState(shown(season?.ageCutoff));
+  // A new season divides players like the latest one, until changed.
+  const [method, setMethod] = useState<DivisionMethod>(season?.divisionMethod ?? league.seasons[0]?.divisionMethod ?? 'age');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const byAge = league.divisionMethod === 'age';
+  const byAge = method === 'age';
+  // Division ranges are in the method's terms, so it's fixed once the season has any.
+  const fixed = !!season?.divisions.length;
 
   const save = async () => {
     const dates = [start, end, opens, closes, byAge ? cutoff : ''].map(typedDate);
@@ -164,7 +163,26 @@ function SeasonForm({
       setError('Enter the dates the season starts and ends.');
       return;
     }
-    const fields: SeasonFields = { name, startDate, endDate, registrationOpens, registrationCloses, ageCutoff };
+    const registrationOpensAt = opensAt.trim() ? parseTime(opensAt) : null;
+    if (opensAt.trim() && registrationOpensAt === null) {
+      setError('Enter the time sign-ups open, like 9:00 AM.');
+      return;
+    }
+    if (registrationOpensAt !== null && !registrationOpens) {
+      setError('Enter the date sign-ups open, to open them at a time.');
+      return;
+    }
+    const fields: SeasonFields = {
+      name,
+      startDate,
+      endDate,
+      timezone: zone,
+      registrationOpens,
+      registrationOpensAt,
+      registrationCloses,
+      divisionMethod: method,
+      ageCutoff,
+    };
     setBusy(true);
     setError(null);
     try {
@@ -190,9 +208,28 @@ function SeasonForm({
         {dateField('Ends', end, setEnd)}
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
+        <View style={{ width: '100%' }}>
+          <EventZoneField value={zone} usual={usualZone} onChange={setZone} />
+        </View>
         {dateField('Sign-ups open (optional)', opens, setOpens, 'Leave blank to open them now.')}
+        <Field
+          label="At (optional)"
+          value={opensAt}
+          onChangeText={setOpensAt}
+          placeholder="9:00 AM"
+          hint={`${zoneName(zone)}. Leave blank to open them at the start of the day.`}
+        />
         {dateField('Sign-ups close (optional)', closes, setCloses, 'Leave blank to keep them open.')}
       </View>
+      <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Divide players by</Text>
+      {fixed ? (
+        <Text style={{ color: t.text, marginBottom: 12, lineHeight: 20 }}>
+          {DIVISION_METHODS.find((m) => m.key === method)!.label}. This season's divisions are set up this way, so remove
+          them to divide players another way.
+        </Text>
+      ) : (
+        <Choice options={DIVISION_METHODS} value={method} onChange={setMethod} />
+      )}
       {byAge && dateField('Age cutoff date', cutoff, setCutoff, "Players' ages are counted on this date.")}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label="Save season" onPress={save} busy={busy} />
@@ -227,7 +264,7 @@ function DivisionForm({
   onCancel: () => void;
 }) {
   const { t } = useTheme();
-  const method = league.divisionMethod;
+  const method = season.divisionMethod;
   const shown = (n: number | null | undefined) => (n === null || n === undefined ? '' : method === 'grade' ? gradeLabel(n) : String(n));
   const [name, setName] = useState(division?.name ?? '');
   const [low, setLow] = useState(shown(division?.low));
@@ -313,10 +350,10 @@ function DivisionForm({
 
 // What a sign-up was placed by, like "Age 11 on Aug 31, 2026", "Born 2015", or "Grade K".
 function placedBy(league: League, season: Season, r: Pick<Registration, 'birthDate' | 'grade'>) {
-  const value = placementValue(league.divisionMethod, season, r.birthDate ?? null, r.grade ?? null);
+  const value = placementValue(season.divisionMethod, season, r.birthDate ?? null, r.grade ?? null);
   if (value === null) return null;
-  if (league.divisionMethod === 'age') return `Age ${value} on ${mediumDate(season.ageCutoff!)}`;
-  if (league.divisionMethod === 'birth_year') return `Born ${value}`;
+  if (season.divisionMethod === 'age') return `Age ${value} on ${mediumDate(season.ageCutoff!)}`;
+  if (season.divisionMethod === 'birth_year') return `Born ${value}`;
   return `Grade ${gradeLabel(value)}`;
 }
 
@@ -546,7 +583,7 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
               <View key={d.id} style={row}>
                 <View style={{ flex: 1, minWidth: 200 }}>
                   <Text style={{ color: t.heading, fontWeight: '600' }}>{d.name}</Text>
-                  <Text style={{ color: t.mutedStrong, marginTop: 2 }}>{divisionRange(league.divisionMethod, season, d)}</Text>
+                  <Text style={{ color: t.mutedStrong, marginTop: 2 }}>{divisionRange(season.divisionMethod, season, d)}</Text>
                   <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
                     {d.spots === null
                       ? 'No limit'

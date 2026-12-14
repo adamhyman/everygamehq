@@ -1,5 +1,6 @@
 import shutil
 from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 from io import BytesIO
 
 from django.core.exceptions import ValidationError
@@ -13,7 +14,7 @@ from accounts.models import User
 from accounts.tests import MEDIA_ROOT, photo_at, photo_file
 from organizations.models import Organization
 
-from .models import League
+from .models import League, Season
 
 
 def client_for(user):
@@ -81,12 +82,24 @@ class LeagueTests(TestCase):
         self.assertEqual(Image.open(BytesIO(photo_at(photo))).size, (2048, 683))
         self.assertIsNone(self.client.delete(url).data['photo'])
 
-    def test_the_division_method_is_fixed_once_there_are_divisions(self):
-        self.assertEqual(self.client.put('/api/leagues/westside/', {'divisionMethod': 'grade'}, format='json').status_code, 200)
-        self.client.put('/api/leagues/westside/', {'divisionMethod': 'age'}, format='json')
-        self.add_division(self.add_season()['id'])
-        res = self.client.put('/api/leagues/westside/', {'divisionMethod': 'grade'}, format='json')
+    def test_each_season_divides_players_its_own_way(self):
+        winter = self.add_season()
+        self.assertEqual(winter['divisionMethod'], 'age')
+        url = f'/api/seasons/{winter["id"]}/'
+        self.assertEqual(self.client.put(url, SEASON | {'divisionMethod': 'grade'}, format='json').data['divisionMethod'], 'grade')
+        self.client.put(url, SEASON | {'divisionMethod': 'age'}, format='json')
+        self.add_division(winter['id'])
+        # Fixed once the season has divisions.
+        res = self.client.put(url, SEASON | {'divisionMethod': 'grade'}, format='json')
         self.assertIn('Remove them first', res.data['error'])
+        self.assertEqual(self.client.put(url, SEASON | {'name': 'Winter 27'}, format='json').status_code, 200)
+        # A new season can go by grade, and the one after follows it unless it says otherwise.
+        spring = self.add_season(name='Spring 2027', startDate='2027-04-01', endDate='2027-06-01', divisionMethod='grade', ageCutoff=None)
+        self.assertEqual(spring['divisionMethod'], 'grade')
+        self.assertEqual(self.add_division(spring['id'], name='Grades 3-5', low=3, high=5)['high'], 5)
+        summer = self.add_season(name='Summer 2027', startDate='2027-07-01', endDate='2027-08-01', ageCutoff=None)
+        self.assertEqual(summer['divisionMethod'], 'grade')
+        self.assertEqual(Season.objects.get(pk=winter['id']).division_method, 'age')
 
     def test_season_dates(self):
         # By age, the cutoff date is needed.
@@ -114,7 +127,7 @@ class LeagueTests(TestCase):
         self.add_division(season['id'])
         self.assertIn('already has a division named U12', self.add_division(season['id'], expect=400)['error'])
         # By grade, kindergarten is 0.
-        League.objects.update(division_method='grade')
+        Season.objects.update(division_method='grade')
         division = self.add_division(season['id'], name='K-2', low=0, high=2)
         self.assertEqual(self.client.put(f'/api/divisions/{division["id"]}/', {'name': 'K-2', 'low': 0, 'high': 13}, format='json').status_code, 400)
         self.assertEqual(client_for(self.other).delete(f'/api/divisions/{division["id"]}/').status_code, 403)
@@ -253,7 +266,7 @@ class RegistrationTests(TestCase):
         self.register(self.coach, self.kid, expect=403)
         self.register(self.parent, self.parent, expect=403)
         player = User.objects.create_user('pat@example.com', None, first_name='Pat', is_player=True)
-        League.objects.update(division_method='birth_year')
+        Season.objects.update(division_method='birth_year')
         self.u14.low, self.u14.high = 1990, 2000
         self.u14.save()
         self.assertEqual(self.register(player, player, self.u14, expect=400)['error'], 'Enter your date of birth.')
@@ -263,7 +276,7 @@ class RegistrationTests(TestCase):
 
     def test_only_divisions_the_player_fits(self):
         self.assertIn("will be 11 on the cutoff date, which doesn't fit U14", self.register(self.parent, self.kid, self.u14, expect=400)['error'])
-        League.objects.update(division_method='grade')
+        Season.objects.update(division_method='grade')
         self.assertIn('Enter the grade', self.register(self.parent, self.kid, expect=400)['error'])
         self.u12.low, self.u12.high = 5, 6
         self.u12.save()
@@ -277,9 +290,53 @@ class RegistrationTests(TestCase):
         self.register(self.parent, self.kid, gender='female')
 
     def test_closed_sign_ups(self):
-        self.season.registration_closes = timezone.localdate() - timedelta(days=1)
+        # Dates are in the organization's time zone.
+        today = timezone.now().astimezone(ZoneInfo(self.season.zone())).date()
+        self.season.registration_closes = today - timedelta(days=1)
         self.season.save()
         self.assertIn('closed', self.register(self.parent, self.kid, expect=400)['error'])
+
+    def test_sign_ups_open_at_a_time(self):
+        now = timezone.now().astimezone(ZoneInfo(self.season.zone()))
+        minutes = now.hour * 60 + now.minute
+        self.season.registration_opens = now.date()
+        # Later today: not open yet, and the page says when.
+        if minutes < 23 * 60:
+            self.season.registration_opens_at = minutes + 30
+            self.season.save()
+            self.assertIn('closed', self.register(self.parent, self.kid, expect=400)['error'])
+            shown = APIClient().get('/api/leagues/westside/').data['seasons'][0]
+            self.assertEqual((shown['registrationOpen'], shown['registrationOpensAt'], shown['timezone']), (False, minutes + 30, self.season.zone()))
+        # Earlier today: open.
+        self.season.registration_opens_at = max(0, minutes - 30)
+        self.season.save()
+        self.assertEqual(self.register(self.parent, self.kid)['status'], 'registered')
+
+    def test_a_season_keeps_its_time_zone(self):
+        self.assertEqual(self.season.timezone, self.league.organization.timezone)
+        url = f'/api/seasons/{self.season.id}/'
+        fields = {'name': 'Winter 2027', 'startDate': '2027-01-09', 'endDate': '2027-03-20', 'ageCutoff': '2026-08-31'}
+        res = client_for(self.admin).put(url, fields | {'timezone': 'America/Chicago'}, format='json')
+        self.assertEqual(res.data['timezone'], 'America/Chicago')
+        self.assertEqual(client_for(self.admin).put(url, fields | {'timezone': 'Mars/Base'}, format='json').data['error'], 'Choose a time zone from the list.')
+        # Changing the organization's doesn't move it.
+        self.league.organization.timezone = 'America/New_York'
+        self.league.organization.save()
+        self.assertEqual(APIClient().get('/api/leagues/westside/').data['seasons'][0]['timezone'], 'America/Chicago')
+        # A new season starts with the latest one's.
+        spring = {'name': 'Spring 2027', 'startDate': '2027-04-01', 'endDate': '2027-06-01', 'ageCutoff': '2027-03-01'}
+        res = client_for(self.admin).post('/api/leagues/westside/seasons/', spring, format='json')
+        self.assertEqual(res.data['timezone'], 'America/Chicago')
+
+    def test_opening_time_needs_a_date(self):
+        url = f'/api/seasons/{self.season.id}/'
+        fields = {'name': 'Winter 2027', 'startDate': '2027-01-09', 'endDate': '2027-03-20', 'ageCutoff': '2026-08-31'}
+        res = client_for(self.admin).put(url, fields | {'registrationOpensAt': 540}, format='json')
+        self.assertEqual(res.data['error'], 'Enter the date sign-ups open, to open them at a time.')
+        res = client_for(self.admin).put(url, fields | {'registrationOpens': '2027-01-02', 'registrationOpensAt': 1440}, format='json')
+        self.assertEqual(res.data['error'], 'Enter the time sign-ups open, like 9:00 AM.')
+        res = client_for(self.admin).put(url, fields | {'registrationOpens': '2027-01-02', 'registrationOpensAt': 540}, format='json')
+        self.assertEqual(res.data['registrationOpensAt'], 540)
 
     def test_admins_see_notes_and_decide_who_comes_off_the_waitlist(self):
         self.register(self.parent, self.kid, notes='With Coach Lee')

@@ -268,6 +268,117 @@ function Cone({ at: [x, y] }: { at: Point }) {
   return <Polygon points={`${x},${y - 8} ${x - 7},${y + 6} ${x + 7},${y + 6}`} fill={CONE} stroke="#946200" strokeWidth={1} />;
 }
 
+// Piano drills: two octaves of keyboard from above, from C, with a dot on each of the drill's keys and, in it, the
+// finger that plays it (1 is the thumb). Keys are counted in half steps from the first C, so 12 is the next C.
+const KEY_W = 180 / 14;
+const NATURALS = [0, 2, 4, 5, 7, 9, 11];
+
+function keyAt(key: number) {
+  const octave = Math.floor(key / 12);
+  const note = key % 12;
+  const white = NATURALS.indexOf(note);
+  if (white >= 0) return { black: false, x: 10 + (octave * 7 + white) * KEY_W };
+  // A black key sits over the line between the white keys either side of it.
+  return { black: true, x: 10 + (octave * 7 + NATURALS.indexOf(note - 1) + 1) * KEY_W - 4 };
+}
+
+function Keyboard({
+  c,
+  keys = [],
+  fingers = {},
+  labels = {},
+  arrow,
+}: {
+  c: Colors;
+  keys?: number[];
+  fingers?: Record<number, string>;
+  // Words above a key, like a chord's name.
+  labels?: Record<number, string>;
+  // Which way the hands move: up the keyboard and back, or out from the middle.
+  arrow?: 'both' | 'right' | 'out';
+}) {
+  const all = Array.from({ length: 24 }, (_, i) => i).map((key) => ({ key, ...keyAt(key) }));
+  const top = 44;
+  return (
+    <G>
+      {all.filter((k) => !k.black).map((k) => (
+        <Rect key={k.key} x={k.x} y={top} width={KEY_W} height={84} fill="#fff" stroke={c.body} strokeWidth={1} />
+      ))}
+      {all.filter((k) => k.black).map((k) => (
+        <Rect key={k.key} x={k.x} y={top} width={8} height={50} rx={1} fill={c.body} />
+      ))}
+      {keys.map((key) => {
+        const at = keyAt(key);
+        const x = at.x + (at.black ? 4 : KEY_W / 2);
+        const y = at.black ? top + 40 : top + 72;
+        return (
+          <G key={key}>
+            <Circle cx={x} cy={y} r={at.black ? 4.5 : 5.5} fill={c.path} />
+            {fingers[key] && (
+              <SvgText x={x} y={y + 3} fontSize={8} fontWeight="700" fill={c.badgeText} textAnchor="middle">
+                {fingers[key]}
+              </SvgText>
+            )}
+          </G>
+        );
+      })}
+      {Object.entries(labels).map(([key, label]) => {
+        const at = keyAt(Number(key));
+        return (
+          <SvgText key={key} x={at.x + (at.black ? 4 : KEY_W / 2)} y={top - 8} fontSize={11} fontWeight="700" fill={c.body} textAnchor="middle">
+            {label}
+          </SvgText>
+        );
+      })}
+      {arrow && <KeyArrow c={c} arrow={arrow} />}
+    </G>
+  );
+}
+
+function KeyArrow({ c, arrow }: { c: Colors; arrow: 'both' | 'right' | 'out' }) {
+  const y = 144;
+  const head = (x: number, dir: 1 | -1) => <Polygon points={`${x},${y} ${x - 7 * dir},${y - 4} ${x - 7 * dir},${y + 4}`} fill={c.move} />;
+  const [from, to] = arrow === 'out' ? [100, 180] : [30, 170];
+  return (
+    <G>
+      <Line x1={arrow === 'out' ? 20 : from} y1={y} x2={to} y2={y} stroke={c.move} strokeWidth={2.5} />
+      {head(to, 1)}
+      {arrow !== 'right' && head(arrow === 'out' ? 20 : from, -1)}
+    </G>
+  );
+}
+
+// Reading drills: a line of music, a treble staff with notes on it.
+function Staff({ c, notes = [], label }: { c: Colors; notes?: [number, number][]; label?: string }) {
+  const lines = [50, 60, 70, 80, 90];
+  return (
+    <G>
+      {lines.map((y) => (
+        <Line key={y} x1={16} y1={y} x2={184} y2={y} stroke={c.body} strokeWidth={1} />
+      ))}
+      <Line x1={16} y1={50} x2={16} y2={90} stroke={c.body} strokeWidth={1.5} />
+      <Line x1={184} y1={50} x2={184} y2={90} stroke={c.body} strokeWidth={1.5} />
+      <SvgText x={24} y={84} fontSize={34} fill={c.body}>
+        𝄞
+      </SvgText>
+      {notes.map(([x, y]) => (
+        <G key={`${x},${y}`}>
+          <Ellipse cx={x} cy={y} rx={6} ry={4.5} fill={c.path} transform={`rotate(-20 ${x} ${y})`} />
+          <Line x1={x + 5.5} y1={y - 1} x2={x + 5.5} y2={y - 30} stroke={c.path} strokeWidth={1.5} />
+        </G>
+      ))}
+      {label && (
+        <SvgText x={100} y={124} fontSize={13} fontWeight="700" fill={c.move} textAnchor="middle">
+          {label}
+        </SvgText>
+      )}
+    </G>
+  );
+}
+
+// Notes for the staff pictures: a short tune climbing and falling.
+const TUNE: [number, number][] = [[62, 85], [82, 80], [102, 75], [122, 70], [142, 75], [162, 80]];
+
 const DRAWINGS: Record<string, (c: Colors) => React.ReactNode> = {
   // Shooting
   'form-shooting': (c) => (
@@ -1471,4 +1582,21 @@ const DRAWINGS: Record<string, (c: Colors) => React.ReactNode> = {
       />
     </>
   ),
+  // Piano
+  'piano-major-scales': (c) => <Keyboard c={c} keys={[0, 2, 4, 5, 7, 9, 11, 12]} fingers={{ 0: '1', 2: '2', 4: '3', 5: '1', 7: '2', 9: '3', 11: '4', 12: '5' }} arrow="both" />,
+  'piano-minor-scales': (c) => <Keyboard c={c} keys={[9, 11, 12, 14, 16, 17, 20, 21]} fingers={{ 9: '1', 11: '2', 12: '3', 14: '1', 16: '2', 17: '3', 20: '4', 21: '5' }} arrow="both" />,
+  'piano-chromatic-scale': (c) => <Keyboard c={c} keys={[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]} arrow="both" />,
+  'piano-contrary-motion': (c) => <Keyboard c={c} keys={[5, 7, 9, 11, 12, 14, 16, 17, 19]} fingers={{ 12: '1' }} labels={{ 12: 'C' }} arrow="out" />,
+  'piano-arpeggios': (c) => <Keyboard c={c} keys={[0, 4, 7, 12, 16, 19]} fingers={{ 0: '1', 4: '2', 7: '3', 12: '1', 16: '2', 19: '3' }} arrow="both" />,
+  'piano-broken-chords': (c) => <Keyboard c={c} keys={[0, 4, 7, 12, 16]} arrow="right" />,
+  // The I chord, then the IV chord as it's usually played after it, keeping the shared C.
+  'piano-cadences': (c) => <Keyboard c={c} keys={[0, 4, 7, 12, 17, 21]} labels={{ 4: 'I', 17: 'IV' }} />,
+  'piano-five-finger': (c) => <Keyboard c={c} keys={[0, 2, 4, 5, 7]} fingers={{ 0: '1', 2: '2', 4: '3', 5: '4', 7: '5' }} arrow="both" />,
+  'piano-hanon': (c) => <Keyboard c={c} keys={[0, 4, 5, 7, 9]} fingers={{ 0: '1', 4: '2', 5: '3', 7: '4', 9: '5' }} arrow="right" />,
+  'piano-trills': (c) => <Keyboard c={c} keys={[4, 5]} fingers={{ 4: '2', 5: '3' }} />,
+  'piano-sight-reading': (c) => <Staff c={c} notes={TUNE} label="Play it through without stopping" />,
+  'piano-clap-and-count': (c) => <Staff c={c} notes={TUNE} label="1  &  2  &  3  &  4  &" />,
+  'piano-slow-practice': (c) => <Staff c={c} notes={TUNE.slice(0, 3)} label="One hand at a time, slowly" />,
+  'piano-metronome-ladder': (c) => <Staff c={c} notes={TUNE} label="♩ = 60 → 64 → 68" />,
+  'piano-run-through': (c) => <Staff c={c} notes={TUNE} label="Start to finish" />,
 };

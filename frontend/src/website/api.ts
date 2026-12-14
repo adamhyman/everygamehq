@@ -639,7 +639,14 @@ export type Season = {
   startDate: string;
   endDate: string;
   registrationOpens: string | null;
+  // The time sign-ups open on that date, in minutes after midnight in timezone, or null for the start of the day.
+  registrationOpensAt: number | null;
   registrationCloses: string | null;
+  // Where it plays, like America/Los_Angeles: what its sign-up dates and time are in. Kept with the season, so changing
+  // the organization's time zone doesn't move it.
+  timezone: string;
+  // How players are put in its divisions. Fixed once it has divisions.
+  divisionMethod: DivisionMethod;
   // The date ages are counted on, when divisions go by age.
   ageCutoff: string | null;
   registrationOpen: boolean;
@@ -654,7 +661,6 @@ export type League = {
   photo: string | null;
   sport: Sport;
   teamMode: TeamMode;
-  divisionMethod: DivisionMethod;
   gender: LeagueGender;
   showScores: boolean;
   showStandings: boolean;
@@ -663,8 +669,9 @@ export type League = {
   membersSee: MembersSee;
   youSee: MembersSee;
   youRun: boolean;
-  // The club or group that runs it.
+  // The club or group that runs it, and its time zone, where the league's first season starts out.
   organization: OrganizationRef;
+  timezone: string;
   seasons: Season[];
   // Logged in: who you can sign up (yourself if you play, and your children), and their sign-ups in this league.
   youCanRegister?: Registerable[];
@@ -915,8 +922,11 @@ export type RegistrationNotice = {
   division: string;
 };
 
-export type LeagueSettings = Partial<Pick<League, 'name' | 'slug' | 'description' | 'membersSee' | 'teamMode' | 'divisionMethod' | 'gender' | 'showScores' | 'showStandings'>>;
-export type SeasonFields = Pick<Season, 'name' | 'startDate' | 'endDate' | 'registrationOpens' | 'registrationCloses' | 'ageCutoff'>;
+export type LeagueSettings = Partial<Pick<League, 'name' | 'slug' | 'description' | 'membersSee' | 'teamMode' | 'gender' | 'showScores' | 'showStandings'>>;
+export type SeasonFields = Pick<
+  Season,
+  'name' | 'startDate' | 'endDate' | 'timezone' | 'registrationOpens' | 'registrationOpensAt' | 'registrationCloses' | 'divisionMethod' | 'ageCutoff'
+>;
 export type DivisionFields = {
   name: string;
   low: number | null;

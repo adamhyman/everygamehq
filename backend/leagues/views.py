@@ -10,7 +10,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts.models import Link, Notification, User, public_json
+from accounts.models import Link, Notification, User, check_timezone, public_json
 from accounts.photos import GROUP_PHOTO_SIDE, photo_url, read_photo, replace_photo
 from accounts.profiles import parse_id
 from scheduling.views import age_on, parse_date, text_field
@@ -66,7 +66,6 @@ def division_json(division, see=League.MembersSee.DIVISIONS):
 
 
 def season_json(season, see=League.MembersSee.DIVISIONS):
-    today = timezone.localdate()
     opens, closes = season.registration_opens, season.registration_closes
     return {
         'id': season.id,
@@ -74,10 +73,14 @@ def season_json(season, see=League.MembersSee.DIVISIONS):
         'startDate': season.start_date.isoformat(),
         'endDate': season.end_date.isoformat(),
         'registrationOpens': opens.isoformat() if opens else None,
+        # Minutes after midnight on that date, in timezone (the season's own), or null for the start of it.
+        'registrationOpensAt': season.registration_opens_at,
+        'timezone': season.zone(),
         'registrationCloses': closes.isoformat() if closes else None,
+        'divisionMethod': season.division_method,
         'ageCutoff': season.age_cutoff.isoformat() if season.age_cutoff else None,
         # Whether families can sign up today.
-        'registrationOpen': (opens is None or opens <= today) and (closes is None or today <= closes),
+        'registrationOpen': season.registration_open,
         'divisions': [division_json(d, see) for d in season.divisions.all()],
     }
 
@@ -139,7 +142,6 @@ def league_json(league, viewer):
         'photo': photo_url(LeaguePhoto.objects.filter(league=league).first()),
         'sport': league.sport,
         'teamMode': league.team_mode,
-        'divisionMethod': league.division_method,
         'gender': league.gender,
         'showScores': league.show_scores,
         'showStandings': league.show_standings,
@@ -148,6 +150,8 @@ def league_json(league, viewer):
         'youSee': see,
         'youRun': runs(viewer, league),
         'organization': {'id': league.organization_id, 'slug': league.organization.slug, 'name': league.organization.name},
+        # Its organization's: where a league's first season starts out.
+        'timezone': league.organization.timezone,
         'seasons': [season_json(s, see) for s in seasons],
     } | mine
 
@@ -176,8 +180,8 @@ def true_or_false(data, field):
 @permission_classes([AllowAny])
 def league(request, slug):
     """GET: the league's public page, with its seasons and their divisions. Anyone can see it.
-    PUT, for its admins, any of {name, slug, description, teamMode, divisionMethod, gender, showScores,
-    showStandings, membersSee}. membersSee is what people in the league see of its teams: divisions (none),
+    PUT, for its admins, any of {name, slug, description, teamMode, gender, showScores, showStandings,
+    membersSee}. membersSee is what people in the league see of its teams: divisions (none),
     teams (their names and coaches), or rosters (and their players). slug is the link name in /league/<slug>, by the same rules as usernames and unique across them,
     event links, and other leagues; the old one keeps going to the league. The division method can't change once
     there are divisions, since their ranges are in its terms. The sport is only changed in the Django admin."""
@@ -202,14 +206,6 @@ def league(request, slug):
             found.description = text_field(data, 'description', 5000)
         if 'teamMode' in data:
             found.team_mode = choice(data, 'teamMode', League.TeamMode)
-        if 'divisionMethod' in data:
-            method = choice(data, 'divisionMethod', League.DivisionMethod)
-            if method != found.division_method and Division.objects.filter(season__league=found).exists():
-                raise ValueError(
-                    f'Divisions are already set up by {found.get_division_method_display().lower()}. '
-                    'Remove them first to divide players another way.'
-                )
-            found.division_method = method
         if 'gender' in data:
             found.gender = choice(data, 'gender', League.Gender)
         if 'showScores' in data:
@@ -245,9 +241,19 @@ def league_photo(request, slug):
 
 
 def apply_season(season, data):
-    """Sets a season's fields from {name, startDate, endDate, registrationOpens, registrationCloses, ageCutoff}.
-    Raises ValueError."""
+    """Sets a season's fields from {name, startDate, endDate, timezone, registrationOpens, registrationOpensAt,
+    registrationCloses, divisionMethod, ageCutoff}. timezone, like America/Los_Angeles, is what its sign-up dates and
+    time are in; left off, a new season takes the league's latest season's, or for its first, the organization's.
+    registrationOpensAt is the time sign-ups open on registrationOpens, in minutes after midnight, or null for the start
+    of the day. divisionMethod is age, birth_year, or grade: how players are put in its divisions. It's fixed once the
+    season has divisions, since their ranges are in its terms. Left off, a new season divides players like the
+    league's latest one. Raises ValueError."""
     season.name = text_field(data, 'name', 60, required=True)
+    if data.get('timezone'):
+        season.timezone = check_timezone(data['timezone'])
+    elif season.pk is None:
+        latest = season.league.seasons.order_by('-start_date', '-id').first()
+        season.timezone = latest.timezone if latest else season.league.organization.timezone
     season.start_date, season.end_date = parse_date(data.get('startDate')), parse_date(data.get('endDate'))
     if season.start_date is None or season.end_date is None:
         raise ValueError('Enter the dates the season starts and ends.')
@@ -262,15 +268,33 @@ def apply_season(season, data):
     season.registration_opens, season.registration_closes = dates['registrationOpens'], dates['registrationCloses']
     if season.registration_opens and season.registration_closes and season.registration_closes < season.registration_opens:
         raise ValueError("Sign-ups can't close before they open.")
+    opens_at = data.get('registrationOpensAt')
+    if opens_at is not None:
+        if isinstance(opens_at, bool) or not isinstance(opens_at, int) or not 0 <= opens_at < 24 * 60:
+            raise ValueError('Enter the time sign-ups open, like 9:00 AM.')
+        if season.registration_opens is None:
+            raise ValueError('Enter the date sign-ups open, to open them at a time.')
+    season.registration_opens_at = opens_at
     season.age_cutoff = dates['ageCutoff']
-    if season.league.division_method == League.DivisionMethod.AGE and season.age_cutoff is None:
+    if 'divisionMethod' in data:
+        method = choice(data, 'divisionMethod', League.DivisionMethod)
+        if season.pk and method != season.division_method and season.divisions.exists():
+            raise ValueError(
+                f'Divisions are already set up by {season.get_division_method_display().lower()}. '
+                'Remove them first to divide players another way.'
+            )
+        season.division_method = method
+    elif season.pk is None:
+        latest = season.league.seasons.order_by('-start_date', '-id').first()
+        season.division_method = latest.division_method if latest else League.DivisionMethod.AGE
+    if season.division_method == League.DivisionMethod.AGE and season.age_cutoff is None:
         raise ValueError("Enter the date players' ages are counted on, since divisions go by age.")
 
 
 @api_view(['POST'])
 def seasons(request, slug):
-    """POST {name, startDate, endDate, registrationOpens, registrationCloses, ageCutoff}: a league's admin adds a
-    season. ageCutoff is needed when divisions go by age."""
+    """POST {name, startDate, endDate, timezone, registrationOpens, registrationOpensAt, registrationCloses,
+    divisionMethod, ageCutoff}: a league's admin adds a season (see apply_season). ageCutoff is needed when divisions go by age."""
     found = find_league(slug)
     if found is None:
         return error('No league has that link.', status.HTTP_404_NOT_FOUND)
@@ -318,13 +342,13 @@ def season(request, season_id):
 
 def apply_division(division, data):
     """Sets a division's fields from {name, low, high, spots, showScores, showStandings}. low and high are ages,
-    birth years, or grades (0 for kindergarten), by the league's division method; null leaves that end open. spots
+    birth years, or grades (0 for kindergarten), by the season's division method; null leaves that end open. spots
     is how many players (or teams, when teams apply) can join, or null for no limit. showScores and showStandings
     are true or false, or null to use the league's setting. Raises ValueError."""
-    league = division.season.league
+    method = division.season.division_method
     division.name = text_field(data, 'name', 60, required=True)
-    least, most = DIVISION_LIMITS[league.division_method]
-    what = {'age': 'Ages', 'birth_year': 'Birth years', 'grade': 'Grades'}[league.division_method]
+    least, most = DIVISION_LIMITS[method]
+    what = {'age': 'Ages', 'birth_year': 'Birth years', 'grade': 'Grades'}[method]
     for field in ('low', 'high'):
         value = data.get(field)
         if value is not None and (isinstance(value, bool) or not isinstance(value, int) or not least <= value <= most):
@@ -341,7 +365,7 @@ def apply_division(division, data):
         if value is not None and not isinstance(value, bool):
             raise ValueError(f'{key} must be true, false, or null.')
         setattr(division, field, value)
-    if league.division_method == League.DivisionMethod.AGE and division.season.age_cutoff is None:
+    if method == League.DivisionMethod.AGE and division.season.age_cutoff is None:
         raise ValueError("Set the season's age cutoff date first, since divisions go by age.")
 
 
@@ -444,11 +468,11 @@ def registration_json(registration, for_admins=False):
     return data
 
 
-def placement_value(league, season, birth_date, grade):
-    """The player's age on the cutoff date, birth year, or grade: what divisions are set by."""
-    if league.division_method == League.DivisionMethod.AGE:
+def placement_value(season, birth_date, grade):
+    """The player's age on the cutoff date, birth year, or grade: what the season's divisions are set by."""
+    if season.division_method == League.DivisionMethod.AGE:
         return age_on(birth_date, season.age_cutoff)
-    if league.division_method == League.DivisionMethod.BIRTH_YEAR:
+    if season.division_method == League.DivisionMethod.BIRTH_YEAR:
         return birth_date.year
     return grade
 
@@ -478,9 +502,7 @@ def registrations(request, season_id):
         return error('You can sign up yourself, if you play, or your children.', status.HTTP_403_FORBIDDEN)
     name = player.first_name or 'They'
     today = timezone.localdate()
-    if (found.registration_opens and today < found.registration_opens) or (
-        found.registration_closes and today > found.registration_closes
-    ):
+    if not found.registration_open:
         return error(f'Sign-ups for {found.name} are closed.')
 
     registration = Registration(season=found, player=player, registered_by=request.user)
@@ -490,7 +512,7 @@ def registrations(request, season_id):
             return error(f'Say whether {name} is a boy or a girl.')
         if registration.gender != league.gender:
             return error(f'{league.name} is for {league.get_gender_display().lower()}.')
-    method = league.division_method
+    method = found.division_method
     if method in (League.DivisionMethod.AGE, League.DivisionMethod.BIRTH_YEAR):
         registration.birth_date = player.birth_date
         if registration.birth_date is None and player.type == User.Type.YOUTH:
@@ -514,7 +536,7 @@ def registrations(request, season_id):
         division = Division.objects.select_for_update().filter(pk=parse_id(data.get('divisionId')), season=found).first()
         if division is None:
             return error('Choose a division.')
-        value = placement_value(league, found, registration.birth_date, registration.grade)
+        value = placement_value(found, registration.birth_date, registration.grade)
         if not division.fits(value):
             reason = {
                 'age': f'{name} will be {value} on the cutoff date',

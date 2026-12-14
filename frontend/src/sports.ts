@@ -1,14 +1,15 @@
 // Each sport's field and the stats recorded in it. The server has the same list in backend/tracker/sports.py; keep
 // them matching.
 //
-// A sport's field is [width, length] in its own units, with x across and y from the near end. Each kind of stat says
+// A sport's field is [width, length] in its own units, with x across and y from the near end, or null for one with no
+// field, like piano. Each kind of stat says
 // whether it has a place on the field, and its outcomes.
 
-export type Sport = 'basketball' | 'soccer';
+export type Sport = 'basketball' | 'soccer' | 'piano';
 
 export type StatKind = { position: boolean; outcomes: string[]; outcomeRequired?: boolean };
 
-export const SPORTS: Record<Sport, { name: string; emoji: string; field: [number, number]; kinds: Record<string, StatKind> }> = {
+export const SPORTS: Record<Sport, { name: string; emoji: string; field: [number, number] | null; kinds: Record<string, StatKind> }> = {
   basketball: {
     name: 'Basketball',
     // Before events' titles in calendar apps, for people who choose to.
@@ -31,6 +32,14 @@ export const SPORTS: Record<Sport, { name: string; emoji: string; field: [number
     // Fields vary in size, especially for younger players; this is a full-size field.
     field: [75, 120],
     // No stats yet; only practice.
+    kinds: {},
+  },
+  // Lessons and practice, with teachers as coaches. Only people with the multi-sport beta see it.
+  piano: {
+    name: 'Piano',
+    emoji: '🎹',
+    field: null,
+    // No stats; only practice drills.
     kinds: {},
   },
 };

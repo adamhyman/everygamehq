@@ -2,12 +2,16 @@
 organization, and choose their admins; a league's admins, and its organization's, run everything else on the
 website."""
 
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.db.models import Q
+from django.utils import timezone
 
-from accounts.models import link_name_taken, normalize_link_name, public_json
+from accounts.models import DEFAULT_TIMEZONE, link_name_taken, normalize_link_name, public_json
 from accounts.photos import Photo
 from tracker.sports import BASKETBALL, SPORTS
 
@@ -25,6 +29,7 @@ class League(models.Model):
         # Coaches' own teams ask to join, with their rosters, and the league's admins say yes or no.
         APPLICATIONS = 'applications', 'Teams apply to join'
 
+    # How a season divides players into divisions. Each season picks its own (Season.division_method).
     class DivisionMethod(models.TextChoices):
         AGE = 'age', 'Age on a cutoff date'
         BIRTH_YEAR = 'birth_year', 'Birth year'
@@ -42,7 +47,6 @@ class League(models.Model):
     description = models.TextField(blank=True)
     sport = models.CharField(max_length=20, choices=[(key, s['name']) for key, s in SPORTS.items()], default=BASKETBALL)
     team_mode = models.CharField(max_length=20, choices=TeamMode.choices, default=TeamMode.LEAGUE_TEAMS)
-    division_method = models.CharField(max_length=20, choices=DivisionMethod.choices, default=DivisionMethod.AGE)
     gender = models.CharField(max_length=10, choices=Gender.choices, default=Gender.COED)
     # Whether games' scores and the standings are shown publicly. Each division can decide otherwise.
     show_scores = models.BooleanField(default=True)
@@ -134,10 +138,19 @@ class Season(models.Model):
     name = models.CharField(max_length=60)
     start_date = models.DateField()
     end_date = models.DateField()
-    # When families can sign up. Either can be left open.
+    # Where it plays, like America/Los_Angeles: the time zone its sign-up dates and time are in. Kept with the season,
+    # so changing the organization's time zone later doesn't move them.
+    timezone = models.CharField(max_length=64, default=DEFAULT_TIMEZONE)
+    # When families can sign up: from the opening date, at its time if one is set, through the closing date. Either
+    # date can be left open. The time is minutes after midnight in the season's time zone; blank is the start of the
+    # day.
     registration_opens = models.DateField(null=True, blank=True)
+    registration_opens_at = models.PositiveSmallIntegerField(null=True, blank=True)
     registration_closes = models.DateField(null=True, blank=True)
-    # For leagues that divide players by age: the date their age is counted on.
+    # How players are put in its divisions: by age, birth year, or grade. Fixed once it has divisions, since their
+    # ranges are in its terms.
+    division_method = models.CharField(max_length=20, choices=League.DivisionMethod.choices, default=League.DivisionMethod.AGE)
+    # For seasons that divide players by age: the date their age is counted on.
     age_cutoff = models.DateField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -147,9 +160,27 @@ class Season(models.Model):
     def __str__(self):
         return f'{self.league} {self.name}'
 
+    def zone(self):
+        """The time zone its sign-up times are in."""
+        return self.timezone
+
+    def opens_at(self):
+        """When sign-ups open, as a moment, or None when they're open from the start."""
+        if self.registration_opens is None:
+            return None
+        midnight = datetime.combine(self.registration_opens, datetime.min.time(), tzinfo=ZoneInfo(self.zone()))
+        return midnight + timedelta(minutes=self.registration_opens_at or 0)
+
+    @property
+    def registration_open(self):
+        """Whether families can sign up now."""
+        now = timezone.now().astimezone(ZoneInfo(self.zone()))
+        opens = self.opens_at()
+        return (opens is None or opens <= now) and (self.registration_closes is None or now.date() <= self.registration_closes)
+
 
 class Division(models.Model):
-    """A group of players within a season, like U12, by the league's division method: ages, birth years, or
+    """A group of players within a season, like U12, by the season's division method: ages, birth years, or
     grades from low to high. Either end can be left open."""
 
     season = models.ForeignKey(Season, on_delete=models.CASCADE, related_name='divisions')
@@ -200,7 +231,7 @@ class Division(models.Model):
         return self.teams.filter(announced_at__isnull=False)
 
     def fits(self, value):
-        """Whether a player's age, birth year, or grade (by the league's method) is in this division's range."""
+        """Whether a player's age, birth year, or grade (by the season's method) is in this division's range."""
         return (self.low is None or value >= self.low) and (self.high is None or value <= self.high)
 
     @property
@@ -229,7 +260,7 @@ class Registration(models.Model):
     division = models.ForeignKey(Division, on_delete=models.CASCADE, related_name='registrations')
     player = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='league_registrations')
     registered_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
-    # Only what the league's division method needs, as it was at sign-up: the date of birth (by age or birth year;
+    # Only what the season's division method needs, as it was at sign-up: the date of birth (by age or birth year;
     # a youth's comes from their profile), or the school grade (0 for kindergarten).
     birth_date = models.DateField(null=True, blank=True)
     grade = models.SmallIntegerField(null=True, blank=True)

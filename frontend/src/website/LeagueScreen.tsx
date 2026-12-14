@@ -32,15 +32,20 @@ import {
   type Season,
 } from './api';
 import { AuthScreen } from './AuthScreen';
+import { timeLabel } from './CoachScheduleScreen';
+import { momentOf, zoneNote } from './timezones';
 import { Button, Card, Choice, confirm, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
-// Like "Sign-ups open until Dec 15, 2026" or "Sign-ups open Dec 1, 2026".
+// Like "Sign-ups open until Dec 15, 2026", or "Sign-ups open Dec 1, 2026 at 9:00 AM" (with the time zone when it isn't
+// yours).
 export function registrationLabel(season: Season) {
-  const { registrationOpens: opens, registrationCloses: closes } = season;
+  const { registrationOpens: opens, registrationOpensAt: at, registrationCloses: closes } = season;
   if (season.registrationOpen) return closes ? `Sign-ups open until ${mediumDate(closes)}` : 'Sign-ups open';
-  if (opens && new Date(`${opens}T00:00:00`) > new Date()) return `Sign-ups open ${mediumDate(opens)}`;
+  if (opens && momentOf(opens, at ?? 0, season.timezone) > Date.now()) {
+    return `Sign-ups open ${mediumDate(opens)}${at === null ? '' : ` at ${timeLabel(at)}${zoneNote(season.timezone)}`}`;
+  }
   return 'Sign-ups closed';
 }
 
@@ -96,7 +101,7 @@ function SignUpForm({
 
   const player = people.find((p) => p.id === playerId) ?? people[0];
   const name = player.isYou ? 'you' : player.name.split(' ')[0];
-  const method = league.divisionMethod;
+  const method = season.divisionMethod;
   // Adults without a date of birth on their account give it here. A youth's is on their profile.
   const asksBirthDate = method !== 'grade' && !player.birthDate && player.type !== 'youth';
   const missingYouthBirthDate = method !== 'grade' && !player.birthDate && player.type === 'youth';
@@ -411,7 +416,7 @@ export function LeagueScreen({
                   return (
                     <View key={d.id} style={row}>
                       <Text style={{ color: t.heading, fontWeight: '700', minWidth: 120 }}>{d.name}</Text>
-                      <Text style={{ flex: 1, minWidth: 160, color: t.mutedStrong }}>{divisionRange(league.divisionMethod, season, d)}</Text>
+                      <Text style={{ flex: 1, minWidth: 160, color: t.mutedStrong }}>{divisionRange(season.divisionMethod, season, d)}</Text>
                       {spots && <Text style={{ color: spots.startsWith('Full') ? '#c92a2a' : '#2b8a3e', fontWeight: '600' }}>{spots}</Text>}
                       {d.teams.map((team) => (
                         <View key={team.id} style={{ width: '100%', paddingLeft: 12, marginTop: 2 }}>

@@ -28,7 +28,7 @@ type Tab = 'shooting' | 'drills' | 'conditioning' | 'workouts';
 const TABS: { key: Tab; label: string; sports?: Sport[] }[] = [
   { key: 'shooting', label: 'Shooting', sports: ['basketball'] },
   { key: 'drills', label: 'Drills' },
-  { key: 'conditioning', label: 'Conditioning' },
+  { key: 'conditioning', label: 'Conditioning', sports: ['basketball', 'soccer'] },
   { key: 'workouts', label: 'Workouts' },
 ];
 
@@ -40,8 +40,8 @@ const SHOOTING_PAGES: { key: ShootingPage; label: string }[] = [
   { key: 'analytics', label: 'Analytics' },
 ];
 
-// Shown when naming a custom shot.
-const SHOT_EXAMPLES: Record<Sport, string> = {
+// Shown when naming a custom shot, for sports with shots.
+const SHOT_EXAMPLES: Partial<Record<Sport, string>> = {
   basketball: 'Left-hand floater',
   soccer: 'Penalty kick',
 };

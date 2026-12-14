@@ -274,8 +274,7 @@ def apply(request, team_id):
         return error(f"{league.name} makes its own teams, so teams can't apply.")
     if found.sport != league.sport:
         return error(f'{league.name} is a {SPORTS[league.sport]["name"].lower()} league, and {found.name} plays {SPORTS[found.sport]["name"].lower()}.')
-    today = timezone.localdate()
-    if (season.registration_opens and today < season.registration_opens) or (season.registration_closes and today > season.registration_closes):
+    if not season.registration_open:
         return error(f'Sign-ups for {season.name} are closed.')
     coaches = found.staff.exclude(role=TeamStaff.Role.MANAGER).select_related('user')
     if league.is_beta and any(not s.user.has_beta(User.BetaFeature.MULTISPORT) for s in coaches):
