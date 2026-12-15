@@ -13,6 +13,7 @@ import {
   mediumDate,
   organizationPath,
   RELATIONSHIPS,
+  repeatLabel,
   RSVP_ANSWERS,
   teamEventName,
   teamEventPath,
@@ -21,7 +22,7 @@ import {
   type AppNotification,
   type TeamNotice,
 } from './api';
-import { howEarly, timeLabel } from './CoachScheduleScreen';
+import { howEarly, timeLabel, timeRange } from './CoachScheduleScreen';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
 import { zoneNote } from './timezones';
@@ -382,7 +383,7 @@ function Item({
     const rsvp = RSVP_ANSWERS.find((a) => a.key === ask.answer)?.label ?? '';
     const what = <Bold>{te ? teamEventName(te) : ce?.title}</Bold>;
     const on = te
-      ? `${mediumDate(te.date)}, ${timeLabel(te.start)} – ${timeLabel(te.end)}${zoneNote(te.timezone)}`
+      ? `${mediumDate(te.date)}, ${timeRange(te.date, te.start, te.end)}${zoneNote(te.timezone)}`
       : ce
         ? `${mediumDate(ce.date)} at ${timeLabel(ce.start)}${zoneNote(ce.timezone)}`
         : '';
@@ -560,25 +561,36 @@ function Item({
 
   const ev = n.teamEvent;
   if (ev) {
-    const when = `${mediumDate(ev.date)}, ${timeLabel(ev.start)} – ${timeLabel(ev.end)}${zoneNote(ev.timezone)}${ev.locationName ? ` at ${ev.locationName}` : ''}`;
+    const when = `${mediumDate(ev.date)}, ${timeRange(ev.date, ev.start, ev.end)}${zoneNote(ev.timezone)}${ev.locationName ? ` at ${ev.locationName}` : ''}`;
     const what = <Bold>{teamEventName(ev)}</Bold>;
     const texts: Partial<Record<AppNotification['kind'], React.ReactNode>> = {
       team_event_added:
-        ev.repeats > 1 && ev.lastDate ? (
+        ev.series ? (
           <>
-            {ev.team.name} added {what} every week from {when}, through {mediumDate(ev.lastDate)}.
+            {ev.team.name} added {what} {repeatLabel(ev.series)} from {when}, through {mediumDate(ev.series.until)}.
           </>
         ) : (
           <>
             {ev.team.name} added {what}: {when}.
           </>
         ),
-      team_event_changed: (
+      // n.series: the change was to it and others in its series.
+      team_event_changed: n.series ? (
+        <>
+          {ev.team.name} changed {what}, {repeatLabel(n.series)} from {mediumDate(ev.date)} on. It's now {timeRange(ev.date, ev.start, ev.end)}
+          {zoneNote(ev.timezone)}
+          {ev.locationName ? ` at ${ev.locationName}` : ''}.
+        </>
+      ) : (
         <>
           {ev.team.name} changed {what}. It's now {when}.
         </>
       ),
-      team_event_canceled: (
+      team_event_canceled: n.series ? (
+        <>
+          {ev.team.name} canceled {what}, {repeatLabel(n.series)} from {mediumDate(ev.date)} on.
+        </>
+      ) : (
         <>
           {ev.team.name} canceled {what} on {mediumDate(ev.date)}.
         </>
@@ -587,8 +599,8 @@ function Item({
     return (
       <>
         <Text style={body}>{texts[n.kind]}</Text>
-        {/* A weekly series is best seen on the team's schedule. */}
-        {ev.repeats > 1 && ev.lastDate ? (
+        {/* Several events of a series are best seen on the team's schedule. */}
+        {n.series || (n.kind === 'team_event_added' && ev.series) ? (
           <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(ev.team.id))}>
             See the schedule
           </Text>
@@ -678,6 +690,10 @@ function Item({
           ) : n.kind === 'event_restored' ? (
             <>
               {runner} put <Bold>{ce.title}</Bold> on {on} back on. Everyone who was signed up still has their spot.
+            </>
+          ) : n.series ? (
+            <>
+              {runner} canceled <Bold>{ce.title}</Bold>, {repeatLabel(n.series)} from {mediumDate(ce.date)} on.
             </>
           ) : (
             <>

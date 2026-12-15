@@ -398,6 +398,8 @@ export type AppNotification = {
   teamInvite: TeamInvite | null;
   teamApplication: TeamApplicationNotice | null;
   teamEvent: TeamEventNotice | null;
+  // A change or cancellation of more than one event in this series, from teamEvent on.
+  series: EventSeries | null;
   teamMedia: TeamMediaNotice | null;
   pendingPhoto: { id: number; status: 'pending' | 'approved' | 'declined' | 'replaced'; youth: ApiUser; photo: string } | null;
   juniorCoachRequest: { id: number; status: 'pending' | 'approved' | 'declined' | 'canceled'; youth: ApiUser } | null;
@@ -837,7 +839,8 @@ export type TeamEvent = {
   homeAway: 'home' | 'away' | null;
   notes: string;
   canceled: boolean;
-  repeating: boolean;
+  // The series it was added in, to repeat.
+  series: EventSeries | null;
   counts: Record<RsvpAnswer | 'none', number>;
   // Your players on the team and their answers. askParent: it's you, and your parents answer for you. asked: what
   // you asked them to answer, while you wait.
@@ -865,11 +868,11 @@ export type TeamSchedule = {
   places?: Place[];
   team?: { id: number; name: string };
 };
-// timezone is only for an event somewhere else; the team's own, or null, follows the team's.
+// timezone is where it happens; null is the team's.
 export type TeamEventFields = Pick<
   TeamEvent,
   'kind' | 'title' | 'date' | 'start' | 'end' | 'arrive' | 'locationName' | 'address' | 'opponent' | 'homeAway' | 'notes'
-> & { timezone: string | null; repeatUntil?: string };
+> & { timezone: string | null; repeat?: Repeat };
 
 // Like "Practice", "Game vs. Lincoln (away)", or an event's title.
 export function teamEventName(e: Pick<TeamEvent, 'kind' | 'title' | 'opponent' | 'homeAway'>) {
@@ -880,12 +883,34 @@ export function teamEventName(e: Pick<TeamEvent, 'kind' | 'title' | 'opponent' |
   return e.title || (e.kind === 'practice' ? 'Practice' : 'Event');
 }
 
-// An event as a notification shows it. repeats and lastDate are for events added to repeat weekly.
-export type TeamEventNotice = Pick<TeamEvent, 'id' | 'kind' | 'title' | 'date' | 'start' | 'end' | 'timezone' | 'locationName' | 'opponent' | 'homeAway' | 'canceled'> & {
+// An event as a notification shows it, with its series if it was added to repeat.
+export type TeamEventNotice = Pick<TeamEvent, 'id' | 'kind' | 'title' | 'date' | 'start' | 'end' | 'timezone' | 'locationName' | 'opponent' | 'homeAway' | 'canceled' | 'series'> & {
   team: TeamNotice;
-  repeats: number;
-  lastDate: string | null;
 };
+
+// How events added together repeat: every day, or every week on some weekdays (0 is Monday), through until.
+export type Repeat = { every: 'day' | 'week'; weekdays: number[]; until: string };
+// signup, for a coach's events: whether people sign up for each date on its own, or for every date at once, like a
+// camp.
+export type EventSeries = Repeat & { id: number; signup: 'each' | 'all' };
+
+// Which events in a series a change or cancellation is for: just the one, it and the ones after, or all of them
+// (that haven't started or been canceled).
+export type Apply = 'one' | 'following' | 'all';
+export const APPLY_OPTIONS: { key: Apply; label: string }[] = [
+  { key: 'one', label: 'Just this one' },
+  { key: 'following', label: 'This and the ones after' },
+  { key: 'all', label: 'All of them' },
+];
+
+const WEEKDAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+// Like "every day" or "every Monday and Wednesday".
+export function repeatLabel({ every, weekdays }: Pick<Repeat, 'every' | 'weekdays'>) {
+  if (every === 'day') return 'every day';
+  const names = weekdays.map((d) => WEEKDAY_NAMES[d]);
+  return `every ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? 'week'}`;
+}
 
 // A photo or video on a team's page. Ones waiting for approval are seen by the team's coaches and whoever added them.
 export type TeamMediaPost = { id: number; status: 'pending' | 'approved' | 'declined'; media: Media; postedBy: ApiUser; canRemove: boolean };
@@ -1037,6 +1062,8 @@ export type CoachEvent = {
   canceledAt: number | null;
   // The website page where people sign up; null if the server doesn't know the website's address.
   signupUrl: string | null;
+  // The series it was added in, to repeat.
+  series: EventSeries | null;
   // For an organization's event: the organization, which runs it, and the coaches working it. Null for a coach's own.
   organization: OrganizationRef | null;
   coach?: ApiUser;
@@ -1067,7 +1094,7 @@ export type CanceledSignup = {
 export type EventFields = Pick<
   CoachEvent,
   'title' | 'slug' | 'description' | 'date' | 'start' | 'end' | 'capacity' | 'reserved' | 'minAge' | 'maxAge'
-> & { timezone: string | null; travelOk?: boolean } &
+> & { timezone: string | null; travelOk?: boolean; repeat?: Repeat & { signup: EventSeries['signup'] } } &
   // One of the coach's locations, or a new place, which is added to their locations.
   ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport } & Partial<MapPoint> });
 
@@ -1078,6 +1105,10 @@ export type OrganizationEventFields = EventFields & { locationId: number; coachI
 export type EventPage = CoachEvent & {
   coachName: string;
   past: boolean;
+  // Sign-ups close when it starts, or for a series signed up for at once, when its first date does.
+  started: boolean;
+  // For one in a series: every date of it.
+  seriesDates: { id: number; date: string; start: number; end: number; canceled: boolean; path: string }[];
   // You can edit it: its coach, or for an organization's event, the organization's admins.
   youRun: boolean;
   // askParent: it's you, and your parents sign you up. asked: you asked them to, and are waiting.
@@ -1103,11 +1134,14 @@ export type CoachSchedule = {
 // says the next one starts before they'd get there.
 export type TravelBlock = { start: number; end: number; minutes: number; fromId: number; toId: number; tooClose: boolean };
 
+export type ScheduleTimes = { start: number; end: number; day: number; days: number };
+
 // A coach's date. events are the ones they run. teamEvents are the practices, games, and other events of the teams
 // they run, and of the teams they and their children play on, canceled ones included. signedUp are the events they and
 // their children signed up for. Only events they run, and their teams' that aren't canceled, take time out of ranges.
 // Each keeps its own times, and scheduleTimes are those in the coach's time zone, on this date: the same unless it's
-// somewhere else. One that runs past midnight there ends at 1440.
+// somewhere else. One on more than one date there is listed on each, as day 2 of 3 and so on, with its times that
+// date: from 0 after the first, and to 1440 before the last.
 export type CalendarDay = {
   date: string;
   ranges: Ranges;
@@ -1116,9 +1150,9 @@ export type CalendarDay = {
   travel: TravelBlock[];
   holiday: string | null;
   changed: boolean;
-  events: (CoachEvent & { scheduleTimes: { start: number; end: number } })[];
-  teamEvents: (MyTeamEvent & { scheduleTimes: { start: number; end: number; arrive: number | null } })[];
-  signedUp: (MyEvent & { scheduleTimes: { start: number; end: number } })[];
+  events: (CoachEvent & { scheduleTimes: ScheduleTimes })[];
+  teamEvents: (MyTeamEvent & { scheduleTimes: ScheduleTimes & { arrive: number | null } })[];
+  signedUp: (MyEvent & { scheduleTimes: ScheduleTimes })[];
 };
 
 // A team's event as a calendar shows it.
@@ -1291,9 +1325,12 @@ export const api = {
   teamEvent: (id: number) => call<TeamSchedule>(`/api/team-events/${id}/`),
   teamSchedule: (teamId: number, past = false) => call<TeamSchedule>(`/api/teams/${teamId}/events/${past ? '?past=1' : ''}`),
   addTeamEvent: (teamId: number, fields: TeamEventFields) => call<TeamSchedule>(`/api/teams/${teamId}/events/`, fields),
-  editTeamEvent: (id: number, fields: TeamEventFields) => call<TeamSchedule>(`/api/team-events/${id}/`, fields, 'PUT'),
+  // apply: for an event in a series, which ones the change is for.
+  editTeamEvent: (id: number, fields: TeamEventFields, apply: Apply = 'one') => call<TeamSchedule>(`/api/team-events/${id}/`, { ...fields, apply }, 'PUT'),
   setTeamTimezone: (teamId: number, timezone: string) => call<TeamSchedule>(`/api/teams/${teamId}/timezone/`, { timezone }, 'PUT'),
-  cancelTeamEvent: (id: number) => call<TeamSchedule>(`/api/team-events/${id}/`, undefined, 'DELETE'),
+  cancelTeamEvent: (id: number, apply: Apply = 'one') => call<TeamSchedule>(`/api/team-events/${id}/?apply=${apply}`, undefined, 'DELETE'),
+  // A later end adds the dates up to it; an earlier one cancels the ones after it.
+  changeSeriesEnd: (id: number, until: string) => call<TeamSchedule>(`/api/event-series/${id}/`, { until }, 'PUT'),
   teamMedia: (teamId: number) => call<TeamMediaPage>(`/api/teams/${teamId}/media/`),
   addTeamMedia: (teamId: number, form: FormData) => call<TeamMediaPage>(`/api/teams/${teamId}/media/`, form),
   answerTeamMedia: (id: number, answer: 'approve' | 'decline') => call<TeamMediaPage>(`/api/team-media/${id}/`, { answer }, 'PUT'),
@@ -1306,11 +1343,15 @@ export const api = {
   // Upcoming ones, the past ones, or every canceled one.
   events: (when: 'future' | 'past' | 'canceled' = 'future') =>
     call<CoachEvent[]>(when === 'future' ? '/api/events/' : `/api/events/?when=${when}`),
-  cancelEvent: (id: number) => call<CoachEvent>(`/api/events/${id}/cancel/`, {}),
+  // apply: for an event in a series, which ones it's for.
+  cancelEvent: (id: number, apply: Apply = 'one') => call<CoachEvent>(`/api/events/${id}/cancel/?apply=${apply}`, {}),
   restoreEvent: (id: number) => call<CoachEvent>(`/api/events/${id}/restore/`, {}),
   addEvent: (fields: EventFields) => call<CoachEvent>('/api/events/', fields),
-  editEvent: (id: number, fields: EventFields) => call<CoachEvent>(`/api/events/${id}/`, fields, 'PUT'),
-  deleteEvent: (id: number) => call<void>(`/api/events/${id}/`, undefined, 'DELETE'),
+  editEvent: (id: number, fields: EventFields, apply: Apply = 'one') => call<CoachEvent>(`/api/events/${id}/`, { ...fields, apply }, 'PUT'),
+  // Deleting several removes the ones nobody signed up for, and cancels the rest.
+  deleteEvent: (id: number, apply: Apply = 'one') => call<void>(`/api/events/${id}/?apply=${apply}`, undefined, 'DELETE'),
+  // A later end adds the dates up to it; an earlier one removes or cancels the ones after it.
+  changeEventSeriesEnd: (id: number, until: string) => call<void>(`/api/event-series/${id}/`, { until }, 'PUT'),
   // By id, from /orgs/12, or by link name, from /org/westside.
   organization: (key: number | string) =>
     call<Organization>(typeof key === 'number' ? `/api/organizations/${key}/` : `/api/organizations/link/${encodeURIComponent(key)}/`),

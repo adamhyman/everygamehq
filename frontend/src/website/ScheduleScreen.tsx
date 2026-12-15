@@ -1,6 +1,6 @@
 // The Calendar page: a coach's schedule, and a player's or parent's own calendar of their teams' practices and games
 // and the events they, and the youth players they're a parent of, signed up for.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
@@ -11,7 +11,9 @@ import {
   CoachScheduleScreen,
   ColorKey,
   dayBoxHeight,
+  dayOf,
   DayEvents,
+  eventDays,
   longDate,
   todayIso,
   useCalendarPage,
@@ -51,12 +53,16 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
   const { view, month, start: gridStart, length } = page;
   const gridDays = useMemo(() => Array.from({ length }, (_, i) => addDays(gridStart, i)), [gridStart, length]);
 
+  // Only the latest load counts: switching between month and week quickly, an earlier answer can come back last.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const asked = ++latest.current;
     setError(null);
     try {
-      setEvents(await api.mySchedule(gridStart, addDays(gridStart, length - 1)));
+      const found = await api.mySchedule(gridStart, addDays(gridStart, length - 1));
+      if (asked === latest.current) setEvents(found);
     } catch (e) {
-      setError(errorText(e));
+      if (asked === latest.current) setError(errorText(e));
     }
   }, [gridStart, length]);
 
@@ -68,26 +74,31 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
   const entries = useMemo<Entry[]>(() => {
     if (!events) return [];
     return [
-      ...events.events.map((e) => ({
-        key: `event-${e.id}`,
-        date: e.date,
-        start: e.start,
-        end: e.end,
-        label: e.title,
-        color: colors.event,
-        canceled: e.canceled,
-        node: <EventDetails key={`event-${e.id}`} event={e} />,
-      })),
-      ...events.teamEvents.map((e) => ({
-        key: `team-${e.id}`,
-        date: e.date,
-        start: e.start,
-        end: e.end,
-        label: teamEventName(e),
-        color: colors.teamEvent,
-        canceled: e.canceled,
-        node: <TeamEventDetails key={`team-${e.id}`} event={e} goTo={goTo} />,
-      })),
+      // One on more than one date is on each, with its times that date.
+      ...events.events.flatMap((e) =>
+        eventDays(e.date, e.start, e.end).map((d) => ({
+          key: `event-${e.id}-${d.day}`,
+          date: d.date,
+          start: d.start,
+          end: d.end,
+          label: e.title + dayOf(d),
+          color: colors.event,
+          canceled: e.canceled,
+          node: <EventDetails key={`event-${e.id}`} event={e} />,
+        })),
+      ),
+      ...events.teamEvents.flatMap((e) =>
+        eventDays(e.date, e.start, e.end).map((d) => ({
+          key: `team-${e.id}-${d.day}`,
+          date: d.date,
+          start: d.start,
+          end: d.end,
+          label: teamEventName(e) + dayOf(d),
+          color: colors.teamEvent,
+          canceled: e.canceled,
+          node: <TeamEventDetails key={`team-${e.id}`} event={e} goTo={goTo} />,
+        })),
+      ),
     ].sort((a, b) => a.date.localeCompare(b.date) || a.start - b.start);
   }, [events, goTo, colors.event, colors.teamEvent]);
 

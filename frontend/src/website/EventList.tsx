@@ -8,7 +8,7 @@ import { useCalendarColors, type EventColorKey } from './calendarColors';
 import {
   addDays,
   cancelOrDelete,
-  endLabel,
+  EndEventButton,
   EventForm,
   EventSignups,
   longDate,
@@ -16,6 +16,7 @@ import {
   MONTHS,
   StatusBadge,
   timeLabel,
+  timeRange,
   todayIso,
   weekdayOf,
   type EventsTabProps,
@@ -30,6 +31,7 @@ import {
   teamEventPath,
   teamPath,
   WEB_URL,
+  type Apply,
   type CoachEvent,
   type MyEvent,
   type MySchedule,
@@ -64,7 +66,7 @@ export function EventDetails({ event }: { event: MyEvent }) {
       </Text>
       {event.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled by the coach</Text>}
       <Text style={{ color: t.text }}>
-        {longDate(event.date)} · {timeLabel(event.start)} to {timeLabel(event.end)}
+        {longDate(event.date)} · {timeRange(event.date, event.start, event.end, ' to ')}
         {zoneNote(event.timezone)}
       </Text>
       <Text style={{ color: t.mutedStrong }}>
@@ -102,7 +104,7 @@ export function TeamEventDetails({ event, goTo }: { event: MyTeamEvent; goTo?: (
       </Text>
       {event.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled</Text>}
       <Text style={{ color: t.text }}>
-        {longDate(event.date)} · {timeLabel(event.start)} to {timeLabel(event.end)}
+        {longDate(event.date)} · {timeRange(event.date, event.start, event.end, ' to ')}
         {zoneNote(event.timezone)}
         {event.arrive !== null && event.arrive < event.start ? ` · Arrive by ${timeLabel(event.arrive)}` : ''}
       </Text>
@@ -147,7 +149,8 @@ export function RunEventDetails({
   seeOnly?: boolean;
   coachZone?: string;
   onEdit?: () => void;
-  onEnd?: () => void;
+  // For one in a series, which ones (see EndEventButton).
+  onEnd?: (apply: Apply) => void;
   onRestore?: () => void;
   onChanged: (message: string) => void;
   onError: (text: string) => void;
@@ -165,7 +168,7 @@ export function RunEventDetails({
         <StatusBadge event={event} />
       </View>
       <Text style={{ color: t.text }}>
-        {longDate(event.date)} · {timeLabel(event.start)} to {timeLabel(event.end)}
+        {longDate(event.date)} · {timeRange(event.date, event.start, event.end, ' to ')}
         {zoneNote(event.timezone, coachZone)}
       </Text>
       <Text style={{ color: t.mutedStrong }}>
@@ -195,9 +198,9 @@ export function RunEventDetails({
           )
         : onEdit &&
           onEnd && (
-            <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
               <Button label="Edit" kind="secondary" onPress={onEdit} />
-              <Button label={endLabel(event)} kind="secondary" onPress={onEnd} />
+              <EndEventButton event={event} kind="secondary" onPress={onEnd} />
             </View>
           )}
       {org && (
@@ -392,9 +395,9 @@ export function EventList({
   };
   const failed = (text: string) => setNote({ text, kind: 'error' });
 
-  const end = async (event: CoachEvent) => {
+  const end = async (event: CoachEvent, apply: Apply) => {
     try {
-      const how = await cancelOrDelete(event);
+      const how = await cancelOrDelete(event, apply);
       if (how) saved(how === 'deleted' ? 'Event deleted.' : 'Event canceled. Everyone signed up was told.');
     } catch (e) {
       failed(errorText(e));
@@ -438,7 +441,7 @@ export function EventList({
                   setNote(null);
                 })
               }
-              onEnd={edit && (() => end(e))}
+              onEnd={edit && ((apply) => end(e, apply))}
               onRestore={edit && (() => restore(e))}
               onChanged={saved}
               onError={failed}

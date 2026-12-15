@@ -28,7 +28,7 @@ type Tab = 'shooting' | 'drills' | 'conditioning' | 'workouts';
 const TABS: { key: Tab; label: string; sports?: Sport[] }[] = [
   { key: 'shooting', label: 'Shooting', sports: ['basketball'] },
   { key: 'drills', label: 'Drills' },
-  { key: 'conditioning', label: 'Conditioning', sports: ['basketball', 'soccer', 'karate'] },
+  { key: 'conditioning', label: 'Conditioning', sports: ['basketball', 'soccer', 'karate', 'krav_maga'] },
   { key: 'workouts', label: 'Workouts' },
 ];
 

@@ -3,10 +3,8 @@ Its admins change its settings and photo, who works for it, its locations, event
 Organizations themselves are made in the Django admin."""
 
 from django.core.exceptions import ValidationError
-from datetime import date
 
 from django.db import transaction
-from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
@@ -16,8 +14,10 @@ from accounts.models import Notification, User, check_timezone, public_json
 from accounts.photos import GROUP_PHOTO_SIDE, photo_url, read_photo, replace_photo
 from leagues.models import LeaguePhoto
 from scheduling.models import CoachEvent, CoachLocation
+from scheduling.times import past, upcoming
 from scheduling.views import (
     coach_event_json,
+    event_repeat,
     location_color,
     organization_event_fields,
     parse_date,
@@ -41,9 +41,7 @@ def error(message, code=status.HTTP_400_BAD_REQUEST):
 
 def organization_json(organization, viewer):
     # Canceled ones are only on the calendars of the people who signed up.
-    events = CoachEvent.objects.filter(
-        organization=organization, date__gte=timezone.localdate(), canceled_at__isnull=True
-    ).select_related('location')
+    events = upcoming(CoachEvent.objects.filter(organization=organization, canceled_at__isnull=True).select_related('location'))
     runs = viewer.is_authenticated and organization.is_admin(viewer)
     # Its admins also see archived teams.
     teams = organization.teams.all() if runs else organization.teams.filter(archived_at__isnull=True)
@@ -290,25 +288,29 @@ def organization_events(request, organization_id):
     start, end, timezone, locationId, coachId, otherCoachIds, capacity, reserved, minAge, maxAge} adds one: like a
     coach's own event, at one of its locations, in its time zone unless timezone says otherwise. coachId is the coach
     running it and otherCoachIds the others working it, from its staff with coach accounts. It takes each of their
-    time and is on their calendars, and they're told. Change, cancel, and delete it with /api/events/<id>/."""
+    time and is on their calendars, and they're told. repeat adds a series, as for a coach's own events. Change,
+    cancel, and delete it with /api/events/<id>/."""
     found, refused = find_run(request, organization_id, 'see and add its events')
     if refused:
         return refused
     if request.method == 'POST':
         try:
             fields, others = organization_event_fields(found, request.data)
+            repeat = event_repeat(request.data, fields)
         except ValueError as e:
             return error(str(e))
-        event, refused = save_organization_event(request, found, fields, others)
+        event, refused = save_organization_event(request, found, fields, others, repeat=repeat)
         return refused or Response(coach_event_json(event, request.user), status=status.HTTP_201_CREATED)
-    events = found.events.select_related('location', 'organization', 'coach')
+    events = found.events.select_related('location', 'organization', 'coach', 'series')
     when = request.query_params.get('when')
     if when == 'past':
-        events = events.filter(date__lt=date.today()).order_by('-date', '-start')
+        events = past(events.order_by('-date', '-start'))
     elif when == 'canceled':
         events = events.filter(canceled_at__isnull=False).order_by('-date', '-start')
     else:
-        events = events.filter(date__gte=parse_date(request.query_params.get('start')) or date.today())
+        start = parse_date(request.query_params.get('start'))
+        # Left off, the ones still going and to come.
+        events = events.filter(date__gte=start) if start else upcoming(events)
     return Response([coach_event_json(event, request.user) for event in events])
 
 

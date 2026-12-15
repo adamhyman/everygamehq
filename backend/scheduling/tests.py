@@ -8,7 +8,7 @@ from accounts.models import Link, Notification, User
 from teams.models import Team, TeamEvent, TeamMember, TeamStaff
 
 from .holidays import HOLIDAYS, days_off, easter, holiday_dates, orthodox_easter, rosh_hashana
-from .models import LOCATION_COLORS
+from .models import LOCATION_COLORS, CanceledSignup, CoachEvent
 
 
 class HolidayDateTests(SimpleTestCase):
@@ -314,8 +314,45 @@ class LocationAndEventTests(TestCase):
 
     def test_bad_events_are_refused(self):
         for fields in [{'title': ''}, {'date': 'tomorrow'}, {'start': 960, 'end': 840}, {'start': 845},
-                       {'locationId': None}, {'locationId': 99999}, {'end': 1500}]:
+                       {'locationId': None}, {'locationId': 99999}, {'start': 1440, 'end': 1500}]:
             self.add_event(expect=400, **fields)
+        # It can end on a later date, but not more than 14 days after it starts.
+        self.assertIn('at most 14 days', self.add_event(expect=400, start=840, end=840 + 14 * 1440 + 15)['error'])
+
+    def test_events_that_run_past_midnight_and_for_days(self):
+        self.client.put('/api/coach-schedule/', {'timezone': 'America/Los_Angeles'}, format='json')
+        for day in range(1, 8):
+            self.client.put(f'/api/coach-schedule/dates/2099-03-0{day}/', {'ranges': [[0, 1440]]}, format='json')
+        # 11 PM to 1 AM is listed on both dates, and takes time from each.
+        self.add_event(title='Late Night', date='2099-03-01', start=1380, end=1500)
+        days = self.client.get('/api/coach-schedule/calendar/?start=2099-03-01&days=2').data['days']
+        self.assertEqual([[(e['title'], e['scheduleTimes']) for e in d['events']] for d in days], [
+            [('Late Night', {'start': 1380, 'end': 1440, 'day': 1, 'days': 2})],
+            [('Late Night', {'start': 0, 'end': 60, 'day': 2, 'days': 2})],
+        ])
+        self.assertEqual([d['ranges'] for d in days], [[[0, 1380]], [[60, 1440]]])
+        # Friday 6 PM to Sunday 6 PM takes every hour of Saturday, even looking from Saturday on.
+        self.add_event(title='Tournament', date='2099-03-04', start=1080, end=1080 + 2 * 1440)
+        saturday = self.day('2099-03-05')
+        self.assertEqual(([e['scheduleTimes'] for e in saturday['events']], saturday['ranges']),
+                         ([{'start': 0, 'end': 1440, 'day': 2, 'days': 3}], []))
+        self.assertEqual(self.day('2099-03-06')['ranges'], [[1080, 1440]])
+        # Ending at midnight doesn't put it on the next date.
+        self.add_event(title='Evening', date='2099-03-07', start=1200, end=1440)
+        self.assertEqual(self.day('2099-03-07')['events'][0]['scheduleTimes'], {'start': 1200, 'end': 1440, 'day': 1, 'days': 1})
+
+    def test_events_still_going_are_upcoming(self):
+        today = timezone.localdate()
+        # Started two days ago and ends two days from now, wherever it is.
+        going = self.add_event(title='Camp', date=(today - timedelta(days=2)).isoformat(), start=0, end=4 * 1440)
+        ended = self.add_event(title='Over', date=(today - timedelta(days=3)).isoformat(), start=600, end=660)
+        self.assertEqual([e['id'] for e in self.client.get('/api/events/').data], [going['id']])
+        self.assertEqual([e['id'] for e in self.client.get('/api/events/?when=past').data], [ended['id']])
+        self.coach.username = 'cam'
+        self.coach.save()
+        self.assertEqual([e['id'] for e in self.client.get('/api/people/coach/cam/').data['events']], [going['id']])
+        page = self.client.get(f'/api/events/{going["id"]}/page/').data
+        self.assertEqual((page['past'], page['started']), (False, True))
 
     def test_removing_a_location_keeps_its_events_but_not_its_hours(self):
         weekly = {'1': [[540, 720, [self.park]], [780, 900, [self.gym]], [900, 960, [self.park, self.gym]]]}
@@ -347,7 +384,7 @@ class LocationAndEventTests(TestCase):
         self.assertEqual(day['ranges'], [[480, 510], [600, 720]])
         game = day['teamEvents'][0]
         self.assertEqual((game['start'], game['timezone']), (600, 'America/Denver'))
-        self.assertEqual(game['scheduleTimes'], {'start': 540, 'end': 600, 'arrive': 510})
+        self.assertEqual(game['scheduleTimes'], {'start': 540, 'end': 600, 'day': 1, 'days': 1, 'arrive': 510})
 
         # A camp from 1 to 3 AM in New York is 10 PM to midnight the night before for the coach, and one from 2 to 4
         # AM runs past midnight: 11 PM until 1 AM.
@@ -357,13 +394,15 @@ class LocationAndEventTests(TestCase):
             self.client.put(f'/api/coach-schedule/dates/{iso}/', {'ranges': [[0, 1440]]}, format='json')
         days = {d['date']: d for d in self.client.get('/api/coach-schedule/calendar/?start=2099-01-11&days=3').data['days']}
         self.assertEqual([(e['title'], e['scheduleTimes']) for e in days['2099-01-11']['events']],
-                         [('Basketball Skills Clinic', {'start': 1320, 'end': 1440})])
+                         [('Basketball Skills Clinic', {'start': 1320, 'end': 1440, 'day': 1, 'days': 1})])
         self.assertEqual([(e['title'], e['scheduleTimes']) for e in days['2099-01-12']['events']],
-                         [('Late Camp', {'start': 1380, 'end': 1440})])
+                         [('Late Camp', {'start': 1380, 'end': 1440, 'day': 1, 'days': 2})])
         self.assertEqual(days['2099-01-11']['ranges'], [[0, 1320]])
         self.assertEqual(days['2099-01-12']['ranges'], [[0, 1380]])
-        # Its first hour after midnight is the next date's, though it's listed on the date it starts.
-        self.assertEqual((days['2099-01-13']['ranges'], days['2099-01-13']['events']), ([[60, 1440]], []))
+        # Its first hour after midnight is the next date's, and it's listed there too.
+        self.assertEqual(days['2099-01-13']['ranges'], [[60, 1440]])
+        self.assertEqual([(e['title'], e['scheduleTimes']) for e in days['2099-01-13']['events']],
+                         [('Late Camp', {'start': 0, 'end': 60, 'day': 2, 'days': 2})])
 
     def test_team_events_take_time_out_of_the_hours(self):
         self.client.put('/api/coach-schedule/dates/2099-01-06/', {'ranges': [[540, 1260]]}, format='json')
@@ -390,10 +429,11 @@ class LocationAndEventTests(TestCase):
         camp = self.add_event(timezone='America/New_York', date='2026-12-23')
         self.assertEqual(camp['timezone'], 'America/New_York')
         self.assertIn('time zone from the list', self.add_event(expect=400, timezone='Mars/Olympus')['error'])
-        # The others follow the coach's schedule.
+        # Moving the coach's schedule doesn't move events already made, only new ones.
         self.client.put('/api/coach-schedule/', {'timezone': 'America/Chicago'}, format='json')
         self.assertEqual([e['timezone'] for e in self.client.get('/api/events/?start=2026-12-01').data],
-                         ['America/Chicago', 'America/Chicago', 'America/New_York'])
+                         ['America/Denver', 'America/Denver', 'America/New_York'])
+        self.assertEqual(self.add_event(date='2026-12-24')['timezone'], 'America/Chicago')
         self.assertEqual(self.client.get(f'/api/events/{camp["id"]}/page/').data['timezone'], 'America/New_York')
 
 
@@ -456,6 +496,12 @@ class TravelTimeTests(TestCase):
         self.add_event(expect=409, title='Early', start=540, end=585, locationId=self.gym)
         self.add_event(title='Early', start=540, end=600)
 
+    def test_travel_after_an_event_that_ends_the_next_day(self):
+        # Ends at 1 AM on the 11th at the park; something at the gym at 1:15 AM is too soon to get there.
+        self.add_event(title='Lock-in', start=1200, end=1500)
+        res = self.add_event(expect=409, title='Breakfast', date='2099-01-11', start=75, end=120, locationId=self.gym)
+        self.assertIn('Lock-in at Roxbury Park ends at 1:00 AM', res['error'])
+
     def test_team_events_are_at_the_location_with_their_places_name(self):
         team = Team.objects.create(name='Westside', created_by=self.coach)
         TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
@@ -493,6 +539,62 @@ class EventSignupTests(TestCase):
         res = self.client.post(f'/api/events/{event["id"]}/signups/', {'personId': person.id} | extra, format='json')
         self.assertEqual(res.status_code, expect, res.data)
         return res.data
+
+    def series(self, signup, **fields):
+        """Adds a clinic every day from June 15 to 17, 2099, and returns its events, soonest first."""
+        self.add_event(repeat={'every': 'day', 'until': '2099-06-17', 'signup': signup}, **fields)
+        return [CoachEvent.objects.get(pk=e['id']).to_json() for e in self.coach_client.get('/api/events/?start=2099-06-01').data]
+
+    def test_a_series_people_sign_up_for_date_by_date(self):
+        events = self.series('each', slug='clinic', capacity=1)
+        self.assertEqual([e['date'] for e in events], ['2099-06-15', '2099-06-16', '2099-06-17'])
+        # The link name stays with the first.
+        self.assertEqual([e['slug'] for e in events], ['clinic', None, None])
+        page = self.sign_up(events[1], self.kid)
+        self.assertEqual([d['date'] for d in page['seriesDates']], ['2099-06-15', '2099-06-16', '2099-06-17'])
+        self.assertEqual([CoachEvent.objects.get(pk=e['id']).signups.count() for e in events], [0, 1, 0])
+
+    def test_a_series_people_sign_up_for_at_once(self):
+        events = self.series('all', capacity=1)
+        self.sign_up(events[1], self.kid)
+        # Every date, and the series is then full.
+        self.assertEqual([CoachEvent.objects.get(pk=e['id']).signups.count() for e in events], [1, 1, 1])
+        self.assertEqual(self.sign_up(events[0], self.no_birthday, expect=400, confirmAge=True)['error'], 'This series is full.')
+        # Canceling a spot cancels it on every date.
+        signup = CoachEvent.objects.get(pk=events[2]['id']).signups.get()
+        self.assertEqual(self.client.delete(f'/api/events/{events[2]["id"]}/signups/{signup.id}/').status_code, 204)
+        self.assertEqual([CoachEvent.objects.get(pk=e['id']).signups.count() for e in events], [0, 0, 0])
+        self.assertEqual(CanceledSignup.objects.count(), 3)
+        # Once its first date starts, it's closed.
+        CoachEvent.objects.filter(pk=events[0]['id']).update(date=timezone.localdate() - timedelta(days=1))
+        self.assertEqual(self.sign_up(events[1], self.kid, expect=400)['error'], 'Sign-ups closed when this series started.')
+
+    def test_changing_and_cancelling_a_series(self):
+        events = self.series('each')
+        self.sign_up(events[2], self.kid)
+        # The ones after the second: an hour later, as a series of their own.
+        body = {'title': 'Late Clinic', 'date': '2099-06-16', 'start': 900, 'end': 1020, 'locationId': self.park, 'apply': 'following'}
+        res = self.coach_client.put(f'/api/events/{events[1]["id"]}/', body, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        found = list(CoachEvent.objects.order_by('date'))
+        self.assertEqual([(e.title, e.start) for e in found], [('Skills Clinic', 840), ('Late Clinic', 900), ('Late Clinic', 900)])
+        self.assertNotEqual(found[0].series_id, found[1].series_id)
+        # Deleting all of the new series removes the one nobody signed up for, and cancels the other, telling the family.
+        self.assertEqual(self.coach_client.delete(f'/api/events/{found[1].id}/?apply=all').status_code, 204)
+        self.assertEqual([(e.date.day, e.canceled) for e in CoachEvent.objects.order_by('date')], [(15, False), (17, True)])
+        self.assertEqual([n.kind for n in Notification.objects.filter(user=self.parent)], ['event_canceled'])
+
+    def test_extending_a_series_or_ending_it_early(self):
+        events = self.series('all')
+        self.sign_up(events[0], self.kid)
+        url = f'/api/event-series/{events[0]["series"]["id"]}/'
+        # Two more days, with Kim going, as signed up for the whole series.
+        self.assertEqual(self.coach_client.put(url, {'until': '2099-06-19'}, format='json').status_code, 204)
+        self.assertEqual([e.signups.count() for e in CoachEvent.objects.order_by('date')], [1] * 5)
+        # Ending it after the 16th cancels the rest, since Kim was going.
+        self.assertEqual(self.coach_client.put(url, {'until': '2099-06-16'}, format='json').status_code, 204)
+        self.assertEqual([e.canceled for e in CoachEvent.objects.order_by('date')], [False, False, True, True, True])
+        self.assertEqual(self.client.put(url, {'until': '2099-06-20'}, format='json').status_code, 404)
 
     def test_link_name_gives_the_event_its_own_address(self):
         event = self.add_event(slug=' Summer-Camp_2099 ')
@@ -610,7 +712,7 @@ class EventSignupTests(TestCase):
                          [('Westside', False, ['Kim'])])
         self.assertEqual([(e['title'], e['coachName'], [p['name'] for p in e['people']]) for e in day['signedUp']],
                          [('Skills Clinic', 'Cam', ['Kim'])])
-        self.assertEqual(day['signedUp'][0]['scheduleTimes'], {'start': 900, 'end': 960})
+        self.assertEqual(day['signedUp'][0]['scheduleTimes'], {'start': 900, 'end': 960, 'day': 1, 'days': 1})
         # They're on the calendar to see, but the parent's hours stay open.
         self.assertEqual(day['ranges'], [[840, 1200]])
 
@@ -765,7 +867,7 @@ class EventSignupTests(TestCase):
 
     def test_past_events_are_closed(self):
         event = self.add_event(date='2020-01-01')
-        self.assertEqual(self.sign_up(event, self.parent, expect=400)['error'], 'This event has already happened.')
+        self.assertEqual(self.sign_up(event, self.parent, expect=400)['error'], 'Sign-ups closed when this event started.')
 
 
 class CholHaMoedTests(TestCase):

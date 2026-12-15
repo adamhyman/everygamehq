@@ -93,6 +93,27 @@ export function zoneNote(zone: string | undefined, from = deviceZone()) {
   return zone && from && zone !== from ? ` (${zoneName(zone)})` : '';
 }
 
+// The date (like "2026-12-09") and minutes after midnight it is now where zone is, or on this device without one.
+export function nowIn(zone?: string): { date: string; minutes: number } {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    }).formatToParts(new Date());
+  } catch {
+    // A device that doesn't know the zone: its own time.
+    return nowIn();
+  }
+  const part = (type: string) => parts.find((p) => p.type === type)?.value ?? '0';
+  return { date: `${part('year')}-${part('month')}-${part('day')}`, minutes: Number(part('hour')) * 60 + Number(part('minute')) };
+}
+
 // The moment (milliseconds) that's minutes after midnight on date, like "2026-12-09", where the time zone is. On a
 // device that can't tell, as if it were here.
 export function momentOf(date: string, minutes: number, zone: string) {

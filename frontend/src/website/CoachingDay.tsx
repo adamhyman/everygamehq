@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { api, eventPath, fullName, spotsLabel, teamEventName, teamEventPath, type CoachingDay as Day, type RsvpAnswer } from './api';
-import { addDays, longDate, timeLabel, todayIso } from './CoachScheduleScreen';
+import { api, eventPath, fullName, mediumDate, spotsLabel, teamEventName, teamEventPath, type CoachingDay as Day, type RsvpAnswer } from './api';
+import { addDays, longDate, timeLabel, timeRange, todayIso } from './CoachScheduleScreen';
 import { zoneNote } from './timezones';
 import { Card } from './ui';
 
@@ -45,12 +45,14 @@ export function CoachingDay({ goTo }: { goTo: (path: string) => void }) {
   const rows = [
     ...day.events.map((e) => ({
       key: `event-${e.id}`,
-      start: e.start,
+      // One still going from an earlier date comes first.
+      start: e.date < (day.date ?? '') ? -1 : e.start,
       node: (
         <>
           {title(e.title, eventPath(e))}
           <Text style={{ color: t.text }}>
-            {timeLabel(e.start)} to {timeLabel(e.end)}
+            {e.date < (day.date ?? '') && `${mediumDate(e.date)}, `}
+            {timeRange(e.date, e.start, e.end, ' to ')}
             {zoneNote(e.timezone)} · {e.locationName}
           </Text>
           <Text style={{ color: t.mutedStrong }}>
@@ -69,12 +71,18 @@ export function CoachingDay({ goTo }: { goTo: (path: string) => void }) {
       const from = e.arrive !== null && e.arrive < e.start ? e.arrive : e.start;
       return {
         key: `team-${e.id}`,
-        start: from,
+        start: e.date < (day.date ?? '') ? -1 : from,
         node: (
           <>
             {title(`${e.team.name}: ${teamEventName(e)}`, teamEventPath(e.id))}
             <Text style={{ color: t.text }}>
-              {from < e.start ? `Arrive by ${timeLabel(from)}, starts ${timeLabel(e.start)}` : timeLabel(e.start)}
+              {e.date < (day.date ?? '')
+                ? `${mediumDate(e.date)}, ${timeRange(e.date, e.start, e.end, ' to ')}`
+                : from < e.start
+                  ? `Arrive by ${timeLabel(from)}, starts ${timeLabel(e.start)}`
+                  : e.end > 24 * 60
+                    ? timeRange(e.date, e.start, e.end, ' to ')
+                    : timeLabel(e.start)}
               {zoneNote(e.timezone)}
               {e.locationName ? ` · ${e.locationName}` : ''}
             </Text>

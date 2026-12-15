@@ -479,7 +479,7 @@ class Notification(models.Model):
         # team's coaches: the league answered, or took the team out.
         TEAM_APPLICATION = 'team_application', 'Team applied to a league'
         TEAM_APPLICATION_ANSWERED = 'team_application_answered', 'League answered a team application'
-        # To a team's families, adult players, and coaches: an event was added (or a weekly series of them), its
+        # To a team's families, adult players, and coaches: an event was added (or a series of them, to repeat), its
         # time or place changed, or it was canceled.
         TEAM_EVENT_ADDED = 'team_event_added', 'Team event added'
         TEAM_EVENT_CHANGED = 'team_event_changed', 'Team event changed'
@@ -536,6 +536,8 @@ class Notification(models.Model):
     team_invite = models.ForeignKey('teams.TeamInvite', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     team_application = models.ForeignKey('teams.TeamApplication', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     team_event = models.ForeignKey('teams.TeamEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # A change or cancellation of more than one event in a series: team_event's series, from team_event on.
+    event_series = models.ForeignKey('scheduling.EventSeries', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     team_media = models.ForeignKey('teams.TeamMedia', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     pending_photo = models.ForeignKey('PendingProfilePhoto', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     junior_coach_request = models.ForeignKey('JuniorCoachRequest', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
@@ -575,6 +577,8 @@ class Notification(models.Model):
             'teamInvite': self.team_invite.to_json() if self.team_invite else None,
             'teamApplication': self.team_application.notice_json() if self.team_application else None,
             'teamEvent': self.team_event.notice_json() if self.team_event else None,
+            # When the change was to more than one event in its series, from teamEvent on.
+            'series': self.event_series.to_json() if self.event_series else None,
             'teamMedia': self.team_media.to_json() if self.team_media else None,
             'pendingPhoto': self.pending_photo.to_json() if self.pending_photo else None,
             'juniorCoachRequest': self.junior_coach_request.to_json() if self.junior_coach_request else None,
@@ -754,9 +758,9 @@ class EventAsk(models.Model):
         return f'{self.youth} asking about {self.team_event or self.coach_event} ({self.status})'
 
     def over(self):
-        """Whether its event was canceled or already happened, so there's nothing left to answer."""
+        """Whether its event was canceled or has started, so there's nothing left to answer."""
         event = self.team_event or self.coach_event
-        return event.canceled or event.date < timezone.localdate()
+        return event.canceled or event.started()
 
     def to_json(self):
         event = self.coach_event

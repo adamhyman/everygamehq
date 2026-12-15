@@ -3,9 +3,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { activeSports, agesLabel, api, ApiError, fullName, organizationPath, type ApiUser, type CoachLocation, type EventPage } from './api';
+import { activeSports, agesLabel, api, ApiError, fullName, mediumDate, organizationPath, repeatLabel, type ApiUser, type CoachLocation, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
-import { EventForm, EventSignups, longDate, StatusBadge, timeLabel } from './CoachScheduleScreen';
+import { EventForm, EventSignups, longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
 import { zoneName } from './timezones';
 import { Button, Card, confirm, Message } from './ui';
 
@@ -168,8 +168,35 @@ export function EventScreen({
             )}
           </Text>
           <Text style={line}>
-            {longDate(event.date)}, {timeLabel(event.start)} – {timeLabel(event.end)} ({zoneName(event.timezone)})
+            {longDate(event.date)}, {timeRange(event.date, event.start, event.end)} ({zoneName(event.timezone)})
           </Text>
+          {event.series && event.seriesDates.length > 1 && (
+            <View style={{ marginBottom: 4 }}>
+              <Text style={line}>
+                {event.series.signup === 'all'
+                  ? `Signing up is for all ${event.seriesDates.filter((d) => !d.canceled).length} dates, ${repeatLabel(event.series)}:`
+                  : `Also ${repeatLabel(event.series)}. Each date has its own sign-ups:`}
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
+                {event.seriesDates.map((d) =>
+                  d.id === event.id || event.series!.signup === 'all' ? (
+                    <Text key={d.id} style={[line, d.id === event.id && { fontWeight: '700' }, d.canceled && { textDecorationLine: 'line-through' }]}>
+                      {mediumDate(d.date)}
+                    </Text>
+                  ) : (
+                    <Text
+                      key={d.id}
+                      accessibilityRole="link"
+                      onPress={() => goTo(d.path)}
+                      style={[line, { color: t.accent }, d.canceled && { textDecorationLine: 'line-through' }]}
+                    >
+                      {mediumDate(d.date)}
+                    </Text>
+                  ),
+                )}
+              </View>
+            </View>
+          )}
           <Text style={line}>
             {event.locationName}
             {event.locationAddress ? `, ${event.locationAddress}` : ''}
@@ -209,6 +236,8 @@ export function EventScreen({
         <Message kind="info" text={`${event.coachName} canceled this event.`} />
       ) : event.past ? (
         <Message kind="info" text="This event has already happened." />
+      ) : event.started ? (
+        <Message kind="info" text={`Sign-ups closed when this ${event.series?.signup === 'all' ? 'series' : 'event'} started.`} />
       ) : !user || !event.people ? (
         <AuthScreen onSignedIn={onSignedIn} intro="Log in or create an account to sign up." />
       ) : (

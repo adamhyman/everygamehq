@@ -10,6 +10,7 @@ BASKETBALL = 'basketball'
 SOCCER = 'soccer'
 PIANO = 'piano'
 KARATE = 'karate'
+KRAV_MAGA = 'krav_maga'
 
 SPORTS = {
     BASKETBALL: {
@@ -48,6 +49,14 @@ SPORTS = {
     KARATE: {
         'name': 'Karate',
         'emoji': '🥋',
+        'field': None,
+        # No stats; only practice.
+        'kinds': {},
+    },
+    # Self-defense. Only people with the multi-sport beta see it.
+    KRAV_MAGA: {
+        'name': 'Krav Maga',
+        'emoji': '🥊',
         'field': None,
         # No stats; only practice.
         'kinds': {},

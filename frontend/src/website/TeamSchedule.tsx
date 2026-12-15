@@ -3,13 +3,16 @@
 // player's answer. The team is told about new events, changes to when or where, and cancellations. Each event also has
 // a page of its own, /team-event/<id>, with the same answers and changes.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import {
   api,
   ApiError,
+  APPLY_OPTIONS,
   fullName,
+  mediumDate,
+  repeatLabel,
   teamEventPath,
   teamPath,
   RSVP_ANSWERS,
@@ -17,6 +20,7 @@ import {
   teamEventName,
   toIsoDate,
   typeDate,
+  type Apply,
   type Place,
   type RsvpAnswer,
   type TeamEvent,
@@ -24,9 +28,10 @@ import {
   type TeamEventKind,
   type TeamSchedule as Schedule,
 } from './api';
-import { longDate, MapLinks, parseTime, timeLabel, todayIso } from './CoachScheduleScreen';
-import { zoneName, zoneNote } from './timezones';
-import { AddressField, Button, Card, Choice, confirm, EventZoneField, Field, Message, TimeZoneField } from './ui';
+import { longDate, MapLinks, parseTime, timeLabel, timeRange } from './CoachScheduleScreen';
+import { EventTimesField, RepeatField, useEventTimes, useRepeat, type EventTimesValue } from './EventTimes';
+import { momentOf, zoneName, zoneNote } from './timezones';
+import { AddressField, Button, Card, Choice, confirm, Field, Message, TimeZoneField } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -55,9 +60,7 @@ function EventForm({
   const { t, styles } = useTheme();
   const [kind, setKind] = useState<TeamEventKind>(event?.kind ?? 'practice');
   const [title, setTitle] = useState(event?.title ?? '');
-  const [date, setDate] = useState(event ? showDate(event.date) : '');
-  const [start, setStart] = useState(event ? timeLabel(event.start) : '');
-  const [end, setEnd] = useState(event ? timeLabel(event.end) : '');
+  const times = useEventTimes(event);
   const [arrive, setArrive] = useState(event?.arrive !== null && event?.arrive !== undefined ? timeLabel(event.arrive) : '');
   const [zone, setZone] = useState(event?.timezone ?? teamZone);
   const [locationName, setLocationName] = useState(event?.locationName ?? '');
@@ -72,22 +75,26 @@ function EventForm({
   const [opponent, setOpponent] = useState(event?.opponent ?? '');
   const [homeAway, setHomeAway] = useState<'home' | 'away' | ''>(event?.homeAway ?? '');
   const [notes, setNotes] = useState(event?.notes ?? '');
-  const [repeatUntil, setRepeatUntil] = useState('');
+  const repeat = useRepeat();
+  // For an event in a series: which ones a change is for, and when the series ends.
+  const [apply, setApply] = useState<Apply>('one');
+  const [until, setUntil] = useState(event?.series ? showDate(event.series.until) : '');
+  const [ending, setEnding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
-    const day = toIsoDate(date);
-    const [startMinutes, endMinutes] = [parseTime(start), parseTime(end)];
+    const when = times.read();
     const arriveMinutes = arrive.trim() ? parseTime(arrive) : null;
-    const until = repeatUntil.trim() ? toIsoDate(repeatUntil) : null;
-    const problem = !day
-      ? 'Enter the date as MM/DD/YYYY.'
-      : startMinutes === null || endMinutes === null || (arrive.trim() && arriveMinutes === null)
-        ? 'Enter times like 5:00 PM.'
-        : repeatUntil.trim() && !until
-          ? 'Enter the last date to repeat it as MM/DD/YYYY.'
-          : null;
+    const repeating = event || typeof when === 'string' ? null : repeat.read(when.date);
+    const problem =
+      typeof when === 'string'
+        ? when
+        : arrive.trim() && arriveMinutes === null
+          ? 'Enter the time players arrive like 5:00 PM.'
+          : typeof repeating === 'string'
+            ? repeating
+            : null;
     if (problem) {
       setError(problem);
       return;
@@ -95,27 +102,47 @@ function EventForm({
     const fields: TeamEventFields = {
       kind,
       title,
-      date: day!,
-      start: startMinutes!,
-      end: endMinutes!,
+      ...(when as EventTimesValue),
       arrive: arriveMinutes,
-      timezone: zone === teamZone ? null : zone,
+      timezone: zone,
       locationName,
       address,
       opponent,
       homeAway: homeAway || null,
       notes,
-      ...(until && { repeatUntil: until }),
+      ...(repeating && typeof repeating !== 'string' && { repeat: repeating }),
     };
     setBusy(true);
     setError(null);
     try {
-      const saved = await (event ? api.editTeamEvent(event.id, fields) : api.addTeamEvent(teamId, fields));
+      const saved = await (event ? api.editTeamEvent(event.id, fields, apply) : api.addTeamEvent(teamId, fields));
       onSaved(saved, event ? 'Saved. The team is told if its time or place changed.' : 'Added. The team has been told.');
     } catch (e) {
       setError(errorText(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  // A later end adds the dates up to it, and an earlier one cancels the ones after it.
+  const changeEnd = async () => {
+    const last = toIsoDate(until);
+    if (!event?.series || !last) {
+      setError('Enter the last date it repeats as MM/DD/YYYY.');
+      return;
+    }
+    setEnding(true);
+    setError(null);
+    try {
+      const saved = await api.changeSeriesEnd(event.series.id, last);
+      onSaved(
+        saved,
+        last > event.series.until ? 'Added the dates up to then. The team has been told.' : 'Canceled the dates after then. The team has been told.',
+      );
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setEnding(false);
     }
   };
 
@@ -150,13 +177,35 @@ function EventForm({
         maxLength={120}
         placeholder={kind === 'other' ? 'Team photos' : kind === 'game' ? 'Semifinal' : 'Shooting practice'}
       />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
-        <Field label="Date" value={date} onChangeText={(v) => setDate(typeDate(v))} placeholder="MM/DD/YYYY" inputMode="numeric" />
-        {time('Starts', start, setStart)}
-        {time('Ends', end, setEnd)}
-        {time('Arrive by (optional)', arrive, setArrive, 'If players should come early.')}
-      </View>
-      <EventZoneField value={zone} usual={teamZone} onChange={setZone} />
+      <EventTimesField
+        times={times}
+        zone={zone}
+        usual={teamZone}
+        onZone={setZone}
+        instead="set it to repeat every day instead."
+      />
+      {!event && <RepeatField repeat={repeat} firstDate={toIsoDate(times.startDate)} />}
+      {event?.series && (
+        <View style={{ marginBottom: 12 }}>
+          <Text style={label}>Repeats {repeatLabel(event.series)}, until</Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <TextInput
+              accessibilityLabel="Repeats until"
+              value={until}
+              onChangeText={(v) => setUntil(typeDate(v))}
+              placeholder="MM/DD/YYYY"
+              placeholderTextColor={t.muted}
+              inputMode="numeric"
+              style={{ width: 130, borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background }}
+            />
+            <Button label="Change the end" kind="secondary" onPress={changeEnd} busy={ending} disabled={toIsoDate(until) === event.series.until} />
+          </View>
+          <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
+            A later date adds the dates up to it. An earlier one cancels the ones after it.
+          </Text>
+        </View>
+      )}
+      {time('Players arrive (optional)', arrive, setArrive, 'On the start date, if players should come early.')}
       <Text style={label}>Place (optional)</Text>
       {places.length > 0 && (
         <Choice
@@ -205,15 +254,11 @@ function EventForm({
         </View>
       )}
       <Field label="Notes (optional)" value={notes} onChangeText={setNotes} multiline numberOfLines={3} maxLength={2000} placeholder="Wear white jerseys." />
-      {!event && (
-        <Field
-          label="Repeat every week until (optional)"
-          value={repeatUntil}
-          onChangeText={(v) => setRepeatUntil(typeDate(v))}
-          placeholder="MM/DD/YYYY"
-          inputMode="numeric"
-          hint="Adds one each week through this date, up to a year. Each can be changed or canceled on its own."
-        />
+      {event?.series && (
+        <>
+          <Text style={label}>Change</Text>
+          <Choice options={APPLY_OPTIONS} value={apply} onChange={setApply} />
+        </>
       )}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label={event ? 'Save' : 'Add to the schedule'} onPress={save} busy={busy} />
@@ -265,7 +310,7 @@ function TeamZone({ teamId, zone, onSaved }: { teamId: number; zone: string; onS
       <Message text={error} />
       <TimeZoneField label="Where the team plays" value={value} onChange={setValue} />
       <Text style={{ color: t.muted, fontSize: 13, marginTop: -4, marginBottom: 12 }}>
-        Its events' times are in this time zone, except ones you've put somewhere else.
+        Events you add are in this time zone, unless you put one somewhere else. Changing it doesn't move events already on the schedule.
       </Text>
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label="Save" onPress={save} busy={busy} />
@@ -306,6 +351,8 @@ export function TeamSchedule({
   const [editing, setEditing] = useState<number | 'new' | null>(null);
   // The event whose answers are open. On an event's own page, they start open.
   const [showing, setShowing] = useState<number | null>(eventId ?? null);
+  // An event in a series being canceled, while asking which.
+  const [cancelling, setCancelling] = useState<number | null>(null);
   const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -333,9 +380,12 @@ export function TeamSchedule({
     }
   };
 
-  const cancelEvent = async (e: TeamEvent) => {
-    if (!(await confirm(`Cancel ${teamEventName(e).toLowerCase()} on ${longDate(e.date)}? The team will be told.`, 'Cancel it'))) return;
-    run(`cancel-${e.id}`, () => api.cancelTeamEvent(e.id), 'Canceled. The team has been told.');
+  const cancelEvent = async (e: TeamEvent, apply?: Apply) => {
+    // One in a series asks which to cancel.
+    if (e.series && !apply) return setCancelling(e.id);
+    setCancelling(null);
+    if (!apply && !(await confirm(`Cancel ${teamEventName(e).toLowerCase()} on ${longDate(e.date)}? The team will be told.`, 'Cancel it'))) return;
+    run(`cancel-${e.id}`, () => api.cancelTeamEvent(e.id, apply), 'Canceled. The team has been told.');
   };
 
   const saved = async (next: Schedule, message: string) => {
@@ -349,7 +399,10 @@ export function TeamSchedule({
   const row = { paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 4 };
 
   const card = (e: TeamEvent, i: number) => {
-    const upcoming = !(single ? e.date < todayIso() : past) && !e.canceled && !schedule!.archived;
+    const over = momentOf(e.date, e.end, e.timezone) <= Date.now();
+    // Answers close when it starts.
+    const started = momentOf(e.date, e.start, e.timezone) <= Date.now();
+    const upcoming = !(single ? over : past) && !e.canceled && !schedule!.archived;
     const { going, maybe, not_going: notGoing, none } = e.counts;
     const name = (
       <Text style={{ color: t.heading, fontWeight: '700', fontSize: single ? 22 : 16, textDecorationLine: e.canceled ? 'line-through' : 'none' }}>
@@ -376,10 +429,15 @@ export function TeamSchedule({
         )}
         {e.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled</Text>}
         <Text style={{ color: t.text }}>
-          {longDate(e.date)}, {timeLabel(e.start)} – {timeLabel(e.end)}
+          {longDate(e.date)}, {timeRange(e.date, e.start, e.end)}
           {zoneNote(e.timezone)}
           {e.arrive !== null && e.arrive < e.start ? ` · Arrive by ${timeLabel(e.arrive)}` : ''}
         </Text>
+        {e.series && (
+          <Text style={{ color: t.mutedStrong }}>
+            Repeats {repeatLabel(e.series)} through {mediumDate(e.series.until)}
+          </Text>
+        )}
         {!!(e.locationName || e.address) && (
           <Text style={{ color: t.mutedStrong }}>{[e.locationName, e.address].filter(Boolean).join(' · ')}</Text>
         )}
@@ -387,6 +445,7 @@ export function TeamSchedule({
         {!!e.notes && <Text style={{ color: t.text, lineHeight: 20 }}>{e.notes}</Text>}
 
         {upcoming &&
+          !started &&
           e.yours.map((y) => (
             <View key={y.player.id} style={{ marginTop: 4 }}>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
@@ -436,6 +495,17 @@ export function TeamSchedule({
             {upcoming && <Button label="Cancel event" kind="secondary" onPress={() => cancelEvent(e)} busy={busy === `cancel-${e.id}`} />}
           </View>
         )}
+        {cancelling === e.id && (
+          <View style={{ marginTop: 4 }}>
+            <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>Cancel which? The team will be told.</Text>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+              {APPLY_OPTIONS.map((o) => (
+                <Button key={o.key} label={o.label} kind="danger" onPress={() => cancelEvent(e, o.key)} />
+              ))}
+              <Button label="Keep them" kind="secondary" onPress={() => setCancelling(null)} />
+            </View>
+          </View>
+        )}
         {showing === e.id &&
           e.answers?.map((a) => (
             <Text key={a.player.id} style={{ color: t.text, fontSize: 13 }}>
@@ -483,7 +553,7 @@ export function TeamSchedule({
         (zoneInSettings ? (
           <Text style={{ color: t.mutedStrong, marginBottom: 8 }}>The team plays in {zoneName(schedule.timezone)}. You can change it in Settings.</Text>
         ) : (
-          <TeamZone teamId={teamId!} zone={schedule.timezone} onSaved={(next) => saved(next, `Saved. Times are in ${zoneName(next.timezone)}.`)} />
+          <TeamZone teamId={teamId!} zone={schedule.timezone} onSaved={(next) => saved(next, `Saved. Events you add are in ${zoneName(next.timezone)}.`)} />
         ))}
       {editing === 'new' && schedule && (
         <EventForm teamId={teamId!} teamZone={schedule.timezone} places={schedule.places ?? []} onSaved={saved} onCancel={() => setEditing(null)} />

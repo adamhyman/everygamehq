@@ -23,9 +23,11 @@ import {
   activeSports,
   api,
   ApiError,
+  APPLY_OPTIONS,
   eventPath,
   fullName,
   hasOwnCalendar,
+  repeatLabel,
   showDate,
   teamPath,
   spotsLabel,
@@ -37,12 +39,14 @@ import {
   validUsername,
   WEB_URL,
   type ApiUser,
+  type Apply,
   type CoachSchedule,
   type CalendarDay,
   type CanceledSignup,
   type CoachEvent,
   type CoachLocation,
   type EventFields,
+  type EventSeries,
   type EventSignup,
   type HolidayOption,
   type MapPoint,
@@ -51,8 +55,9 @@ import {
 } from './api';
 import { CalendarFeedCard } from './CalendarFeed';
 import { inkOn, useCalendarColors } from './calendarColors';
-import { momentOf, zoneName, zoneNote } from './timezones';
-import { AddressField, Button, Card, Checkbox, Choice, confirm, copy, EventZoneField, Field, Message } from './ui';
+import { momentOf, nowIn, zoneName, zoneNote } from './timezones';
+import { EventTimesField, RepeatField, useEventTimes, useRepeat, type EventTimesValue } from './EventTimes';
+import { AddressField, Button, Card, Checkbox, Choice, confirm, copy, Field, Message } from './ui';
 
 // The grid shows half hours from 5 AM to 11 PM.
 const FIRST_MINUTE = 5 * 60;
@@ -261,27 +266,44 @@ export type TimelineDay = {
   disabled?: boolean;
 };
 
+// The line across today at the time it is now.
+const NOW_RED = '#e03131';
+
 /** The Week (Beta) view: a column for each date, with each event at its time of day. Picking a date shows it, as in
  * the other views. */
 export function WeekTimeline({
   days,
   selected,
   onSelect,
+  zone,
 }: {
   days: TimelineDay[];
   selected: string | null;
   onSelect: (date: string) => void;
+  // The time zone its times are in, for the line at the time it is now. Left off: this device's.
+  zone?: string;
 }) {
   const { t } = useTheme();
   const colors = useCalendarColors();
   const today = todayIso();
+  // Where the red line for now is, moved along every minute.
+  const [now, setNow] = useState(() => nowIn(zone));
+  useEffect(() => {
+    setNow(nowIn(zone));
+    const timer = setInterval(() => setNow(nowIn(zone)), 60 * 1000);
+    return () => clearInterval(timer);
+  }, [zone]);
   const scroller = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const gutter = 44;
   // Right after switching from a month, its dates are still there until the week loads.
   const loaded = days.length === 7;
 
   useEffect(() => {
-    if (loaded) scroller.current?.scrollTo({ y: TIMELINE_OPENS_AT * HOUR_HEIGHT - 10, animated: false });
+    if (!loaded) return;
+    // A week with today in it opens an hour before now, so the red line shows; others at the usual hour.
+    const showsNow = days.some((day) => day.date === now.date);
+    const hour = showsNow ? Math.max(0, Math.min(now.minutes / 60 - 1, 24 - TIMELINE_HEIGHT / HOUR_HEIGHT)) : TIMELINE_OPENS_AT;
+    scroller.current?.scrollTo({ y: hour * HOUR_HEIGHT - 10, animated: false });
   }, [loaded]);
 
   if (!loaded) return <ActivityIndicator style={{ marginVertical: 24 }} />;
@@ -333,6 +355,7 @@ export function WeekTimeline({
             <TimelineColumn
               key={day.date}
               day={day}
+              now={day.date === now.date ? now.minutes : null}
               background={colors.notAvailable}
               availableColor={colors.available}
               onPress={() => onSelect(day.date)}
@@ -346,11 +369,14 @@ export function WeekTimeline({
 
 function TimelineColumn({
   day,
+  now,
   background,
   availableColor,
   onPress,
 }: {
   day: TimelineDay;
+  // On today: minutes after midnight it is now, for a red line across at that time.
+  now: number | null;
   background: string;
   availableColor: string;
   onPress: () => void;
@@ -440,6 +466,15 @@ function TimelineColumn({
           </View>
         );
       })}
+      {now !== null && (
+        <View
+          pointerEvents="none"
+          accessibilityLabel={`Now, ${timeLabel(now)}`}
+          style={{ position: 'absolute', left: 0, right: 0, top: y(now) - 1, height: 2, backgroundColor: NOW_RED, zIndex: 2 }}
+        >
+          <View style={{ position: 'absolute', left: -5, top: -4, width: 10, height: 10, borderRadius: 5, backgroundColor: NOW_RED }} />
+        </View>
+      )}
     </Pressable>
   );
 }
@@ -589,6 +624,33 @@ export const longDate = (iso: string) => {
   const [y, m, d] = iso.split('-').map(Number);
   return `${['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][weekdayOf(iso)]}, ${MONTHS[m - 1]} ${d}, ${y}`;
 };
+
+// An event's end is minutes after midnight on its date, and can be on a later date: 1500 is 1 AM the next day.
+const DAY = 24 * 60;
+
+/** An event's times, like "2:00 PM – 4:00 PM", with the end's date when it's on a later one: "11:00 PM – Jan 1,
+ * 1:00 AM". Ending at midnight is "12:00 AM", on the same date. */
+export function timeRange(date: string, start: number, end: number, between = ' – ') {
+  if (end <= DAY) return `${timeLabel(start)}${between}${timeLabel(end)}`;
+  const [, m, d] = addDays(date, Math.floor(end / DAY)).split('-').map(Number);
+  return `${timeLabel(start)}${between}${MONTHS[m - 1].slice(0, 3)} ${d}, ${timeLabel(end)}`;
+}
+
+/** The dates an event is on, with its times on each: 11 PM to 1 AM is 11 PM to midnight on the first, then midnight to
+ * 1 AM on the next (day 2 of 2). */
+export function eventDays(date: string, start: number, end: number) {
+  const days = Math.max(1, Math.ceil(end / DAY));
+  return Array.from({ length: days }, (_, i) => ({
+    date: addDays(date, i),
+    start: Math.max(start - i * DAY, 0),
+    end: Math.min(end - i * DAY, DAY),
+    day: i + 1,
+    days,
+  }));
+}
+
+// " (day 2 of 3)" for an event on more than one date.
+export const dayOf = ({ day, days }: { day: number; days: number }) => (days > 1 ? ` (day ${day} of ${days})` : '');
 
 /** Colors and names for "any location" and each of the coach's locations. withSport adds each one's sport, like
  * "Roxbury Park (Soccer)", for coaches of more than one sport. */
@@ -1233,7 +1295,7 @@ function DayEditor({
       key: `event-${e.id}`,
       start: e.scheduleTimes.start,
       end: e.scheduleTimes.end,
-      label: e.title,
+      label: e.title + dayOf(e.scheduleTimes),
       color: colors.event,
       path: eventPath(e),
     })),
@@ -1243,7 +1305,7 @@ function DayEditor({
         key: `team-${e.id}`,
         start: from(e.scheduleTimes),
         end: e.scheduleTimes.end,
-        label: `${e.team.name}: ${teamEventName(e)}`,
+        label: `${e.team.name}: ${teamEventName(e)}${dayOf(e.scheduleTimes)}`,
         color: colors.teamEvent,
         path: teamEventPath(e.id),
       })),
@@ -1251,7 +1313,7 @@ function DayEditor({
       key: `signup-${e.id}`,
       start: e.scheduleTimes.start,
       end: e.scheduleTimes.end,
-      label: `${whose(e.people)}: ${e.title}`,
+      label: `${whose(e.people)}: ${e.title}${dayOf(e.scheduleTimes)}`,
       color: colors.signedUp,
       path: eventPath(e),
     })),
@@ -1289,8 +1351,8 @@ function DayEditor({
           key={e.id}
           style={{ color: t.text, marginBottom: 6, opacity: e.canceled ? 0.6 : 1, textDecorationLine: e.canceled ? 'line-through' : 'none' }}
         >
-          📅 {e.title}, {timeLabel(e.scheduleTimes.start)} – {timeLabel(e.scheduleTimes.end)} at {e.locationName}
-          {e.timezone !== coachZone && ` (${timeLabel(e.start)} – ${timeLabel(e.end)} ${zoneName(e.timezone)})`}
+          📅 {e.title}{dayOf(e.scheduleTimes)}, {timeLabel(e.scheduleTimes.start)} – {timeLabel(e.scheduleTimes.end)} at {e.locationName}
+          {e.timezone !== coachZone && ` (${timeRange(e.date, e.start, e.end)} ${zoneName(e.timezone)})`}
           {e.canceled && ' · Canceled'}
         </Text>
       ))}
@@ -1299,9 +1361,9 @@ function DayEditor({
           key={`team-${e.id}`}
           style={{ color: t.text, marginBottom: 6, opacity: e.canceled ? 0.6 : 1, textDecorationLine: e.canceled ? 'line-through' : 'none' }}
         >
-          🏀 {e.team.name}: {teamEventName(e)}, {timeLabel(from(e.scheduleTimes))} – {timeLabel(e.scheduleTimes.end)}
+          🏀 {e.team.name}: {teamEventName(e)}{dayOf(e.scheduleTimes)}, {timeLabel(from(e.scheduleTimes))} – {timeLabel(e.scheduleTimes.end)}
           {e.locationName ? ` at ${e.locationName}` : ''}
-          {e.timezone !== coachZone && ` (${timeLabel(from(e))} – ${timeLabel(e.end)} ${zoneName(e.timezone)})`}
+          {e.timezone !== coachZone && ` (${timeRange(e.date, from(e), e.end)} ${zoneName(e.timezone)})`}
           {e.people.length > 0 && ` · ${whose(e.people)}`}
           {e.canceled && ' · Canceled'}
         </Text>
@@ -1311,8 +1373,8 @@ function DayEditor({
           key={`signup-${e.id}`}
           style={{ color: t.text, marginBottom: 6, opacity: e.canceled ? 0.6 : 1, textDecorationLine: e.canceled ? 'line-through' : 'none' }}
         >
-          ✅ {whose(e.people)}: {e.title}, {timeLabel(e.scheduleTimes.start)} – {timeLabel(e.scheduleTimes.end)} at {e.locationName}
-          {e.timezone !== coachZone && ` (${timeLabel(e.start)} – ${timeLabel(e.end)} ${zoneName(e.timezone)})`} · Coach{' '}
+          ✅ {whose(e.people)}: {e.title}{dayOf(e.scheduleTimes)}, {timeLabel(e.scheduleTimes.start)} – {timeLabel(e.scheduleTimes.end)} at {e.locationName}
+          {e.timezone !== coachZone && ` (${timeRange(e.date, e.start, e.end)} ${zoneName(e.timezone)})`} · Coach{' '}
           {e.coachName}
           {e.canceled && ' · Canceled'}
         </Text>
@@ -1392,12 +1454,16 @@ function SpecificDates({
     AsyncStorage.setItem(GRID_SIZE_KEY, size).catch(() => {});
   };
 
+  // Only the latest load counts: switching between month and week quickly, an earlier answer can come back last.
+  const latest = useRef(0);
   const load = useCallback(async () => {
+    const asked = ++latest.current;
     setError(null);
     try {
-      setDays((await api.coachScheduleCalendar(gridStart, length)).days);
+      const found = (await api.coachScheduleCalendar(gridStart, length)).days;
+      if (asked === latest.current) setDays(found);
     } catch (e) {
-      setError(errorText(e));
+      if (asked === latest.current) setError(errorText(e));
     }
   }, [gridStart, length]);
 
@@ -1420,7 +1486,7 @@ function SpecificDates({
         key: `event-${e.id}`,
         start: e.scheduleTimes.start,
         end: e.scheduleTimes.end,
-        label: e.title,
+        label: e.title + dayOf(e.scheduleTimes),
         color: colors.event,
         canceled: e.canceled,
       })),
@@ -1428,7 +1494,7 @@ function SpecificDates({
         key: `team-${e.id}`,
         start: e.scheduleTimes.start,
         end: e.scheduleTimes.end,
-        label: teamEventName(e),
+        label: teamEventName(e) + dayOf(e.scheduleTimes),
         color: colors.teamEvent,
         canceled: e.canceled,
       })),
@@ -1436,7 +1502,7 @@ function SpecificDates({
         key: `signup-${e.id}`,
         start: e.scheduleTimes.start,
         end: e.scheduleTimes.end,
-        label: e.title,
+        label: e.title + dayOf(e.scheduleTimes),
         color: colors.signedUp,
         canceled: e.canceled,
       })),
@@ -1464,6 +1530,7 @@ function SpecificDates({
         <ActivityIndicator style={{ marginVertical: 24 }} />
       ) : view === 'timeline' ? (
         <WeekTimeline
+          zone={coachZone}
           days={days.map((day) => ({
             date: day.date,
             events: eventsOf(day),
@@ -1703,8 +1770,13 @@ function Cancellations({ event }: { event: CoachEvent }) {
 }
 
 /** Deletes an event nobody ever signed up for, or else cancels it, once the coach says so. What happened, or null if
- * they changed their mind. */
-export async function cancelOrDelete(event: CoachEvent): Promise<'deleted' | 'canceled' | null> {
+ * they changed their mind. For one in a series, apply says which, as already chosen (see EndEventButton): deleting
+ * several removes the ones nobody signed up for, and cancels the rest. */
+export async function cancelOrDelete(event: CoachEvent, apply: Apply = 'one'): Promise<'deleted' | 'canceled' | null> {
+  if (apply !== 'one') {
+    await (event.canDelete ? api.deleteEvent(event.id, apply) : api.cancelEvent(event.id, apply));
+    return event.canDelete ? 'deleted' : 'canceled';
+  }
   if (event.canDelete) {
     if (!(await confirm(`Delete ${event.title} on ${longDate(event.date)}?`, 'Delete'))) return null;
     await api.deleteEvent(event.id);
@@ -1721,6 +1793,50 @@ export async function cancelOrDelete(event: CoachEvent): Promise<'deleted' | 'ca
 
 // The button that does that.
 export const endLabel = (event: CoachEvent) => (event.canDelete ? 'Delete event' : 'Cancel event');
+
+/** The button that deletes or cancels an event. For one in a series, it first asks which: just it, it and the ones
+ * after, or all of them. In a row that wraps, so the choices go underneath. */
+export function EndEventButton({
+  event,
+  kind,
+  busy,
+  onPress,
+}: {
+  event: CoachEvent;
+  kind: 'secondary' | 'danger';
+  busy?: boolean;
+  onPress: (apply: Apply) => void;
+}) {
+  const { t } = useTheme();
+  const [asking, setAsking] = useState(false);
+  const label = endLabel(event);
+  return (
+    <>
+      <Button label={label} kind={kind} busy={busy} onPress={() => (event.series ? setAsking(!asking) : onPress('one'))} />
+      {asking && (
+        <View style={{ width: '100%', marginTop: 4 }}>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>
+            {event.canDelete ? 'Delete which? Ones people signed up for are canceled instead, and they\'re told.' : 'Cancel which? Everyone signed up is told.'}
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {APPLY_OPTIONS.map((o) => (
+              <Button
+                key={o.key}
+                label={o.label}
+                kind="danger"
+                onPress={() => {
+                  setAsking(false);
+                  onPress(o.key);
+                }}
+              />
+            ))}
+            <Button label="Keep them" kind="secondary" onPress={() => setAsking(false)} />
+          </View>
+        </View>
+      )}
+    </>
+  );
+}
 
 // A whole number from a form field: null when blank, NaN when it isn't one.
 const count = (text: string) => (!text.trim() ? null : /^\d{1,3}$/.test(text.trim()) ? Number(text) : NaN);
@@ -1741,8 +1857,8 @@ export function EventForm({
   // The coach's sports. With more than one, each location is named with its sport, since two places can have the same
   // name, and a new place asks which it's for.
   sports: Sport[];
-  // The coach's schedule's time zone: their events', unless one is somewhere else. For an organization's event, its
-  // time zone.
+  // The coach's schedule's time zone: where their new events are, unless one is somewhere else. For an organization's
+  // event, its time zone.
   coachZone: string;
   // For an organization's event: the organization, and its coaches, who can run it or help.
   organization?: { id: number; coaches: ApiUser[] };
@@ -1754,9 +1870,7 @@ export function EventForm({
   const { t, styles } = useTheme();
   const [title, setTitle] = useState(event?.title ?? '');
   const [slug, setSlug] = useState(event?.slug ?? '');
-  const [date, setDate] = useState(event ? showDate(event.date) : '');
-  const [start, setStart] = useState(event ? timeLabel(event.start) : '');
-  const [end, setEnd] = useState(event ? timeLabel(event.end) : '');
+  const times = useEventTimes(event);
   const [zone, setZone] = useState(event?.timezone ?? coachZone);
   const [locationId, setLocationId] = useState<number | null>(event?.locationId ?? (locations.length === 1 ? locations[0].id : null));
   // Whether the event is at one of their locations or a new place.
@@ -1775,40 +1889,44 @@ export function EventForm({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const repeat = useRepeat();
+  // For a new series: whether families sign up for every date at once, like a camp, or for each on its own.
+  const [signup, setSignup] = useState<EventSeries['signup']>('all');
+  // For an event in a series: which ones a change is for, and when the series ends.
+  const [apply, setApply] = useState<Apply>('one');
+  const [until, setUntil] = useState(event?.series ? showDate(event.series.until) : '');
+  const [ending, setEnding] = useState(false);
   const places = usePlaces(locations, sports.length > 1);
 
   const save = async () => {
-    const isoDay = toIsoDate(date);
-    const startMinutes = parseTime(start);
-    const endMinutes = parseTime(end);
+    const when = times.read();
+    const repeating = event || typeof when === 'string' ? null : repeat.read(when.date);
     const numbers = { capacity: count(capacity), reserved: count(reserved) ?? 0, minAge: count(minAge), maxAge: count(maxAge) };
     const problem = !title.trim()
       ? 'Enter a title.'
-      : !isoDay
-        ? 'Enter the date as MM/DD/YYYY.'
-        : startMinutes === null || endMinutes === null
-          ? 'Enter the start and end times, like 2:00 PM.'
-          : startMinutes % 15 || endMinutes % 15
-            ? 'Times must be on the quarter hour, like 2:15 PM.'
-            : endMinutes <= startMinutes
-              ? 'The event has to end after it starts.'
-              : where === 'saved' && locationId === null
-                ? organization && !locations.length
-                  ? 'Add a location for the organization first.'
-                  : 'Choose a location.'
-                : organization && coachId === null
-                  ? 'Choose the coach running it.'
-                : where === 'new' && (!placeName.trim() || !placeAddress.trim())
-                  ? "Enter the place's name and address."
-                  : Object.values(numbers).some((n) => Number.isNaN(n))
-                    ? 'Enter the number of people, reserved spots, and ages as whole numbers.'
-                    : numbers.capacity !== null && numbers.reserved > numbers.capacity
-                      ? "Reserved spots can't be more than the number of people."
-                      : numbers.minAge !== null && numbers.maxAge !== null && numbers.minAge > numbers.maxAge
-                        ? 'The youngest age has to be at or below the oldest age.'
-                        : slug && !validUsername(slug)
-                          ? `Link names are ${USERNAME_RULES.toLowerCase()}`
-                          : null;
+      : typeof when === 'string'
+        ? when
+        : typeof repeating === 'string'
+          ? repeating
+          : when.start % 15 || when.end % 15
+          ? 'Times must be on the quarter hour, like 2:15 PM.'
+          : where === 'saved' && locationId === null
+            ? organization && !locations.length
+              ? 'Add a location for the organization first.'
+              : 'Choose a location.'
+            : organization && coachId === null
+              ? 'Choose the coach running it.'
+              : where === 'new' && (!placeName.trim() || !placeAddress.trim())
+                ? "Enter the place's name and address."
+                : Object.values(numbers).some((n) => Number.isNaN(n))
+                  ? 'Enter the number of people, reserved spots, and ages as whole numbers.'
+                  : numbers.capacity !== null && numbers.reserved > numbers.capacity
+                    ? "Reserved spots can't be more than the number of people."
+                    : numbers.minAge !== null && numbers.maxAge !== null && numbers.minAge > numbers.maxAge
+                      ? 'The youngest age has to be at or below the oldest age.'
+                      : slug && !validUsername(slug)
+                        ? `Link names are ${USERNAME_RULES.toLowerCase()}`
+                        : null;
     if (problem) {
       setError(problem);
       return;
@@ -1820,17 +1938,16 @@ export function EventForm({
       title,
       slug: slug || null,
       description,
-      date: isoDay!,
-      start: startMinutes!,
-      end: endMinutes!,
-      timezone: zone === coachZone ? null : zone,
+      ...(when as EventTimesValue),
+      timezone: zone,
       ...place,
       ...numbers,
+      ...(repeating && typeof repeating !== 'string' && { repeat: { ...repeating, signup } }),
     };
     const save = (f: EventFields) => {
-      if (!organization) return event ? api.editEvent(event.id, f) : api.addEvent(f);
+      if (!organization) return event ? api.editEvent(event.id, f, apply) : api.addEvent(f);
       const withCoaches = { ...f, locationId: locationId!, coachId: coachId!, otherCoachIds: otherCoachIds.filter((id) => id !== coachId) };
-      return event ? api.editEvent(event.id, withCoaches) : api.addOrganizationEvent(organization.id, withCoaches);
+      return event ? api.editEvent(event.id, withCoaches, apply) : api.addOrganizationEvent(organization.id, withCoaches);
     };
     try {
       try {
@@ -1849,12 +1966,31 @@ export function EventForm({
     }
   };
 
-  const remove = async () => {
+  // A later end adds the dates up to it, and an earlier one removes or cancels the ones after it.
+  const changeEnd = async () => {
+    const last = toIsoDate(until);
+    if (!event?.series || !last) {
+      setError('Enter the last date it repeats as MM/DD/YYYY.');
+      return;
+    }
+    setEnding(true);
+    setError(null);
+    try {
+      await api.changeEventSeriesEnd(event.series.id, last);
+      onSaved(last > event.series.until ? 'Added the dates up to then.' : 'Ended it sooner. Anyone signed up for the dates after was told.');
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setEnding(false);
+    }
+  };
+
+  const remove = async (which: Apply) => {
     if (!event || !onEnded) return;
     setDeleting(true);
     setError(null);
     try {
-      const how = await cancelOrDelete(event);
+      const how = await cancelOrDelete(event, which);
       if (how) onEnded(how);
       else setDeleting(false);
     } catch (e) {
@@ -1878,12 +2014,49 @@ export function EventForm({
         placeholder="e.g. summer-camp-2027"
         hint={`Gives the sign-up page a link like /event/${slug || 'summer-camp-2027'}. ${USERNAME_RULES}`}
       />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
-        <Field label="Date" value={date} onChangeText={(text) => setDate(typeDate(text))} placeholder="MM/DD/YYYY" inputMode="numeric" />
-        <Field label="Starts" value={start} onChangeText={setStart} placeholder="2:00 PM" />
-        <Field label="Ends" value={end} onChangeText={setEnd} placeholder="4:00 PM" />
-      </View>
-      <EventZoneField value={zone} usual={coachZone} onChange={setZone} />
+      <EventTimesField times={times} zone={zone} usual={coachZone} onZone={setZone} instead="set it to repeat every day instead." />
+      {!event && <RepeatField repeat={repeat} firstDate={toIsoDate(times.startDate)} />}
+      {!event && !!repeat.every && (
+        <>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Families sign up for</Text>
+          <Choice
+            options={[
+              { key: 'all' as const, label: 'The whole series at once' },
+              { key: 'each' as const, label: 'Each date on its own' },
+            ]}
+            value={signup}
+            onChange={setSignup}
+          />
+          <Text style={{ color: t.muted, fontSize: 13, marginTop: -6, marginBottom: 12 }}>
+            {signup === 'all'
+              ? 'Like a camp: signing up is for every date, until the first one starts.'
+              : 'Like a weekly clinic: each date has its own sign-ups and spots.'}
+          </Text>
+        </>
+      )}
+      {event?.series && (
+        <View style={{ marginBottom: 12 }}>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>
+            Repeats {repeatLabel(event.series)}
+            {event.series.signup === 'all' ? ', signed up for all at once' : ''}, until
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+            <TextInput
+              accessibilityLabel="Repeats until"
+              value={until}
+              onChangeText={(v) => setUntil(typeDate(v))}
+              placeholder="MM/DD/YYYY"
+              placeholderTextColor={t.muted}
+              inputMode="numeric"
+              style={{ width: 130, borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background }}
+            />
+            <Button label="Change the end" kind="secondary" onPress={changeEnd} busy={ending} disabled={toIsoDate(until) === event.series.until} />
+          </View>
+          <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
+            A later date adds the dates up to it. An earlier one removes the ones after it, or cancels them if anyone signed up.
+          </Text>
+        </View>
+      )}
       {organization && (
         <>
           <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>Coach running it</Text>
@@ -1988,14 +2161,16 @@ export function EventForm({
         <Field label="Oldest age (optional)" value={maxAge} onChangeText={setMaxAge} inputMode="numeric" placeholder="14" />
       </View>
       <Field label="Description (optional)" value={description} onChangeText={setDescription} multiline placeholder="Bring water and a ball." />
-      <View style={{ flexDirection: 'row', gap: 8 }}>
+      {event?.series && (
+        <>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Change</Text>
+          <Choice options={APPLY_OPTIONS} value={apply} onChange={setApply} />
+        </>
+      )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <Button label={event ? 'Save event' : 'Add event'} onPress={save} busy={busy} />
         <Button label="Cancel" kind="secondary" onPress={onCancel} />
-        {event && onEnded && (
-          <View style={{ marginLeft: 'auto' }}>
-            <Button label={endLabel(event)} kind="danger" onPress={remove} busy={deleting} />
-          </View>
-        )}
+        {event && onEnded && <EndEventButton event={event} kind="danger" onPress={remove} busy={deleting} />}
       </View>
     </View>
   );

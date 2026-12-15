@@ -23,6 +23,7 @@ urlpatterns = [
     path('teams/<int:team_id>/events/', events.team_events),
     path('teams/<int:team_id>/timezone/', events.team_timezone),
     path('team-events/<int:event_id>/', events.team_event),
+    path('event-series/<int:series_id>/', events.event_series),
     path('team-events/<int:event_id>/rsvp/', events.rsvp),
     path('team-events/<int:event_id>/ask/', events.ask),
     path('coaching-day/', events.coaching_day),

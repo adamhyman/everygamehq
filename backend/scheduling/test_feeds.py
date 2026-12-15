@@ -117,6 +117,13 @@ class CalendarFeedTests(TestCase):
         self.assertIn(f'DESCRIPTION:1 signed up\\, 11 spots left\\nhttps://web.example.com/events/{clinic.id}', lines)
         self.assertIn(f'DESCRIPTION:0 going · 1 maybe · 0 can\'t go\\nhttps://web.example.com/team-event/{event.id}', lines)
 
+    def test_events_that_end_on_a_later_date(self):
+        # 11 PM to 1 AM, in the team's time zone.
+        TeamEvent.objects.create(team=self.team, kind='other', title='Lock-in', date=self.day, start=23 * 60, end=25 * 60)
+        lines = unfolded(self.feed(self.link(self.coach)))
+        ends = datetime.combine(self.day + timedelta(days=1), time(1), tzinfo=ZoneInfo(self.team.timezone))
+        self.assertIn(f'DTEND:{ends.astimezone(dt_timezone.utc).strftime("%Y%m%dT%H%M%SZ")}', lines)
+
     def test_sport_emoji_before_titles_when_chosen(self):
         TeamEvent.objects.create(team=self.team, kind='practice', date=self.day, start=17 * 60, end=18 * 60)
         soccer = Team.objects.create(name='United', sport='soccer', created_by=self.coach)

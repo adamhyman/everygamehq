@@ -16,6 +16,7 @@ import {
   USERNAME_RULES,
   validUsername,
   type ApiUser,
+  type Apply,
   type CoachEvent,
   type CoachLocation,
   type MapPoint,
@@ -85,7 +86,7 @@ function Settings({ org, onSaved }: { org: Organization; onSaved: (org: Organiza
         hint={`Its page is ${organizationPath({ id: org.id, slug: slug || null, name })}. If you change it, the old address keeps working. ${USERNAME_RULES}`}
       />
       <Field label="About the organization (optional)" value={description} onChangeText={setDescription} multiline numberOfLines={4} maxLength={5000} />
-      <TimeZoneField label="Time zone of its events and teams" value={timezone} onChange={setTimezone} />
+      <TimeZoneField label="Time zone of its new events and teams" value={timezone} onChange={setTimezone} />
       <View style={{ flexDirection: 'row', marginTop: 12 }}>
         <Button label="Save settings" onPress={save} busy={busy} />
       </View>
@@ -275,9 +276,9 @@ function Events({ org, locations, goTo }: { org: Organization; locations: CoachL
   };
   const failed = (text: string) => setNote({ text, kind: 'error' });
 
-  const end = async (event: CoachEvent) => {
+  const end = async (event: CoachEvent, apply: Apply) => {
     try {
-      const how = await cancelOrDelete(event);
+      const how = await cancelOrDelete(event, apply);
       if (how) saved(how === 'deleted' ? 'Event deleted.' : 'Event canceled. Everyone signed up was told.');
     } catch (e) {
       failed(errorText(e));
@@ -350,7 +351,7 @@ function Events({ org, locations, goTo }: { org: Organization; locations: CoachL
                 setEditing(e.id);
                 setNote(null);
               }}
-              onEnd={() => end(e)}
+              onEnd={(apply) => end(e, apply)}
               onRestore={() => restore(e)}
               onChanged={saved}
               onError={failed}

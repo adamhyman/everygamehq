@@ -85,7 +85,7 @@ export function TeamSettings({ team, onChanged, onRemoved }: { team: TeamPage; o
       <Card title="Team">
         <Field label="Team name" value={name} onChangeText={setName} maxLength={60} />
         <TimeZoneField label="Where the team plays" value={zone} onChange={setZone} />
-        <Text style={hint}>Its events' times are in this time zone, except ones you've put somewhere else.</Text>
+        <Text style={hint}>Events you add are in this time zone, unless you put one somewhere else. Changing it doesn't move events already on the schedule.</Text>
         <Message text={note?.text ?? null} kind={note?.kind} />
         <Button label="Save" onPress={save} busy={busy === 'save'} disabled={!changed || !name.trim()} />
       </Card>

@@ -1,15 +1,14 @@
 """Works out when (and where) a coach is available on each date."""
 
 from collections import defaultdict
-from datetime import datetime, time, timedelta
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from .family import family, family_signups, family_team_event_json, family_team_event_list, signed_up_json
 from .holidays import HOLIDAYS, PART_OF, days_off
 from .models import CoachEvent, CoachLocation, CoachSchedule, DateChange, coaching_timezone
+from .times import DAY_MINUTES, MAX_EVENT_DAYS, moment
 from .travel import Stop, open_ranges, too_close, travel_between, travel_times
-
-DAY_MINUTES = 24 * 60
 STEP = 15  # times are on quarter hours
 
 BAD_RANGES = 'Times must be a list of [start, end] or [start, end, [locationId, ...]].'
@@ -20,6 +19,7 @@ def is_int(value):
 
 
 def check_times(start, end):
+    """For hours on a date: they start before they end, within the day."""
     if not 0 <= start < end <= DAY_MINUTES:
         raise ValueError('Each time must start before it ends, within the day.')
     if start % STEP or end % STEP:
@@ -114,21 +114,27 @@ def schedule_for(coach):
 
 
 def in_zone(day, minutes, zone, to_zone):
-    """The time minutes after midnight on day in zone, as (date, minutes after midnight) in to_zone."""
+    """The time minutes after midnight on day in zone, which can be on a later date, as (date, minutes after midnight)
+    in to_zone."""
     if zone == to_zone:
-        return day, minutes
-    moment = (datetime.combine(day, time(), tzinfo=ZoneInfo(zone)) + timedelta(minutes=minutes)).astimezone(ZoneInfo(to_zone))
-    return moment.date(), moment.hour * 60 + moment.minute
+        return day + timedelta(days=minutes // DAY_MINUTES), minutes % DAY_MINUTES
+    found = moment(day, minutes, zone).astimezone(ZoneInfo(to_zone))
+    return found.date(), found.hour * 60 + found.minute
 
 
 def on_schedule(day, start, end, zone, coach_zone):
-    """A time from start to end on day in zone, as [(date, start, end)] in the coach's time zone: two pieces when it
-    crosses midnight there. Events are shorter than a day."""
+    """A time from start to end on day in zone, as [(date, start, end)] in the coach's time zone: a piece for each
+    date it's on there."""
     first, start = in_zone(day, start, zone, coach_zone)
     last, end = in_zone(day, end, zone, coach_zone)
-    if first == last or end == 0:
-        return [(first, start, DAY_MINUTES if first != last else end)]
-    return [(first, start, DAY_MINUTES), (last, 0, end)]
+    pieces = []
+    while first < last:
+        pieces.append((first, start, DAY_MINUTES))
+        first, start = first + timedelta(days=1), 0
+    # Ending at midnight takes nothing from the next date.
+    if end > start or not pieces:
+        pieces.append((last, start, end))
+    return pieces
 
 
 def coach_travel(coach, schedule):
@@ -141,7 +147,8 @@ def located_busy(coach, first, last, coach_zone, people=None):
     """{date: [Stop]} from first to last: the events they work and the team events they run that aren't canceled (from
     when players arrive), in the coach's time zone, with where each is. A team event is at the coach's location with
     its place's name, if there is one."""
-    around = (first - timedelta(days=1), last + timedelta(days=1))
+    # From early enough for events that started before first.
+    around = (first - timedelta(days=MAX_EVENT_DAYS + 1), last + timedelta(days=1))
     named = {l.name.strip().lower(): l for l in CoachLocation.objects.filter(coach=coach, archived=False)}
     stops = defaultdict(list)
     worked = CoachEvent.objects.filter(CoachEvent.worked_by(coach), date__range=around, canceled_at__isnull=True)
@@ -170,9 +177,18 @@ def travel_warning(coach, day, start, end, zone, location, leaving_out=None):
     travel = coach_travel(coach, schedule)
     if not travel:
         return None
-    day, start, end = on_schedule(day, start, end, zone, schedule.timezone)[0]
-    stops = [s for s in located_busy(coach, day, day, schedule.timezone)[day] if s.key != leaving_out]
-    return too_close(start, end, location.pk, stops, travel)
+    pieces = on_schedule(day, start, end, zone, schedule.timezone)
+    busy = located_busy(coach, pieces[0][0], pieces[-1][0], schedule.timezone)
+    for day, start, end in pieces:
+        stops = [s for s in busy[day] if s.key != leaving_out]
+        if warning := too_close(start, end, location.pk, stops, travel):
+            return warning
+    return None
+
+
+def listed(pieces):
+    """(date, scheduleTimes) for each date an event is on, from its pieces (see on_schedule)."""
+    return [(day, {'start': starts, 'end': ends, 'day': i + 1, 'days': len(pieces)}) for i, (day, starts, ends) in enumerate(pieces)]
 
 
 def calendar(coach, start, days):
@@ -187,37 +203,39 @@ def calendar(coach, start, days):
     taken out at each location to get there from their events somewhere else, and back (see scheduling/travel.py):
     when they can really be booked. travel is the time to get from each event to the next one somewhere else.
 
-    Everything is in the coach's schedule's time zone. An event somewhere else keeps its own times, and its
-    scheduleTimes {start, end} (and arrive, for a team event) are those times in the coach's time zone, on the date
-    it's listed: the date it starts there. One that runs past midnight there ends at 1440, and the rest of it takes
-    time from the next date."""
+    Everything is in the coach's schedule's time zone. An event keeps its own times, and its scheduleTimes {start,
+    end, day, days} (and arrive, for a team event) are its times on the date it's listed, in the coach's time zone. An
+    event is listed on every date it's on there: one from 11 PM to 1 AM is on the first date from 11 PM to 1440 (day
+    1 of 2), and on the next from 0 to 1 AM (day 2 of 2)."""
     end = start + timedelta(days=days - 1)
     schedule = schedule_for(coach)
     coach_zone = schedule.timezone
     holidays = days_off(schedule.days_off, start, end)
     changes = {c.date: c.ranges for c in DateChange.objects.filter(coach=coach, date__range=(start, end))}
-    # A day either side, for events that move to another date in the coach's time zone.
-    around = (start - timedelta(days=1), end + timedelta(days=1))
+    # Early enough for events still going from before start, and a day after, for events that move to another date
+    # in the coach's time zone.
+    around = (start - timedelta(days=MAX_EVENT_DAYS + 1), end + timedelta(days=1))
     events = defaultdict(list)
     team_events = defaultdict(list)
     busy = defaultdict(list)
     worked = CoachEvent.objects.filter(CoachEvent.worked_by(coach), date__range=around)
     for event in worked.select_related('location', 'organization', 'coach'):
         pieces = on_schedule(event.date, event.start, event.end, event.zone(coach_zone), coach_zone)
-        day, first_start, first_end = pieces[0]
-        events[day].append(event.to_json() | {'scheduleTimes': {'start': first_start, 'end': first_end}})
+        for day, times in listed(pieces):
+            events[day].append(event.to_json() | {'scheduleTimes': times})
         if not event.canceled:
             for piece in pieces:
                 busy[piece[0]].append(piece[1:])
     people = family(coach)
     for event, players, runs in family_team_event_list(coach, people, *around):
         zone = event.zone()
-        day, starts, ends = on_schedule(event.date, event.start, event.end, zone, coach_zone)[0]
-        times = {'start': starts, 'end': ends, 'arrive': None}
-        if event.arrive is not None:
-            arrive_day, arrives = in_zone(event.date, event.arrive, zone, coach_zone)
-            times['arrive'] = arrives if arrive_day == day else 0
-        team_events[day].append(family_team_event_json(event, players, runs, coach) | {'scheduleTimes': times})
+        found = family_team_event_json(event, players, runs, coach)
+        for day, times in listed(on_schedule(event.date, event.start, event.end, zone, coach_zone)):
+            times['arrive'] = None
+            if event.arrive is not None and times['day'] == 1:
+                arrive_day, arrives = in_zone(event.date, event.arrive, zone, coach_zone)
+                times['arrive'] = arrives if arrive_day == day else 0
+            team_events[day].append(found | {'scheduleTimes': times})
         if runs and not event.canceled:
             # A team event takes the time from when players arrive.
             busy_from = event.arrive if event.arrive is not None else event.start
@@ -230,8 +248,9 @@ def calendar(coach, start, days):
     for event, signups in family_signups(coach, people, *around):
         if event.pk in worked_ids:
             continue  # already in events
-        day, starts, ends = on_schedule(event.date, event.start, event.end, event.zone(), coach_zone)[0]
-        signed_up[day].append(signed_up_json(event, signups, coach) | {'scheduleTimes': {'start': starts, 'end': ends}})
+        found = signed_up_json(event, signups, coach)
+        for day, times in listed(on_schedule(event.date, event.start, event.end, event.zone(), coach_zone)):
+            signed_up[day].append(found | {'scheduleTimes': times})
     result = []
     for offset in range(days):
         day = start + timedelta(days=offset)

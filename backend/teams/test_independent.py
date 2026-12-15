@@ -116,13 +116,13 @@ class IndependentTeamTests(TestCase):
     def test_its_coaches_and_team_manager_change_its_settings(self):
         manager = User.objects.create_user('mo@example.com', None, first_name='Mo', is_parent=True)
         self.coach_client.post(f'/api/teams/{self.team.id}/staff/', {'identifier': 'mo@example.com', 'role': 'manager'}, format='json')
-        # An event that had been put in the team's new time zone just follows the team's from now on.
+        # Its events stay where they are.
         event = self.team.events.create(kind='practice', date=date(2027, 1, 5), start=600, end=660, timezone='America/Chicago')
         url = f'/api/teams/{self.team.id}/'
         page = client_for(manager).put(url, {'name': 'Westside Elite', 'timezone': 'America/Chicago'}, format='json').data
         self.assertEqual((page['name'], page['timezone']), ('Westside Elite', 'America/Chicago'))
         event.refresh_from_db()
-        self.assertEqual(event.timezone, '')
+        self.assertEqual(event.timezone, 'America/Chicago')
         # Leaving the time zone out keeps it.
         self.assertEqual(client_for(manager).put(url, {'name': 'Westside'}, format='json').data['timezone'], 'America/Chicago')
         self.assertIn('time zone', client_for(manager).put(url, {'name': 'Westside', 'timezone': 'Mars/Base'}, format='json').data['error'])

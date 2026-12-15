@@ -12,6 +12,7 @@ from rest_framework.response import Response
 
 from gallery.views import friendship_for_viewer, page_photos
 from scheduling.models import CoachEvent
+from scheduling.times import upcoming
 from sync.models import next_version
 
 from .models import CoachRequest, GuardianRequest, Link, Notification, User, public_json
@@ -74,10 +75,8 @@ def profile_page(request, role, username):
 
     # Canceled ones are only on the calendars of the people who signed up.
     # Their own, and organizations' events they work.
-    events = CoachEvent.objects.filter(
-        CoachEvent.worked_by(person), date__gte=timezone.localdate(), canceled_at__isnull=True
-    ).select_related('location', 'organization')
-    data['events'] = [e.to_json() for e in events[:COACH_PAGE_EVENTS]]
+    events = CoachEvent.objects.filter(CoachEvent.worked_by(person), canceled_at__isnull=True).select_related('location', 'organization')
+    data['events'] = [e.to_json() for e in upcoming(events, COACH_PAGE_EVENTS)]
     if viewer.is_authenticated and viewer.is_parent and viewer != person:
         pending = {
             r.youth_id: r.id

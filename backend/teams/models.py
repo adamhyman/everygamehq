@@ -6,6 +6,7 @@ from django.db import models
 
 from accounts.models import DEFAULT_TIMEZONE, public_json
 from accounts.photos import Photo
+from scheduling.times import EventTimes
 
 from tracker.sports import BASKETBALL
 
@@ -196,9 +197,9 @@ class TeamApplication(models.Model):
         }
 
 
-class TeamEvent(models.Model):
+class TeamEvent(EventTimes, models.Model):
     """A practice, game, or other event on a team's schedule. Times are minutes after midnight where it happens, like
-    a printed schedule: in the team's time zone, or the event's own. Practices added to repeat weekly share a series.
+    a printed schedule, in the event's time zone; the end can be on a later date (see scheduling/times.py). Ones added to repeat share a series.
     Cancelling keeps it, marked canceled."""
 
     class Kind(models.TextChoices):
@@ -217,7 +218,8 @@ class TeamEvent(models.Model):
     date = models.DateField()
     start = models.PositiveSmallIntegerField()
     end = models.PositiveSmallIntegerField()
-    # Only for an event somewhere else, like an away tournament in another state. Blank means the team's.
+    # Where it happens, like America/Chicago. Set when it's made, from the team's time zone unless it's somewhere
+    # else, like an away tournament in another state; changing the team's later doesn't move it.
     timezone = models.CharField(max_length=64, blank=True)
     # When players should be there, if earlier than the start, like before a game.
     arrive = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -228,8 +230,8 @@ class TeamEvent(models.Model):
     home_away = models.CharField(max_length=4, choices=HomeAway.choices, blank=True)
     notes = models.TextField(blank=True)
     canceled = models.BooleanField(default=False)
-    # Events added together to repeat weekly.
-    series = models.UUIDField(null=True, blank=True, db_index=True)
+    # The series it was added in, to repeat.
+    series = models.ForeignKey('scheduling.EventSeries', on_delete=models.SET_NULL, null=True, blank=True, related_name='team_events')
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -240,8 +242,13 @@ class TeamEvent(models.Model):
     def __str__(self):
         return f'{self.team} {self.get_kind_display()} on {self.date}'
 
+    def save(self, *args, **kwargs):
+        if not self.timezone:
+            self.timezone = self.team.timezone
+        super().save(*args, **kwargs)
+
     def zone(self):
-        """The time zone its times are in."""
+        """The time zone its times are in, or for one not saved yet, the one it will get."""
         return self.timezone or self.team.timezone
 
     def name(self):
@@ -285,9 +292,8 @@ class TeamEvent(models.Model):
             'opponent': self.opponent,
             'homeAway': self.home_away or None,
             'canceled': self.canceled,
-            # For events added to repeat weekly: how many, and the last date.
-            'repeats': self.team.events.filter(series=self.series).count() if self.series else 1,
-            'lastDate': self.team.events.filter(series=self.series).order_by('-date').first().date.isoformat() if self.series else None,
+            # For one added to repeat, its series: {id, every, weekdays, until}.
+            'series': self.series.to_json() if self.series else None,
         }
 
 

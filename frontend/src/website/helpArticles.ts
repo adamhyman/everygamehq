@@ -259,10 +259,20 @@ export const HELP_ARTICLES: HelpArticle[] = [
         steps: [
           'Go to **Calendar** and the **Events** tab.',
           'Choose **+ Add an event**.',
-          'Give it a title, date, and time, and pick one of your locations or a new place.',
+          'Give it a title, and under **When**, the date and time it starts and the time and date it ends. Then pick one of your locations or a new place.',
           'Optionally, set the number of people, reserved spots, the youngest and oldest ages, and a description.',
           'Save the event.',
         ],
+      },
+      {
+        p: 'An event can end on a later date, like a lock-in from 8 PM to 8 AM, or a tournament weekend, for up to 14 days. It takes all your time until it ends. For something that meets part of each day, like a camp from 9 to 3, set it to repeat every day instead. Families can sign up until it starts.',
+      },
+      { h: 'Repeating events' },
+      {
+        p: 'Under **Repeats**, choose **Every day**, or **Every week** and the days of the week, and the date it repeats until. Then choose what families sign up for: **The whole series at once**, like a camp, where signing up is for every date until the first one starts, or **Each date on its own**, like a weekly clinic, where each date has its own sign-ups and spots.',
+      },
+      {
+        p: 'To change, cancel, or delete one that repeats, pick **Just this one**, **This and the ones after**, or **All of them**. To repeat it for longer or stop sooner, choose **Edit** and change the date next to **Repeats**, then **Change the end**.',
       },
       {
         p: 'Each event has its own page for families to sign up. Give it a **Link name** for an easy address, like everygamehq.com/event/summer-camp, and share that link.',
@@ -305,12 +315,15 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         steps: [
           'In the team\'s **Schedule**, choose **Add an event**.',
-          'Pick **Practice**, **Game**, or **Other**, and fill in the date, time, and place. For a game, you can add the opponent and whether it\'s home or away.',
-          'To repeat it, set **Repeat every week until**.',
+          'Pick **Practice**, **Game**, or **Other**, and fill in when it starts and ends, and the place. For a game, you can add the opponent and whether it\'s home or away.',
+          'To repeat it, under **Repeats**, choose **Every day**, or **Every week** and the days of the week, and the date it repeats until.',
         ],
       },
       {
-        p: 'The team is told about new events, changes to when or where, and cancellations. Each event shows how many players are going, maybe, or can\'t go.',
+        p: 'To change or cancel an event that repeats, choose **Edit** or **Cancel event** on it, and pick **Just this one**, **This and the ones after**, or **All of them**. To repeat it for longer or stop sooner, choose **Edit** and change the date next to **Repeats**, then **Change the end**.',
+      },
+      {
+        p: 'The team is told about new events, changes to when or where, and cancellations. Each event shows how many players are going, maybe, or can\'t go. Families can answer until it starts.',
       },
       { h: 'Team settings and photos' },
       {

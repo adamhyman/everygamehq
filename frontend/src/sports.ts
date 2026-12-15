@@ -5,7 +5,7 @@
 // field, like piano. Each kind of stat says
 // whether it has a place on the field, and its outcomes.
 
-export type Sport = 'basketball' | 'soccer' | 'piano' | 'karate';
+export type Sport = 'basketball' | 'soccer' | 'piano' | 'karate' | 'krav_maga';
 
 export type StatKind = { position: boolean; outcomes: string[]; outcomeRequired?: boolean };
 
@@ -46,6 +46,14 @@ export const SPORTS: Record<Sport, { name: string; emoji: string; field: [number
   karate: {
     name: 'Karate',
     emoji: '🥋',
+    field: null,
+    // No stats; only practice.
+    kinds: {},
+  },
+  // Self-defense. Only people with the multi-sport beta see it.
+  krav_maga: {
+    name: 'Krav Maga',
+    emoji: '🥊',
     field: null,
     // No stats; only practice.
     kinds: {},

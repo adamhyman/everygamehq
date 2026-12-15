@@ -8,7 +8,7 @@ import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
 import { agesLabel, api, ApiError, eventPath, fullName, sportsLabel, yourLinkText, type ApiUser, type PageRole, type ProfilePage } from './api';
 import { AuthScreen } from './AuthScreen';
-import { longDate, StatusBadge, timeLabel } from './CoachScheduleScreen';
+import { longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
 import { MediaView } from './PhotosScreen';
 import { zoneNote } from './timezones';
 import { Button, Card, confirm, Message } from './ui';
@@ -175,7 +175,7 @@ export function PersonScreen({
                     <View style={{ flex: 1, minWidth: 200 }}>
                       <Text style={{ color: t.accent, fontWeight: '700', fontSize: 16 }}>{e.title}</Text>
                       <Text style={line}>
-                        {longDate(e.date)}, {timeLabel(e.start)} – {timeLabel(e.end)}
+                        {longDate(e.date)}, {timeRange(e.date, e.start, e.end)}
                         {zoneNote(e.timezone)}
                       </Text>
                       <Text style={line}>

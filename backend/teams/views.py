@@ -181,8 +181,6 @@ def team(request, team_id):
         return error(f'{found.division.name} already has a team named {name}.')
     found.name, found.timezone = name, zone
     found.save()
-    # Events that had been given this time zone of their own now just follow the team's.
-    found.events.filter(timezone=zone).update(timezone='')
     return changed_team(request, found)
 
 

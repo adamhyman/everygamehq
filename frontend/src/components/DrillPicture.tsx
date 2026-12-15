@@ -391,6 +391,18 @@ const GUARD_FAR: Point[][] = [[[100, 46], [94, 64], [104, 58]]];
 // The far fist pulled back to the hip, as each technique is thrown.
 const HIP_FIST: Point[][] = [[[96, 48], [82, 66], [88, 84]]];
 
+// Krav Maga: the rear hand stays up guarding the face, not pulled back to the hip.
+const FACE_GUARD: Point[][] = [[[96, 48], [108, 60], [112, 46]]];
+// A heavy bag hanging at the right.
+function Bag({ c }: { c: Colors }) {
+  return (
+    <G>
+      <Line x1={170} y1={8} x2={170} y2={26} stroke={c.floor} strokeWidth={2} />
+      <Rect x={158} y={26} width={24} height={86} rx={6} fill={c.floor} stroke={c.body} strokeWidth={1.5} />
+    </G>
+  );
+}
+
 const DRAWINGS: Record<string, (c: Colors) => React.ReactNode> = {
   // Shooting
   'form-shooting': (c) => (
@@ -1788,6 +1800,248 @@ const DRAWINGS: Record<string, (c: Colors) => React.ReactNode> = {
         limbs={[[[66, 136], [106, 138], [150, 138]], [[98, 106], [124, 120], [148, 130]]]}
       />
       <MovePath c={c} d="M110 80 Q140 84 156 110" tips={[[[156, 110], [146, 94]]]} />
+    </>
+  ),
+  // Krav Maga
+  'krav-straight-punches': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [126, 48], [156, 48]]]} far={FACE_GUARD} />
+      <Badge c={c} at={[168, 48]} label="1" />
+      <Badge c={c} at={[132, 30]} label="2" />
+    </>
+  ),
+  'krav-palm-heel': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [124, 46], [150, 44]], [[150, 44], [154, 30]]]} far={FACE_GUARD} />
+      <MovePath c={c} d="M128 26 L170 26" tips={[[[170, 26], [128, 26]]]} />
+    </>
+  ),
+  'krav-hammer-fist': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [122, 44], [140, 60]]]} far={FACE_GUARD} />
+      <MovePath c={c} d="M134 22 Q160 30 156 66" tips={[[[156, 66], [160, 48]]]} />
+    </>
+  ),
+  'krav-elbows': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [124, 46], [106, 38]]]} far={FACE_GUARD} />
+      <MovePath c={c} d="M110 26 Q132 22 146 40" tips={[[[146, 40], [138, 28]]]} />
+    </>
+  ),
+  'krav-knees': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[106, 36]}
+        neck={[102, 46]}
+        hip={[96, 88]}
+        limbs={[[[96, 88], [128, 72], [120, 100]], [[102, 48], [126, 56], [132, 66]]]}
+        far={[[[96, 88], [94, 114], [92, 140]], [[102, 48], [122, 62], [128, 72]]]}
+      />
+      <MovePath c={c} d="M148 108 L148 70" tips={[[[148, 70], [148, 108]]]} />
+    </>
+  ),
+  'krav-front-kick': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[96, 34]}
+        neck={[96, 44]}
+        hip={[98, 88]}
+        limbs={[[[98, 88], [128, 94], [158, 96]], ...GUARD]}
+        far={[[[98, 88], [96, 114], [94, 140]], ...GUARD_FAR]}
+      />
+      <MovePath c={c} d="M132 112 L172 112" tips={[[[172, 112], [132, 112]]]} />
+    </>
+  ),
+  'krav-defensive-kick': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[80, 38]}
+        neck={[86, 48]}
+        hip={[100, 88]}
+        limbs={[[[100, 88], [130, 84], [158, 84]], [[158, 84], [160, 70]], [[86, 50], [100, 60], [104, 46]]]}
+        far={[[[100, 88], [98, 114], [96, 140]], [[86, 50], [80, 66], [90, 60]]]}
+      />
+      <MovePath c={c} d="M140 102 L176 102" tips={[[[176, 102], [140, 102]]]} />
+    </>
+  ),
+  'krav-round-kick': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[84, 40]}
+        neck={[90, 50]}
+        hip={[102, 90]}
+        limbs={[[[102, 90], [130, 82], [160, 78]], [[90, 50], [104, 60], [108, 46]]]}
+        far={[[[102, 90], [100, 116], [98, 140]], [[90, 50], [84, 68], [94, 62]]]}
+      />
+      <MovePath c={c} d="M124 122 Q164 118 172 74" tips={[[[172, 74], [170, 92]]]} />
+    </>
+  ),
+  'krav-360-defense': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[100, 50]}
+        neck={[100, 60]}
+        hip={[100, 102]}
+        limbs={[
+          [[100, 102], [88, 122], [84, 140]],
+          [[100, 102], [112, 122], [116, 140]],
+          [[100, 62], [126, 64], [132, 38]],
+          [[100, 62], [80, 74], [90, 90]],
+        ]}
+      />
+      <MovePath c={c} d="M150 92 A52 52 0 0 0 52 52" tips={[[[52, 52], [60, 40]], [[150, 92], [152, 78]]]} />
+    </>
+  ),
+  'krav-inside-defense': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [118, 56], [114, 40]]]} far={FACE_GUARD} />
+      <MovePath c={c} d="M178 38 Q138 36 130 58" tips={[[[130, 58], [134, 44]]]} />
+    </>
+  ),
+  'krav-burst': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [126, 52], [156, 52]]]} far={[[[96, 48], [114, 36], [124, 20]]]} />
+      <MovePath c={c} d="M50 152 L150 152" tips={[[[150, 152], [50, 152]]]} />
+    </>
+  ),
+  'krav-wrist-release': (c) => (
+    <>
+      <Floor c={c} />
+      <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [118, 64], [142, 64]]]} far={FACE_GUARD} />
+      <Circle cx={146} cy={64} r={7} fill="none" stroke={c.move} strokeWidth={2.5} />
+      <MovePath c={c} d="M156 72 Q170 54 152 36" tips={[[[152, 36], [166, 44]]]} />
+    </>
+  ),
+  'krav-choke-front': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[100, 44]}
+        neck={[100, 56]}
+        hip={[100, 100]}
+        limbs={[
+          [[100, 100], [90, 122], [88, 140]],
+          [[100, 100], [110, 122], [112, 140]],
+          [[100, 58], [84, 72], [92, 56]],
+          [[100, 58], [116, 72], [108, 56]],
+        ]}
+      />
+      <MovePath c={c} d="M84 52 L58 76" tips={[[[58, 76], [84, 52]]]} />
+      <MovePath c={c} d="M116 52 L142 76" tips={[[[142, 76], [116, 52]]]} />
+    </>
+  ),
+  'krav-bear-hug': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[104, 50]}
+        neck={[100, 60]}
+        hip={[92, 100]}
+        limbs={[[[92, 100], [118, 114], [124, 140]], [[100, 62], [80, 70], [96, 80]]]}
+        far={[[[92, 100], [70, 118], [62, 140]]]}
+      />
+      <MovePath c={c} d="M76 68 L44 68" tips={[[[44, 68], [76, 68]]]} />
+      <MovePath c={c} d="M140 54 L140 82" tips={[[[140, 82], [140, 54]]]} />
+    </>
+  ),
+  'krav-get-up': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[106, 82]}
+        neck={[102, 92]}
+        hip={[90, 128]}
+        limbs={[[[90, 128], [118, 110], [124, 140]], [[102, 94], [80, 118], [70, 140]], [[102, 94], [118, 96], [122, 82]]]}
+        far={[[[90, 128], [96, 140], [118, 140]]]}
+      />
+      <MovePath c={c} d="M156 130 L156 70" tips={[[[156, 70], [156, 130]]]} />
+    </>
+  ),
+  'krav-back-fall-kick': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[42, 126]}
+        neck={[52, 130]}
+        hip={[84, 134]}
+        limbs={[[[84, 134], [108, 114], [132, 96]], [[52, 130], [62, 114], [50, 108]]]}
+        far={[[[84, 134], [104, 126], [108, 140]]]}
+      />
+      <MovePath c={c} d="M140 108 L166 80" tips={[[[166, 80], [140, 108]]]} />
+    </>
+  ),
+  'krav-combatives-rounds': (c) => (
+    <>
+      <Floor c={c} />
+      <Bag c={c} />
+      <At at={[82, 82]}>
+        <Body c={c} {...FRONT_STANCE} limbs={[...FRONT_LEGS, [[96, 48], [126, 50], [156, 50]]]} far={FACE_GUARD} />
+      </At>
+    </>
+  ),
+  'krav-fatigue-drill': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[104, 34]}
+        neck={[100, 44]}
+        hip={[94, 86]}
+        limbs={[[[94, 86], [118, 104], [110, 132]], [[100, 46], [118, 62], [130, 52]]]}
+        far={[[[94, 86], [76, 110], [58, 118]], [[100, 46], [84, 64], [78, 80]]]}
+      />
+      <MovePath c={c} d="M130 148 L172 148" tips={[[[172, 148], [130, 148]]]} />
+      <SvgText x={100} y={20} fontSize={12} fontWeight="700" fill={c.move} textAnchor="middle">
+        Sprint, then strike
+      </SvgText>
+    </>
+  ),
+  'krav-burpees': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[154, 98]}
+        neck={[144, 102]}
+        hip={[94, 120]}
+        limbs={[[[94, 120], [66, 130], [38, 140]], [[144, 104], [144, 140]]]}
+        far={[[[144, 102], [150, 140]]]}
+      />
+      <MovePath c={c} d="M100 96 L100 30" tips={[[[100, 30], [100, 96]]]} />
+    </>
+  ),
+  'krav-sprawls': (c) => (
+    <>
+      <Floor c={c} />
+      <Body
+        c={c}
+        head={[150, 92]}
+        neck={[140, 102]}
+        hip={[100, 132]}
+        limbs={[[[100, 132], [70, 136], [40, 140]], [[140, 104], [146, 140]]]}
+        far={[[[140, 102], [136, 140]]]}
+      />
+      <MovePath c={c} d="M84 118 L42 118" tips={[[[42, 118], [84, 118]]]} />
     </>
   ),
 };
