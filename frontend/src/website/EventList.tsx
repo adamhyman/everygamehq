@@ -224,6 +224,8 @@ type Upcoming = {
   end: number;
   timezone: string;
   label: string;
+  // Where it is: the place's name, or blank if it has none.
+  place: string;
   who: string | null;
   // Which calendar color it has.
   color: EventColorKey;
@@ -240,6 +242,7 @@ const signedUp = (e: MyEvent): Upcoming => ({
   end: e.end,
   timezone: e.timezone,
   label: e.title,
+  place: e.locationName,
   who: whoLabel(e),
   color: 'event',
   canceled: e.canceled,
@@ -253,6 +256,7 @@ const teamEvent = (e: MyTeamEvent, goTo?: (path: string) => void): Upcoming => (
   end: e.end,
   timezone: e.timezone,
   label: `${e.team.name}: ${teamEventName(e)}`,
+  place: e.locationName,
   who: e.people.length ? whoLabel(e) : null,
   color: 'teamEvent',
   canceled: e.canceled,
@@ -329,6 +333,11 @@ function UpcomingList({
                   {item.who ? ` · ${item.who}` : ''}
                   {item.canceled ? ' · Canceled' : ''}
                 </Text>
+                {!!item.place && (
+                  <Text numberOfLines={1} style={{ color: t.muted, fontSize: 13 }}>
+                    {item.place}
+                  </Text>
+                )}
               </View>
               <Text style={{ color: t.muted, fontSize: 16 }}>{isOpen ? '▾' : '▸'}</Text>
             </Pressable>
@@ -426,6 +435,7 @@ export function EventList({
           end: e.end,
           timezone: e.timezone,
           label: e.title,
+          place: e.locationName,
           who: `${e.taken} signed up`,
           color: 'event',
           canceled: e.canceled,

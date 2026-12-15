@@ -196,7 +196,8 @@ export function CalendarHeader({ page }: { page: ReturnType<typeof useCalendarPa
 // Something on a calendar date: an event, a team event, or a sign-up. Its end is only used in the Week (Beta) view.
 export type CalendarItem = { key: string; start: number; end?: number; label: string; color: string; canceled: boolean };
 
-/** A date's events in its box: in a month, the first few and then "+N"; in a week, all of them with their times.
+/** A date's events in its box, each with its start time: in a month, the first few and then "+N"; in a week, all of
+ * them.
  * background is the box's color, so "+N" is easy to read on it. */
 export function DayEvents({
   events,
@@ -228,7 +229,7 @@ export function DayEvents({
             textDecorationLine: e.canceled ? 'line-through' : 'none',
           }}
         >
-          {week && <Text style={{ fontWeight: '700' }}>{timeLabel(e.start, true)} </Text>}
+          <Text style={{ fontWeight: '700' }}>{timeLabel(e.start, true)} </Text>
           {e.label}
         </Text>
       ))}
