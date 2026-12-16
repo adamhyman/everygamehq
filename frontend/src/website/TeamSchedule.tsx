@@ -28,10 +28,13 @@ import {
   type TeamEventKind,
   type TeamSchedule as Schedule,
 } from './api';
-import { longDate, MapLinks, parseTime, timeLabel, timeRange } from './CoachScheduleScreen';
+import { addDays, longDate, MapLinks, parseTime, timeLabel, timeRange, todayIso } from './CoachScheduleScreen';
 import { EventTimesField, RepeatField, useEventTimes, useRepeat, type EventTimesValue } from './EventTimes';
 import { momentOf, zoneName, zoneNote } from './timezones';
 import { AddressField, Button, Card, Choice, confirm, Field, Message, TimeZoneField } from './ui';
+
+// How many days ahead a team's upcoming events show at first.
+const SOON_DAYS = 30;
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -346,6 +349,8 @@ export function TeamSchedule({
   const { t } = useTheme();
   const single = eventId !== undefined;
   const [past, setPast] = useState(false);
+  // Upcoming lists start with the next 30 days (SOON_DAYS), until someone asks to see the rest.
+  const [showAll, setShowAll] = useState(false);
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   // The event being edited, or 'new' while adding one.
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -535,6 +540,12 @@ export function TeamSchedule({
     );
   }
 
+  // Upcoming events after the next 30 days wait behind a button.
+  const soonEnd = addDays(todayIso(), SOON_DAYS);
+  const soonCount = schedule ? schedule.events.filter((e) => e.date <= soonEnd).length : 0;
+  const shown = !schedule ? [] : past || showAll ? schedule.events : schedule.events.filter((e) => e.date <= soonEnd);
+  const later = schedule && !past && !showAll ? schedule.events.length - shown.length : 0;
+
   return (
     <Card title="Schedule">
       {note && <Message text={note.text} kind={note.kind} />}
@@ -563,7 +574,24 @@ export function TeamSchedule({
       ) : schedule.events.length === 0 ? (
         <Text style={{ color: t.muted }}>{past ? 'No past events.' : 'Nothing on the schedule yet.'}</Text>
       ) : (
-        schedule.events.map(card)
+        <>
+          {shown.length === 0 && <Text style={{ color: t.muted }}>Nothing in the next {SOON_DAYS} days.</Text>}
+          {shown.map(card)}
+          {later > 0 && (
+            <View style={{ flexDirection: 'row', marginTop: 8 }}>
+              <Button
+                label={`Show all upcoming events (${later} more after ${longDate(soonEnd)})`}
+                kind="secondary"
+                onPress={() => setShowAll(true)}
+              />
+            </View>
+          )}
+          {showAll && !past && soonCount < schedule.events.length && (
+            <View style={{ flexDirection: 'row', marginTop: 8 }}>
+              <Button label={`Show only the next ${SOON_DAYS} days`} kind="secondary" onPress={() => setShowAll(false)} />
+            </View>
+          )}
+        </>
       )}
     </Card>
   );
