@@ -352,6 +352,54 @@ class CalendarFeed(models.Model):
         cls.objects.filter(user=user).delete()
 
 
+class CalendarFeedFetch(models.Model):
+    """One time a calendar app (or anything else) asked for a calendar feed, including links that no longer work.
+    Kept for 30 days (FETCHES_KEPT_DAYS), for checking feeds work and how often each app checks them."""
+
+    FETCHES_KEPT_DAYS = 30
+
+    class App(models.TextChoices):
+        GOOGLE = 'google', 'Google Calendar'
+        APPLE = 'apple', 'Apple Calendar'
+        OUTLOOK = 'outlook', 'Outlook'
+        OTHER = 'other', 'Other'
+
+    fetched_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    # Whose feed it was. Blank when the link didn't work: replaced, turned off, or never real.
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # The link it was for, while that link still works. Blank once it's replaced.
+    feed = models.ForeignKey(CalendarFeed, on_delete=models.SET_NULL, null=True, blank=True, related_name='fetches')
+    # The start of the link's secret, enough to match fetches of the same link without keeping the whole of it.
+    token_start = models.CharField(max_length=8)
+    found = models.BooleanField()
+    app = models.CharField(max_length=10, choices=App.choices)
+    user_agent = models.CharField(max_length=500, blank=True)
+    ip = models.GenericIPAddressField(null=True, blank=True)
+    # How many events the feed had. Blank when the link didn't work.
+    events = models.PositiveIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-fetched_at']
+        indexes = [models.Index(fields=['feed', 'app', 'fetched_at'])]
+
+    def __str__(self):
+        return f'{self.get_app_display()} fetch at {self.fetched_at:%Y-%m-%d %H:%M}'
+
+    @staticmethod
+    def app_of(user_agent):
+        """Which calendar app it was, from how it names itself."""
+        agent = user_agent.lower()
+        if 'google' in agent:
+            return CalendarFeedFetch.App.GOOGLE
+        # Apple's calendar fetchers name the system and themselves, like "iOS/18.1 (22B83) dataaccessd/1.0" or
+        # "macOS/15.1 (24B83) CalendarAgent/1000".
+        if any(name in agent for name in ('dataaccessd', 'calendaragent', 'ios/', 'macos/')):
+            return CalendarFeedFetch.App.APPLE
+        if any(name in agent for name in ('outlook', 'microsoft', 'exchange')):
+            return CalendarFeedFetch.App.OUTLOOK
+        return CalendarFeedFetch.App.OTHER
+
+
 class TravelEstimate(models.Model):
     """Google Maps' driving time between two addresses, kept so each pair is only asked about once. The addresses are
     as scheduling.directions.address_key has them, the smaller first; it takes as long either way. seconds is Google's

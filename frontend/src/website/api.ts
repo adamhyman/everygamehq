@@ -1165,7 +1165,14 @@ export type MyTeamEvent = CalendarTeamEvent & { people: { id: number; name: stri
 export type MySchedule = { events: MyEvent[]; teamEvents: MyTeamEvent[] };
 
 // A calendar feed: the secret link calendar apps subscribe to, and when one last checked it (milliseconds), or null.
-export type CalendarFeed = { url: string; lastFetched: number | null; sportEmoji: boolean };
+// apps: when each calendar app last checked this link, in the last 30 days, most recent first.
+export type CalendarFeedApp = 'google' | 'apple' | 'outlook' | 'other';
+export type CalendarFeed = {
+  url: string;
+  lastFetched: number | null;
+  apps: { app: CalendarFeedApp; lastFetched: number }[];
+  sportEmoji: boolean;
+};
 
 export type HolidayOption = {
   key: string;

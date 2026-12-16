@@ -11,7 +11,7 @@ from sync.models import next_version
 from teams.models import Team, TeamEvent, TeamEventRsvp, TeamMember, TeamStaff
 
 from .feeds import fold
-from .models import CalendarFeed, CoachEvent, CoachLocation, EventSignup
+from .models import CalendarFeed, CalendarFeedFetch, CoachEvent, CoachLocation, EventSignup
 
 
 def client_for(user):
@@ -59,6 +59,30 @@ class CalendarFeedTests(TestCase):
         self.assertNotEqual(new, url)
         self.assertIn('was replaced', self.feed(url, expect=404))
         self.feed(new)
+
+    def test_each_fetch_is_kept_for_30_days_and_the_page_shows_each_apps_last(self):
+        url = self.link(self.parent).removeprefix('http://testserver')
+        TeamEvent.objects.create(team=self.team, kind='practice', date=self.day, start=600, end=660)
+        google = 'Google-Calendar-Importer'
+        apple = 'iOS/18.1 (22B83) dataaccessd/1.0'
+        self.client.get(url, HTTP_USER_AGENT=google, HTTP_X_FORWARDED_FOR='203.0.113.9, 10.0.0.1')
+        self.client.get(url, HTTP_USER_AGENT=apple)
+        fetch = CalendarFeedFetch.objects.get(app='google')
+        self.assertEqual((fetch.user, fetch.found, fetch.ip, fetch.user_agent), (self.parent, True, '203.0.113.9', google))
+        self.assertEqual(fetch.events, 1)
+        apps = client_for(self.parent).get('/api/calendar-feed/').data['apps']
+        self.assertEqual([a['app'] for a in apps], ['apple', 'google'])
+        # A replaced link's fetches are kept, but aren't who checks the new one.
+        client_for(self.parent).post('/api/calendar-feed/', {}, format='json')
+        self.assertEqual(client_for(self.parent).get('/api/calendar-feed/').data['apps'], [])
+        self.client.get(url, HTTP_USER_AGENT='Microsoft Office/16.0 (Outlook)')
+        failed = CalendarFeedFetch.objects.get(found=False)
+        self.assertEqual((failed.user, failed.app, failed.events, failed.token_start), (None, 'outlook', None, url.split('/')[-1][:8]))
+        # Ones older than 30 days go.
+        CalendarFeedFetch.objects.filter(app='google').update(fetched_at=timezone.now() - timedelta(days=31))
+        self.client.get(url)
+        self.assertFalse(CalendarFeedFetch.objects.filter(app='google').exists())
+        self.assertEqual(CalendarFeedFetch.objects.count(), 3)
 
     def test_parents_get_their_childs_link_and_nobody_else_does(self):
         kims = self.link(self.parent, self.kim)

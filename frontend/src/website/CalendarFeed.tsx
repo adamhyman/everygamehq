@@ -5,7 +5,7 @@ import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { activeSports, api, ApiError, WEB_URL, type ApiUser, type CalendarFeed } from './api';
+import { activeSports, api, ApiError, WEB_URL, type ApiUser, type CalendarFeed, type CalendarFeedApp } from './api';
 import { Button, Card, Choice, confirm, copy, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -23,6 +23,21 @@ function ago(time: number) {
   const hours = Math.round(minutes / 60);
   if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
   return `${Math.round(hours / 24)} days ago`;
+}
+
+const APP_NAMES: Record<CalendarFeedApp, string> = {
+  google: 'Google Calendar',
+  apple: 'Apple Calendar',
+  outlook: 'Outlook',
+  other: 'Another calendar app',
+};
+
+// When each calendar app last checked the link, like "Google Calendar last checked it 3 hours ago."
+function lastChecked(feed: CalendarFeed) {
+  if (feed.apps.length) return feed.apps.map((a) => `${APP_NAMES[a.app]} last checked it ${ago(a.lastFetched)}.`).join(' ');
+  // Checked before each app was kept track of, or not in the last 30 days.
+  if (feed.lastFetched) return `A calendar app last checked it ${ago(feed.lastFetched)}.`;
+  return 'No calendar app has used this link yet.';
 }
 
 // Asks whether to put the sport's emoji before titles, naming the sports the person plays or coaches.
@@ -113,7 +128,7 @@ export function CalendarFeedLinks({ person, child }: { person: ApiUser; child?: 
         {feed.url}
       </Text>
       <Text style={body}>
-        {feed.lastFetched ? `A calendar app last checked it ${ago(feed.lastFetched)}.` : 'No calendar app has used this link yet.'} Anyone
+        {lastChecked(feed)} Anyone
         with the link can see {whose} schedule, so only share it with family.
       </Text>
       <View style={{ flexDirection: 'row' }}>

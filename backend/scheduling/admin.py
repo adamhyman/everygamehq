@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import CoachEvent, CoachLocation, CoachSchedule, DateChange, EventSignup, TravelEstimate
+from .models import CalendarFeedFetch, CoachEvent, CoachLocation, CoachSchedule, DateChange, EventSignup, TravelEstimate
 
 
 @admin.register(CoachSchedule)
@@ -29,6 +29,24 @@ class CoachEventAdmin(admin.ModelAdmin):
 @admin.register(EventSignup)
 class EventSignupAdmin(admin.ModelAdmin):
     list_display = ['person', 'event', 'signed_up_by', 'created_at']
+
+
+@admin.register(CalendarFeedFetch)
+class CalendarFeedFetchAdmin(admin.ModelAdmin):
+    """Every time a calendar feed was asked for in the last 30 days, including links that no longer work."""
+
+    list_display = ['fetched_at', 'user', 'app', 'found', 'events', 'ip', 'token_start', 'user_agent']
+    list_filter = ['app', 'found']
+    search_fields = ['user__email', 'user__first_name', 'user__last_name', 'user__username', 'ip', 'token_start', 'user_agent']
+    list_select_related = ['user']
+    raw_id_fields = ['user', 'feed']
+    date_hierarchy = 'fetched_at'
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(TravelEstimate)

@@ -3,13 +3,14 @@ It has the practices and games of their teams and their children's, the events t
 and for a coach, the teams and events they run. Apps only check it every few hours (Google up to a day), so it's no
 substitute for notifications about last-minute changes."""
 
+import ipaddress
 import secrets
 from datetime import datetime, time, timedelta
 from datetime import timezone as dt_timezone
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
-from django.db.models import Count
+from django.db.models import Count, Max
 from django.http import HttpResponse
 from django.utils import timezone
 from django.views.decorators.http import require_safe
@@ -22,7 +23,7 @@ from accounts.profiles import parse_id
 from teams.models import TeamEventRsvp
 from tracker.sports import SPORTS
 
-from .models import CalendarFeed, CoachEvent, EventSignup
+from .models import CalendarFeed, CalendarFeedFetch, CoachEvent, EventSignup
 from .family import family, family_team_event_list
 from .views import error
 
@@ -51,10 +52,19 @@ def feed_person(user, value):
     ).first()
 
 
+def ms(moment):
+    return round(moment.timestamp() * 1000) if moment else None
+
+
 def feed_json(request, feed):
+    # The last time each app checked this link, most recent first, from the fetches still kept.
+    apps = (
+        feed.fetches.filter(found=True).values('app').annotate(last=Max('fetched_at')).order_by('-last')
+    )
     return {
         'url': request.build_absolute_uri(f'/api/calendar/{feed.token}.ics'),
-        'lastFetched': round(feed.last_fetched_at.timestamp() * 1000) if feed.last_fetched_at else None,
+        'lastFetched': ms(feed.last_fetched_at),
+        'apps': [{'app': a['app'], 'lastFetched': ms(a['last'])} for a in apps],
         'sportEmoji': feed.sport_emoji,
     }
 
@@ -92,14 +102,40 @@ def calendar_file(request, token):
     """The feed itself, for calendar apps. No login: the link is the secret."""
     feed = CalendarFeed.objects.filter(token=token, user__is_active=True).select_related('user').first()
     if feed is None:
+        record_fetch(request, token, None)
         return HttpResponse(
             'This calendar link was replaced or turned off. Get the new one on the Calendar page of EveryGameHQ.',
             status=404, content_type='text/plain; charset=utf-8',
         )
     CalendarFeed.objects.filter(pk=feed.pk).update(last_fetched_at=timezone.now())
-    response = HttpResponse(calendar_text(feed.user, feed.sport_emoji), content_type='text/calendar; charset=utf-8')
+    text = calendar_text(feed.user, feed.sport_emoji)
+    record_fetch(request, token, feed, text.count('BEGIN:VEVENT'))
+    response = HttpResponse(text, content_type='text/calendar; charset=utf-8')
     response['Content-Disposition'] = 'inline; filename="everygamehq.ics"'
     return response
+
+
+def client_ip(request):
+    """The address the request came from. Behind Render's proxy that's the first one in X-Forwarded-For, as the
+    proxies passed it on; anything that isn't an address is left out."""
+    forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    value = forwarded.split(',')[0].strip() if forwarded else request.META.get('REMOTE_ADDR', '')
+    try:
+        return str(ipaddress.ip_address(value))
+    except ValueError:
+        return None
+
+
+def record_fetch(request, token, feed, events=None):
+    """Saves one fetch of a feed (feed is None when the link didn't work), and lets go of ones past
+    CalendarFeedFetch.FETCHES_KEPT_DAYS."""
+    agent = request.META.get('HTTP_USER_AGENT', '')[:500]
+    CalendarFeedFetch.objects.create(
+        user=feed.user if feed else None, feed=feed, token_start=token[:8], found=feed is not None,
+        app=CalendarFeedFetch.app_of(agent), user_agent=agent, ip=client_ip(request), events=events,
+    )
+    cutoff = timezone.now() - timedelta(days=CalendarFeedFetch.FETCHES_KEPT_DAYS)
+    CalendarFeedFetch.objects.filter(fetched_at__lt=cutoff).delete()
 
 
 def clock(minutes):
