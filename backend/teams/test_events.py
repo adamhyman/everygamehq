@@ -263,3 +263,62 @@ class TeamEventTests(TestCase):
         client_for(self.coach).put('/api/coach-schedule/', {'timezone': 'America/Phoenix'}, format='json')
         made = client_for(self.coach).post('/api/teams/', {'name': 'Eagles'}, format='json').data
         self.assertEqual(Team.objects.get(pk=made['id']).timezone, 'America/Phoenix')
+
+
+class PublicTeamPageTests(TestCase):
+    def setUp(self):
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', is_coach=True)
+        self.assistant = User.objects.create_user('al@example.com', None, first_name='Al', is_coach=True)
+        self.stranger = User.objects.create_user('st@example.com', None, first_name='St', is_parent=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
+        self.team = Team.objects.create(name='Westside Travel', created_by=self.coach)
+        TeamStaff.objects.create(team=self.team, user=self.coach, role='head_coach')
+        TeamStaff.objects.create(team=self.team, user=self.assistant, role='assistant')
+        TeamMember.objects.create(team=self.team, player=self.kim)
+        body = {'kind': 'practice', 'date': (timezone.localdate() + timedelta(days=3)).isoformat(), 'start': 17 * 60,
+                'end': 18 * 60, 'locationName': 'Lincoln Gym', 'address': '1 Main St', 'notes': 'Bring water'}
+        client_for(self.coach).post(f'/api/teams/{self.team.id}/events/', body, format='json')
+
+    def set_public(self, user, expect=200, **fields):
+        body = {'publicPage': True, 'publicSchedule': 'hidden'} | fields
+        res = client_for(user).put(f'/api/teams/{self.team.id}/public/', body, format='json')
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def test_teams_are_private_until_their_coaches_make_a_public_page(self):
+        anyone = APIClient()
+        self.assertEqual(anyone.get(f'/api/teams/{self.team.id}/').status_code, 404)
+        self.assertEqual(client_for(self.stranger).get(f'/api/teams/{self.team.id}/').status_code, 404)
+        self.set_public(self.stranger, expect=404)
+        # Any of its coaches or its manager can turn it on.
+        self.assertEqual(self.set_public(self.assistant)['publicPage'], True)
+        for client in (anyone, client_for(self.stranger)):
+            page = client.get(f'/api/teams/{self.team.id}/').data
+            self.assertEqual((page['publicView'], page['name'], page['publicSchedule']), (True, 'Westside Travel', 'hidden'))
+            # Its coaches, but not how to reach them, and never its players.
+            self.assertEqual([s['user']['firstName'] for s in page['staff']], ['Al', 'Pat'])
+            self.assertNotIn('email', page['staff'][0])
+            self.assertNotIn('roster', page)
+            self.assertEqual(client.get(f'/api/teams/{self.team.id}/events/').status_code, 404)
+            # Nor its photos and videos.
+            self.assertIn(client.get(f'/api/teams/{self.team.id}/media/').status_code, (401, 404))
+        # The team itself still sees its whole page.
+        self.assertEqual(len(client_for(self.coach).get(f'/api/teams/{self.team.id}/').data['roster']), 1)
+        # Strangers can't change anything.
+        self.assertEqual(anyone.put(f'/api/teams/{self.team.id}/', {'name': 'Mine'}, format='json').status_code, 401)
+        self.assertEqual(anyone.post(f'/api/teams/{self.team.id}/events/', {}, format='json').status_code, 401)
+        self.assertEqual(client_for(self.stranger).post(f'/api/teams/{self.team.id}/events/', {}, format='json').status_code, 404)
+        self.set_public(self.coach, publicPage=False)
+        self.assertEqual(anyone.get(f'/api/teams/{self.team.id}/').status_code, 404)
+
+    def test_the_public_schedule_shows_places_only_if_chosen(self):
+        anyone = APIClient()
+        self.set_public(self.coach, publicSchedule='times')
+        [event] = anyone.get(f'/api/teams/{self.team.id}/events/').data['events']
+        self.assertEqual((event['kind'], event['locationName'], event['address'], event['notes']), ('practice', '', '', ''))
+        self.assertNotIn('counts', event)
+        self.set_public(self.coach, publicSchedule='places')
+        [event] = anyone.get(f'/api/teams/{self.team.id}/events/').data['events']
+        self.assertEqual((event['locationName'], event['address'], event['notes']), ('Lincoln Gym', '1 Main St', ''))
+        self.assertEqual(anyone.get(f'/api/teams/{self.team.id}/events/?past=1').data['events'], [])
+        self.set_public(self.coach, expect=400, publicSchedule='everything')

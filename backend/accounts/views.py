@@ -210,8 +210,9 @@ def logout(request):
 def me(request):
     """GET your account. PUT {timezone} says where you live, like America/Denver. The website and app send it from
     the device when it isn't set yet. PUT {calendarColors} sets the colors you picked for your calendar. PUT
-    {birthDate} adds your date of birth, once, to an adult account made before everyone was asked for one. Only what's
-    sent changes."""
+    {birthDate} adds your date of birth, once, to an adult account made before everyone was asked for one. PUT
+    {coachPageEmail, coachPagePhone}, for coaches, says whether your coach page shows your email and phone number to
+    people who are logged in. Only what's sent changes."""
     if request.method == 'PUT':
         fields = []
         if 'birthDate' in request.data:
@@ -242,6 +243,14 @@ def me(request):
             except ValidationError as e:
                 return error(e.messages[0])
             fields.append('calendar_colors')
+        for key, field in (('coachPageEmail', 'coach_page_email'), ('coachPagePhone', 'coach_page_phone')):
+            if key in request.data:
+                if not isinstance(request.data[key], bool):
+                    return error(f'{key} must be true or false.')
+                if not request.user.is_coach:
+                    return error('Only coaches have a coach page.', status.HTTP_403_FORBIDDEN)
+                setattr(request.user, field, request.data[key])
+                fields.append(field)
         if fields:
             request.user.save(update_fields=fields)
     return Response(request.user.own_json())

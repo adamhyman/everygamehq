@@ -144,9 +144,10 @@ export function GroupPhoto({
 }: {
   photo: string | null;
   name: string;
+  // How to change it, for those who can.
   canChange: boolean;
-  upload: (photo: FormData) => Promise<{ photo: string | null }>;
-  remove: () => Promise<{ photo: string | null }>;
+  upload?: (photo: FormData) => Promise<{ photo: string | null }>;
+  remove?: () => Promise<{ photo: string | null }>;
 }) {
   const { t } = useTheme();
   const [shown, setShown] = useState(photo);
@@ -171,11 +172,11 @@ export function GroupPhoto({
   const change = (source: 'camera' | 'library') =>
     run(async () => {
       const picked = await pickPhoto(source, GROUP);
-      return picked ? upload(picked) : null;
+      return picked && upload ? upload(picked) : null;
     });
 
   const removeIt = async () => {
-    if (await confirm(`Remove ${name}'s photo?`, 'Remove')) run(remove);
+    if (remove && (await confirm(`Remove ${name}'s photo?`, 'Remove'))) run(remove);
   };
 
   if (!shown && !canChange) return null;

@@ -1,13 +1,16 @@
 """Teams: a league's admins make teams in a division, add their coaches, and place the division's sign-ups on them as
 a draft only they see. Announcing the division makes the draft real: rosters appear, and families and coaches are
 told. A coach's own team is run by its head coaches instead (see independent.py). Team pages are for the team's
-coaches, players, and families, and the league's admins."""
+coaches, players, and families, and the league's admins; a team can also have a public page, for anyone with the link,
+with its coaches and, if chosen, its schedule, but never its players."""
 
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import NotAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from accounts.models import Link, Notification, ProfilePhoto, User, check_timezone, normalize_email, public_json
@@ -149,15 +152,18 @@ def division_teams(request, division_id):
 
 
 @api_view(['GET', 'PUT', 'DELETE'])
+@permission_classes([AllowAny])
 def team(request, team_id):
     """GET: the team's page, for its coaches, players, and families (once announced, for a league's team), and
     always for its league's admins. Coaches and admins also see each player's family and how to reach them.
     PUT {name, timezone} renames it and, if timezone is sent, says where it plays (see events.team_timezone): for a
     league's team, its admins; for a coach's own team, its coaches and team manager. DELETE removes it: for a league's
     team, its admins, once nobody is placed on it; for a coach's own team, its head coaches, once it has no players
-    and isn't in a league."""
+    and isn't in a league. Anyone else, logged in or not, gets its public page if it has one (see public_team_json)."""
     if request.method == 'GET':
         return team_page(request, team_id)
+    if not request.user.is_authenticated:
+        raise NotAuthenticated()
     found, refused = find_managed_team(request, team_id, settings=request.method == 'PUT')
     if refused:
         return refused
@@ -367,11 +373,52 @@ def can_see(user, team):
     ).exists()
 
 
+def sees(user, team):
+    """can_see, for anyone, logged in or not."""
+    return user.is_authenticated and can_see(user, team)
+
+
 def team_page(request, team_id):
     found = Team.objects.select_related('league', 'division__season').filter(pk=team_id).first()
-    if found is None or not can_see(request.user, found):
-        return error('No such team.', status.HTTP_404_NOT_FOUND)
-    return Response(team_json(request.user, found))
+    if found is not None and sees(request.user, found):
+        return Response(team_json(request.user, found))
+    if found is not None and found.is_public():
+        return Response(public_team_json(found))
+    return error('No such team.', status.HTTP_404_NOT_FOUND)
+
+
+def where_it_plays(team):
+    """What every team page says about it: its name, photo, sport, and where it plays."""
+    division = team.division
+    return {
+        'id': team.id,
+        'name': team.name,
+        'photo': photo_url(TeamPhoto.objects.filter(team=team).first()),
+        'sport': team.sport,
+        'league': {'slug': team.league.slug, 'name': team.league.name} if team.league else None,
+        'season': division.season.name if division else None,
+        'division': division.name if division else None,
+    }
+
+
+def public_team_json(team):
+    """The team's public page, for anyone with the link: where it plays, its coaches and manager (without how to
+    reach them), and whether its schedule is shown. Never its players or their families."""
+    staff = list(team.staff.select_related('user'))
+    photos = {p.user_id: p.url for p in ProfilePhoto.shown().filter(user__in=[s.user_id for s in staff])}
+    plays_in = [] if team.league else team.applications.filter(status='approved').select_related('division__season__league')
+    return where_it_plays(team) | {
+        'publicView': True,
+        'archived': team.archived_at is not None,
+        # The leagues it plays in, without what it wrote when applying.
+        'playsIn': [
+            {'league': {'slug': a.division.season.league.slug, 'name': a.division.season.league.name},
+             'season': a.division.season.name, 'division': a.division.name}
+            for a in plays_in
+        ],
+        'staff': [staff_json(s) | {'photo': photos.get(s.user_id)} for s in staff],
+        'publicSchedule': team.public_schedule,
+    }
 
 
 def team_json(user, found):
@@ -397,15 +444,7 @@ def team_json(user, found):
             entry['contacts'] = [contact(u) for u in people]
         entry['canRemove'] = m.player_id in removable
         roster.append(entry)
-    division = found.division
-    return {
-        'id': found.id,
-        'name': found.name,
-        'photo': photo_url(TeamPhoto.objects.filter(team=found).first()),
-        'sport': found.sport,
-        'league': {'slug': found.league.slug, 'name': found.league.name} if found.league else None,
-        'season': division.season.name if division else None,
-        'division': division.name if division else None,
+    return where_it_plays(found) | {
         'announced': found.announced_at is not None or found.league is None,
         # Families can reach the team's coaches.
         'staff': [staff_json(s, contact=True) | {'photo': photos.get(s.user_id)} for s in staff],
@@ -413,6 +452,9 @@ def team_json(user, found):
         'youRunIt': bool(runs_it),
         # Whether you can change its name, coaches, and players.
         'youManage': you_manage,
+        # Whether anyone with the link sees its public page, and how much of its schedule that shows.
+        'publicPage': found.public_page,
+        'publicSchedule': found.public_schedule,
     } | independent_json(user, found, members)
 
 
@@ -436,6 +478,25 @@ def team_photo(request, team_id):
     else:
         TeamPhoto.objects.filter(team=found).delete()
     return Response({'photo': photo_url(TeamPhoto.objects.filter(team=found).first())})
+
+
+@api_view(['PUT'])
+def team_public(request, team_id):
+    """PUT {publicPage, publicSchedule}: whether anyone with the link sees the team's public page (its name, photo,
+    where it plays, and its coaches, never its players), and how much of its schedule that shows: hidden, times (days
+    and times), or places (with where, too). For a coach's own team, its coaches and team manager; for a league's
+    team, the league's admins, and it's only public once announced. Returns the team's page."""
+    found, refused = find_managed_team(request, team_id, settings=True)
+    if refused or (refused := archived(found)):
+        return refused
+    data = request.data
+    if not isinstance(data.get('publicPage'), bool):
+        return error('publicPage must be true or false.')
+    if data.get('publicSchedule') not in Team.PublicSchedule.values:
+        return error('Choose how much of the schedule the public page shows.')
+    found.public_page, found.public_schedule = data['publicPage'], data['publicSchedule']
+    found.save(update_fields=['public_page', 'public_schedule'])
+    return Response(team_json(request.user, found))
 
 
 @api_view(['GET', 'POST'])

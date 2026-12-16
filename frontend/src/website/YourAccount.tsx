@@ -27,7 +27,7 @@ import {
 } from './api';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
 import { DEFAULT_ZONE, zoneName } from './timezones';
-import { Button, Card, confirm, Dropdown, Field, Message, RoleCheckboxes, SportCheckboxes, TimeZoneField } from './ui';
+import { Button, Card, Checkbox, confirm, Dropdown, Field, Message, RoleCheckboxes, SportCheckboxes, TimeZoneField } from './ui';
 
 // Matches the server: a youth this old, with a verified email or phone, may switch to an adult account. A player this
 // old, with an adult account, may remove their parents and guardians.
@@ -580,6 +580,50 @@ function Followers({ user }: { user: ApiUser }) {
   );
 }
 
+// Whether a coach's page shows their email and phone number, to people who are logged in. Each box saves when it's
+// changed.
+function CoachPageContact({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
+  const { t } = useTheme();
+  const [note, setNote] = useState<Note>(null);
+  const [busy, setBusy] = useState(false);
+
+  const change = async (shown: { coachPageEmail: boolean; coachPagePhone: boolean }) => {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      onSaved(await api.setCoachPageContact(shown));
+      setNote({ text: 'Saved.', kind: 'success' });
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const email = !!user.coachPageEmail;
+  const phone = !!user.coachPagePhone;
+  return (
+    <Card title="On your coach page">
+      <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
+        Show how to reach you on your coach page. Only people who are logged in see it.
+        {!user.username && ' Pick a username under Profile to get your page.'}
+      </Text>
+      {note && <Message text={note.text} kind={note.kind} />}
+      {user.email ? (
+        <Checkbox checked={email} label="Show my email" detail={user.email} onPress={() => change({ coachPageEmail: !email, coachPagePhone: phone })} />
+      ) : (
+        <Text style={{ color: t.muted, paddingVertical: 6 }}>Add an email under Profile to show it.</Text>
+      )}
+      {user.phone ? (
+        <Checkbox checked={phone} label="Show my phone number" detail={user.phone} onPress={() => change({ coachPageEmail: email, coachPagePhone: !phone })} />
+      ) : (
+        <Text style={{ color: t.muted, paddingVertical: 6 }}>Add a phone number under Profile to show it.</Text>
+      )}
+    </Card>
+  );
+}
+
 // Where they live: the time zone for what they set up, like a team. Events show their own.
 function TimeZone({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
   const { t } = useTheme();
@@ -640,6 +684,7 @@ export function YourAccount({ user, onUserChanged }: { user: ApiUser; onUserChan
   return (
     <View style={{ maxWidth: 720, width: '100%', gap: 16 }}>
       <Profile user={user} onSaved={onUserChanged} />
+      {user.hasPage && hasRole(user, 'coach') && <CoachPageContact user={user} onSaved={onUserChanged} />}
       <TimeZone user={user} onSaved={onUserChanged} />
       {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
       {canAddGuardian(user) && <Guardians user={user} />}

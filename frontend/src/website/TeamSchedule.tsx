@@ -408,7 +408,6 @@ export function TeamSchedule({
     // Answers close when it starts.
     const started = momentOf(e.date, e.start, e.timezone) <= Date.now();
     const upcoming = !(single ? over : past) && !e.canceled && !schedule!.archived;
-    const { going, maybe, not_going: notGoing, none } = e.counts;
     const name = (
       <Text style={{ color: t.heading, fontWeight: '700', fontSize: single ? 22 : 16, textDecorationLine: e.canceled ? 'line-through' : 'none' }}>
         {teamEventName(e)}
@@ -485,9 +484,9 @@ export function TeamSchedule({
                 ))}
             </View>
           ))}
-        {!e.canceled && (
+        {!e.canceled && e.counts && (
           <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
-            {going} going · {maybe} maybe · {notGoing} can't go · {none} no answer
+            {e.counts.going} going · {e.counts.maybe} maybe · {e.counts.not_going} can't go · {e.counts.none} no answer
           </Text>
         )}
 

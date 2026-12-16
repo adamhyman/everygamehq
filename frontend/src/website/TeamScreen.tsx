@@ -1,15 +1,18 @@
 // A team's page, /team/<id>: where it plays, who runs it and how to reach them, and its roster. For its coaches,
 // players, and families, and its league's admins; coaches and admins also see how to reach each player's family.
+// Anyone else, logged in or not, sees its public page if it has one: where it plays, its coaches, and if chosen, its
+// schedule, but never its players.
 // A coach's own team's head coaches also change its coaches, invite players, and see its league applications here,
 // and its coaches and team manager have a Settings tab (see TeamSettings); families answer its invites and can take
 // their own player off it.
 // Also the Teams section, listing the teams you play on, your children play on, or you help run, where coaches make
 // their own teams.
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
+import { AuthScreen } from './AuthScreen';
 import { LeaguesYouRun } from './LeagueScreen';
 import { OrganizationsYouRun } from './OrganizationManageScreen';
 import { Avatar, GroupPhoto } from './ProfilePhoto';
@@ -30,6 +33,7 @@ import {
   teamRoleLabel,
   type ApiUser,
   type MyTeam,
+  type PublicTeamPage,
   type TeamApplication,
   type TeamPage,
   type TeamRole,
@@ -46,9 +50,92 @@ const whereItPlays = (team: Pick<TeamPage, 'league' | 'season' | 'division'>) =>
 const applicationStatus = (a: TeamApplication) =>
   ({ pending: 'Waiting for an answer', approved: 'Approved', declined: 'Declined', withdrawn: 'Withdrawn' })[a.status];
 
-export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => void }) {
+const reach = (c: { email?: string | null; phone?: string | null }) => [c.email, c.phone].filter(Boolean).join(' · ');
+
+// The team's coaches and manager, with links to their coach pages, and on the team's own page, how to reach them.
+// after is anything to put at the end of a coach's row, like a button.
+function CoachRows({ staff, goTo, after }: { staff: TeamPage['staff']; goTo: (path: string) => void; after?: (s: TeamPage['staff'][number]) => ReactNode }) {
   const { t } = useTheme();
-  const [team, setTeam] = useState<TeamPage | null>(null);
+  return (
+    <>
+      {staff.length === 0 && <Text style={{ color: t.muted }}>No coaches yet.</Text>}
+      {staff.map((s) => (
+        <View key={s.id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+          <Avatar user={s.user} photo={s.photo} size={44} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={{ color: t.heading, fontWeight: '700' }}>
+              {/* A link to their coach page, when they have one. */}
+              {s.user.username && hasRole(s.user, 'coach') ? (
+                <Text style={{ color: t.accent }} accessibilityRole="link" onPress={() => goTo(`/coach/${s.user.username}`)}>
+                  {fullName(s.user)}
+                </Text>
+              ) : (
+                fullName(s.user)
+              )}{' '}
+              <Text style={{ color: t.mutedStrong, fontWeight: '400' }}>· {teamRoleLabel(s.role)}</Text>
+            </Text>
+            {!!reach(s) && <Text selectable style={{ color: t.mutedStrong }}>{reach(s)}</Text>}
+          </View>
+          {after?.(s)}
+        </View>
+      ))}
+    </>
+  );
+}
+
+// The top of a team's page: its photo, name, sport, and where it plays.
+function TeamHeading({ team, goTo }: { team: TeamPage | PublicTeamPage; goTo: (path: string) => void }) {
+  const { t } = useTheme();
+  const line = { color: t.mutedStrong, marginTop: 4, lineHeight: 20 };
+  return (
+    <>
+      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{team.name}</Text>
+      <Text style={line}>
+        {SPORTS[team.sport].name}
+        {whereItPlays(team) ? ` · ${whereItPlays(team)}` : ''}
+        {team.playsIn?.length ? ` · Plays in ${team.playsIn.map((a) => `${a.league.name} ${a.season} (${a.division})`).join(', ')}` : ''}
+      </Text>
+      {team.league && (
+        <Text style={[line, { color: t.accent }]} accessibilityRole="link" onPress={() => goTo(leaguePath(team.league!.slug))}>
+          See the league
+        </Text>
+      )}
+    </>
+  );
+}
+
+// A team's public page, for anyone not on it: where it plays, its coaches, and if its coaches chose, its schedule.
+function PublicTeam({ team, goTo }: { team: PublicTeamPage; goTo: (path: string) => void }) {
+  return (
+    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
+      <Card>
+        <GroupPhoto photo={team.photo} name={team.name} canChange={false} />
+        <TeamHeading team={team} goTo={goTo} />
+      </Card>
+      {/* Without goTo, its events don't link to their own pages, which are only for the team. */}
+      {team.publicSchedule !== 'hidden' && <TeamSchedule teamId={team.id} />}
+      <Card title="Coaches">
+        <CoachRows staff={team.staff} goTo={goTo} />
+      </Card>
+    </View>
+  );
+}
+
+export function TeamScreen({
+  id,
+  user,
+  onSignedIn,
+  goTo,
+}: {
+  id: number;
+  user: ApiUser | null;
+  onSignedIn: (user: ApiUser) => void;
+  goTo: (path: string) => void;
+}) {
+  const { t } = useTheme();
+  const [page, setPage] = useState<TeamPage | PublicTeamPage | null>(null);
+  const team = page && !('publicView' in page) ? page : null;
+  const setTeam = (next: TeamPage) => setPage(next);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -59,7 +146,7 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
   const [playerIdentifier, setPlayerIdentifier] = useState('');
   const [invitable, setInvitable] = useState<{ id: number; name: string }[]>([]);
 
-  const load = () => api.team(id).then(setTeam, (e) => setError(errorText(e)));
+  const load = () => api.team(id).then(setPage, (e) => setError(errorText(e)));
   useEffect(() => {
     load();
   }, [id]);
@@ -90,19 +177,23 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
   };
 
   useEffect(() => {
-    if (team && typeof document !== 'undefined') document.title = team.name;
-  }, [team]);
+    if (page && typeof document !== 'undefined') document.title = page.name;
+  }, [page]);
 
+  if (page && 'publicView' in page) return <PublicTeam team={page} goTo={goTo} />;
   if (!team) {
     return (
-      <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center' }}>
+      <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
         <Card title="Team">{error ? <Message text={error} /> : <ActivityIndicator />}</Card>
+        {/* A team without a public page may be one they're on, once they log in. */}
+        {error && !user && <AuthScreen onSignedIn={onSignedIn} intro="If you're on this team, log in to see it." />}
       </View>
     );
   }
 
-  // A coach's own team's coaches and team manager change its name, where it plays, and its photo in its Settings tab.
-  const hasSettings = !!team.independent && team.youRunIt;
+  // A coach's own team's coaches and team manager change its name, where it plays, its photo, and its public page in its
+  // Settings tab. A league's team's admins choose its photo and public page there.
+  const hasSettings = team.independent ? team.youRunIt : team.youManage;
   const settings = hasSettings && tab === 'settings';
 
   const takeOff = async (m: TeamPage['roster'][number]) => {
@@ -129,9 +220,7 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
     run(`app-${a.id}`, () => api.withdrawApplication(a.id), 'Withdrawn.');
   };
 
-  const line = { color: t.mutedStrong, marginTop: 4, lineHeight: 20 };
   const row = { paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid, gap: 2 };
-  const reach = (c: { email?: string | null; phone?: string | null }) => [c.email, c.phone].filter(Boolean).join(' · ');
 
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
@@ -145,12 +234,7 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
             remove={() => api.removeTeamPhoto(team.id)}
           />
         )}
-        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{team.name}</Text>
-        <Text style={line}>
-          {SPORTS[team.sport].name}
-          {whereItPlays(team) ? ` · ${whereItPlays(team)}` : ''}
-          {team.playsIn?.length ? ` · Plays in ${team.playsIn.map((a) => `${a.league.name} ${a.season} (${a.division})`).join(', ')}` : ''}
-        </Text>
+        <TeamHeading team={team} goTo={goTo} />
         {hasSettings && (
           <View style={{ marginTop: 12 }}>
             <Choice
@@ -167,11 +251,6 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
           <View style={{ marginTop: 12 }}>
             <Message text={note.text} kind={note.kind} />
           </View>
-        )}
-        {team.league && (
-          <Text style={[line, { color: t.accent }]} accessibilityRole="link" onPress={() => goTo(leaguePath(team.league!.slug))}>
-            See the league
-          </Text>
         )}
         {!team.announced && (
           <View style={{ marginTop: 12 }}>
@@ -192,32 +271,16 @@ export function TeamScreen({ id, goTo }: { id: number; goTo: (path: string) => v
 
       {!settings && (
         <>
-          {team.announced && <TeamSchedule teamId={team.id} zoneInSettings={hasSettings} goTo={goTo} />}
+          {team.announced && <TeamSchedule teamId={team.id} zoneInSettings={hasSettings && !!team.independent} goTo={goTo} />}
 
           <Card title="Coaches">
-            {team.staff.length === 0 && <Text style={{ color: t.muted }}>No coaches yet.</Text>}
-            {team.staff.map((s) => (
-              <View key={s.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
-                <Avatar user={s.user} photo={s.photo} size={44} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={{ color: t.heading, fontWeight: '700' }}>
-                    {/* A link to their coach page, when they have one. */}
-                    {s.user.username && hasRole(s.user, 'coach') ? (
-                      <Text style={{ color: t.accent }} accessibilityRole="link" onPress={() => goTo(`/coach/${s.user.username}`)}>
-                        {fullName(s.user)}
-                      </Text>
-                    ) : (
-                      fullName(s.user)
-                    )}{' '}
-                    <Text style={{ color: t.mutedStrong, fontWeight: '400' }}>· {teamRoleLabel(s.role)}</Text>
-                  </Text>
-                  {!!reach(s) && <Text selectable style={{ color: t.mutedStrong }}>{reach(s)}</Text>}
-                </View>
-                {ownTeam && (
-                  <Button label="Remove" kind="secondary" onPress={() => run(`staff-${s.id}`, () => api.removeOwnTeamStaff(s.id))} busy={busy === `staff-${s.id}`} />
-                )}
-              </View>
-            ))}
+            <CoachRows
+              staff={team.staff}
+              goTo={goTo}
+              after={(s) =>
+                ownTeam && <Button label="Remove" kind="secondary" onPress={() => run(`staff-${s.id}`, () => api.removeOwnTeamStaff(s.id))} busy={busy === `staff-${s.id}`} />
+              }
+            />
             {ownTeam &&
               (addingCoach ? (
                 <View style={{ marginTop: 12 }}>

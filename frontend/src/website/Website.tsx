@@ -259,6 +259,9 @@ export default function Website() {
   else if (league && !league.manage) page = <LeagueScreen key={league.slug} slug={league.slug} user={user} onSignedIn={setUser} goTo={goTo} />;
   else if (league && user) page = <LeagueManageScreen key={league.slug} slug={league.slug} goTo={goTo} />;
   else if (league) page = <AuthScreen onSignedIn={setUser} intro="Log in to manage your league." />;
+  // A team's page, or its public page for anyone not on it, logged in or not. Logging in loads it again.
+  else if (teamId !== null)
+    page = <TeamScreen key={`${teamId}-${user?.id}`} id={teamId} user={user} onSignedIn={setUser} goTo={goTo} />;
   else if (eventKey !== null) page = <EventScreen key={eventKey} eventKey={eventKey} user={user} onSignedIn={setUser} goTo={goTo} />;
   else if (inviteToken) page = <InviteScreen token={inviteToken} user={user} onSignedIn={setUser} onDone={inviteDone} />;
   else if (!user) {
@@ -281,7 +284,6 @@ export default function Website() {
   else if (view === 'photos') page = <PhotosScreen key={user.id} user={user} />;
   else if (view === 'practice') page = <PracticeScreen key={user.id} user={user} />;
   else if (view === 'schedule' && hasSchedule(user)) page = <ScheduleScreen key={user.id} user={user} onUserChanged={setUser} goTo={goTo} />;
-  else if (teamId !== null) page = <TeamScreen key={teamId} id={teamId} goTo={goTo} />;
   else if (teamEventId !== null) page = <TeamEventScreen key={teamEventId} id={teamEventId} goTo={goTo} />;
   else if (view === 'teams') page = <TeamsScreen key={user.id} user={user} goTo={goTo} />;
   else page = <HomeScreen key={user.id} user={user} unread={unread} onUnreadChanged={onUnreadChanged} open={show} goTo={goTo} />;

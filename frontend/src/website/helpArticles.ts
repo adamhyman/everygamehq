@@ -332,6 +332,13 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         p: 'The team\'s **Settings** tab has its name, where it plays, and its photo. Photos and videos that families add to the team\'s page wait for a coach to choose **Approve** before the team sees them.',
       },
+      { h: 'A public page for the team' },
+      {
+        p: 'Only the team sees its page, unless you give it a public page. In **Settings**, under **Public page**, choose **On** and **Save**. Then anyone with the team\'s link, even without an account, sees its name, photo, where it plays, and its coaches. They never see its players or their families, its photos and videos, or how to reach the coaches.',
+      },
+      {
+        p: 'Under **Schedule on the public page**, choose **Hidden**, **Days and times**, or **Days, times, and places** (with addresses). Notes and who\'s coming are only for the team. For a league\'s team, the league\'s admins choose this in the team\'s **Settings**.',
+      },
     ],
   },
   {
@@ -442,6 +449,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
     body: [
       {
         p: 'Pick a username on your **Account** page, under **Profile**, and you get your own page: everygamehq.com/player/your-username for players, or /coach/your-username for coaches. It shows photos and videos you\'re tagged in, and a coach\'s upcoming events. Share it so people can find you. Public pages are only for people 18 and over.',
+      },
+      {
+        p: 'Coaches can also show their email and phone number on their coach page. On your **Account** page, under **On your coach page**, check **Show my email** or **Show my phone number**. Only people who are logged in see them.',
       },
     ],
   },

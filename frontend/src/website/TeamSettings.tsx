@@ -1,12 +1,83 @@
-// A coach's own team's Settings tab, for its coaches and team manager: its name, where it plays, and its photo. Its
-// head coaches can also archive it (nothing about it changes until they unarchive it) or remove it.
+// A team's Settings tab. A coach's own team's coaches and team manager change its name, where it plays, its photo, and
+// its public page; its head coaches can also archive it (nothing about it changes until they unarchive it) or remove
+// it. A league's team's admins change its photo and its public page.
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import { GroupPhoto } from './ProfilePhoto';
-import { api, ApiError, type TeamPage } from './api';
-import { Button, Card, confirm, Field, Message, TimeZoneField } from './ui';
+import { api, ApiError, teamPath, type PublicSchedule, type TeamPage } from './api';
+import { Button, Card, Choice, confirm, Field, Message, TimeZoneField } from './ui';
+
+const SCHEDULE_OPTIONS: { key: PublicSchedule; label: string }[] = [
+  { key: 'hidden', label: 'Hidden' },
+  { key: 'times', label: 'Days and times' },
+  { key: 'places', label: 'Days, times, and places' },
+];
+
+// Whether anyone with the link sees the team's public page, and how much of its schedule it shows.
+function PublicPage({ team, onChanged }: { team: TeamPage; onChanged: (team: TeamPage) => void }) {
+  const { t } = useTheme();
+  const [on, setOn] = useState(team.publicPage);
+  const [schedule, setSchedule] = useState(team.publicSchedule);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
+  const changed = on !== team.publicPage || schedule !== team.publicSchedule;
+  const link = `${typeof window === 'undefined' ? '' : window.location.origin}${teamPath(team.id)}`;
+
+  const save = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      onChanged(await api.setTeamPublic(team.id, { publicPage: on, publicSchedule: schedule }));
+      setNote({ text: 'Saved.', kind: 'success' });
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const hint = { color: t.muted, fontSize: 13, marginBottom: 12, lineHeight: 18 };
+  return (
+    <Card title="Public page">
+      <Text style={hint}>
+        Anyone with the team's link, even without an account, can see its name, photo, where it plays, and its coaches,
+        but never its players or their families, its photos and videos, or how to reach the coaches.
+      </Text>
+      <Choice
+        options={[
+          { key: 'off' as const, label: 'Off' },
+          { key: 'on' as const, label: 'On' },
+        ]}
+        value={on ? 'on' : 'off'}
+        onChange={(v) => setOn(v === 'on')}
+      />
+      {on && (
+        <>
+          <Text style={{ color: t.heading, fontWeight: '700', marginTop: 4, marginBottom: 6 }}>Schedule on the public page</Text>
+          <Choice options={SCHEDULE_OPTIONS} value={schedule} onChange={setSchedule} />
+          <Text style={hint}>
+            {schedule === 'places'
+              ? 'Shows when and where its practices and games are, with their addresses.'
+              : schedule === 'times'
+                ? 'Shows the days and times of its practices and games, but not where they are.'
+                : 'The schedule is only for the team.'}{' '}
+            Notes and who's coming are only for the team.
+          </Text>
+          {team.league && !team.announced && <Text style={hint}>It goes public once the team is announced.</Text>}
+          {team.publicPage && (
+            <Text selectable style={[hint, { color: t.mutedStrong }]}>
+              The link: {link}
+            </Text>
+          )}
+        </>
+      )}
+      <Message text={note?.text ?? null} kind={note?.kind} />
+      <Button label="Save" onPress={save} busy={busy} disabled={!changed} />
+    </Card>
+  );
+}
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -82,13 +153,15 @@ export function TeamSettings({ team, onChanged, onRemoved }: { team: TeamPage; o
 
   return (
     <>
-      <Card title="Team">
-        <Field label="Team name" value={name} onChangeText={setName} maxLength={60} />
-        <TimeZoneField label="Where the team plays" value={zone} onChange={setZone} />
-        <Text style={hint}>Events you add are in this time zone, unless you put one somewhere else. Changing it doesn't move events already on the schedule.</Text>
-        <Message text={note?.text ?? null} kind={note?.kind} />
-        <Button label="Save" onPress={save} busy={busy === 'save'} disabled={!changed || !name.trim()} />
-      </Card>
+      {team.independent && (
+        <Card title="Team">
+          <Field label="Team name" value={name} onChangeText={setName} maxLength={60} />
+          <TimeZoneField label="Where the team plays" value={zone} onChange={setZone} />
+          <Text style={hint}>Events you add are in this time zone, unless you put one somewhere else. Changing it doesn't move events already on the schedule.</Text>
+          <Message text={note?.text ?? null} kind={note?.kind} />
+          <Button label="Save" onPress={save} busy={busy === 'save'} disabled={!changed || !name.trim()} />
+        </Card>
+      )}
 
       <Card title="Photo">
         <Text style={[hint, { marginTop: 0 }]}>Shown at the top of the team's page.</Text>
@@ -109,7 +182,9 @@ export function TeamSettings({ team, onChanged, onRemoved }: { team: TeamPage; o
         />
       </Card>
 
-      {team.youManage && (
+      <PublicPage team={team} onChanged={onChanged} />
+
+      {team.independent && team.youManage && (
         <Card title="Archive or remove">
           <Text style={[hint, { marginTop: 0 }]}>
             Archive the team when it's done, like after its last season. Everyone who could see it still can, but nobody

@@ -8,7 +8,9 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.exceptions import NotAuthenticated
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from accounts.approvals import ask_about_event, end_event_asks
@@ -21,7 +23,7 @@ from scheduling.times import MAX_EVENT_DAYS, check_event_times, past as ended, u
 from scheduling.views import change_series_end, coach_event_json, parse_date, text_field
 
 from .models import Team, TeamEvent, TeamEventRsvp
-from .views import archived, can_see, error, family_and_self, manages
+from .views import archived, can_see, error, family_and_self, manages, sees
 
 # What's sent with a team's schedule: its upcoming events, or its most recent past ones.
 MAX_LISTED = 100
@@ -190,18 +192,63 @@ def find_team(request, team_id):
     return found, None
 
 
+def public_event_json(event, places):
+    """An event as a team's public page shows it: when, and with places, where. Never its notes or who's coming."""
+    return {
+        'id': event.id,
+        'kind': event.kind,
+        'title': event.title,
+        'date': event.date.isoformat(),
+        'start': event.start,
+        'end': event.end,
+        'timezone': event.zone(),
+        'arrive': event.arrive,
+        'locationName': event.location_name if places else '',
+        'address': event.address if places else '',
+        'opponent': event.opponent,
+        'homeAway': event.home_away or None,
+        'notes': '',
+        'canceled': event.canceled,
+        'series': event.series.to_json() if event.series else None,
+        'yours': [],
+    }
+
+
+def public_schedule_json(team, past=False):
+    """The team's schedule as its public page shows it (see Team.public_schedule)."""
+    events = team.events.select_related('series')
+    events = ended(events.order_by('-date', '-start'), MAX_LISTED) if past else upcoming(events, MAX_LISTED)
+    places = team.public_schedule == Team.PublicSchedule.PLACES
+    return {
+        'youSchedule': False,
+        'archived': team.archived_at is not None,
+        'timezone': team.timezone,
+        'events': [public_event_json(e, places) for e in events],
+    }
+
+
 @api_view(['GET', 'POST'])
+@permission_classes([AllowAny])
 def team_events(request, team_id):
     """GET: the team's upcoming events, soonest first (?past=1: its past ones, latest first), for anyone who sees the
     team. POST, for whoever keeps its schedule, adds one: {kind (practice, game, or other), title (needed for other),
     date, start, end (minutes after midnight), arrive, locationName, address, opponent and homeAway (games), notes,
     repeat}. repeat {every: day or week, weekdays: [0-6, Monday first], until} adds it every day, or every week on
-    those weekdays, through that date, as a series. The team is told once."""
+    those weekdays, through that date, as a series. The team is told once. Anyone else, logged in or not, gets the
+    schedule its public page shows, if it shows one."""
+    past = request.query_params.get('past') == '1'
+    if request.method == 'GET':
+        found = Team.objects.select_related('league', 'division').filter(pk=team_id).first()
+        if found is not None and sees(request.user, found):
+            return Response(schedule_json(found, request.user, past=past))
+        if found is not None and found.is_public() and found.public_schedule != Team.PublicSchedule.HIDDEN:
+            return Response(public_schedule_json(found, past=past))
+        return error('No such team.', status.HTTP_404_NOT_FOUND)
+    if not request.user.is_authenticated:
+        raise NotAuthenticated()
     found, refused = find_team(request, team_id)
     if refused:
         return refused
-    if request.method == 'GET':
-        return Response(schedule_json(found, request.user, past=request.query_params.get('past') == '1'))
     if not schedules(request.user, found):
         return error("Only the team's coaches and manager can change its schedule.", status.HTTP_403_FORBIDDEN)
     if refused := archived(found):

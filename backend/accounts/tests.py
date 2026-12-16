@@ -1328,6 +1328,27 @@ class ProfilePageAndCoachRequestTests(TestCase):
         self.assertEqual(self.page('coach', 'nobody').status_code, 404)
         self.assertEqual(self.page('referee', 'coachpat').status_code, 404)
 
+    def test_coaches_choose_to_show_their_email_and_phone_to_people_logged_in(self):
+        self.coach.phone = '+15551234567'
+        self.coach.save()
+        page = self.page('coach', 'coachpat', self.parent).data
+        self.assertNotIn('email', page)
+        self.assertNotIn('phone', page)
+        res = client_for(self.coach).put('/api/auth/me/', {'coachPageEmail': True}, format='json')
+        self.assertEqual((res.data['coachPageEmail'], res.data['coachPagePhone']), (True, False))
+        page = self.page('coach', 'coachpat', self.parent).data
+        self.assertEqual(page['email'], 'coach@example.com')
+        self.assertNotIn('phone', page)
+        client_for(self.coach).put('/api/auth/me/', {'coachPagePhone': True}, format='json')
+        self.assertEqual(self.page('coach', 'coachpat', self.parent).data['phone'], '+15551234567')
+        # Nobody who isn't logged in sees them.
+        page = self.page('coach', 'coachpat').data
+        self.assertNotIn('email', page)
+        self.assertNotIn('phone', page)
+        # Only coaches have a coach page to show them on.
+        self.assertEqual(client_for(self.parent).put('/api/auth/me/', {'coachPageEmail': True}, format='json').status_code, 403)
+        self.assertEqual(client_for(self.coach).put('/api/auth/me/', {'coachPageEmail': 'yes'}, format='json').status_code, 400)
+
     def test_only_adults_of_18_or_over_have_pages(self):
         # A youth has none, and it looks just like a username nobody has.
         self.assertEqual(self.page('player', 'kidlee').data, self.page('player', 'nobody-here').data)

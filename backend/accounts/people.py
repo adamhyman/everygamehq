@@ -48,7 +48,8 @@ def coaches(coach, youth):
 def profile_page(request, role, username):
     """GET /api/people/player/<username>/ or /api/people/coach/<username>/: what that page shows. Anyone can see
     it, but only adults of 18 or over have one (see User.has_public_page). Both show photos and videos they're tagged in as that role. A coach's page lists their upcoming events, and
-    for a logged-in parent, their children and whether this coach coaches them or has been asked to."""
+    for a logged-in parent, their children and whether this coach coaches them or has been asked to. Logged-in
+    visitors also see a coach's email and phone number, if the coach chose to show them."""
     if role not in ('player', 'coach'):
         return error('No such page.', status.HTTP_404_NOT_FOUND)
     person = User.objects.filter(username=username.lower(), is_active=True).first()
@@ -78,6 +79,11 @@ def profile_page(request, role, username):
     # Their own, and organizations' events they work.
     events = CoachEvent.objects.filter(CoachEvent.worked_by(person), canceled_at__isnull=True).select_related('location', 'organization')
     data['events'] = [e.to_json() for e in upcoming(events, COACH_PAGE_EVENTS)]
+    if viewer.is_authenticated:
+        if person.coach_page_email and person.email:
+            data['email'] = person.email
+        if person.coach_page_phone and person.phone:
+            data['phone'] = person.phone
     if viewer.is_authenticated and viewer.is_parent and viewer != person:
         pending = {
             r.youth_id: r.id

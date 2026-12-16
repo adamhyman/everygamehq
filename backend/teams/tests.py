@@ -74,6 +74,22 @@ class TeamTests(TestCase):
         res = client_for(user or self.admin).get(f'/api/teams/{team.id}/')
         return [m['player']['firstName'] for m in res.data['roster']] if res.status_code == 200 else res.status_code
 
+    def test_a_leagues_team_is_public_only_if_its_admins_choose_once_announced(self):
+        team = self.make_team('Hawks')
+        TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
+        anyone = APIClient()
+        # Its coaches can't choose; the league's admins can, but it waits for the team to be announced.
+        res = client_for(self.coach).put(f'/api/teams/{team.id}/public/', {'publicPage': True, 'publicSchedule': 'times'}, format='json')
+        self.assertEqual(res.status_code, 404)
+        res = self.admin_client.put(f'/api/teams/{team.id}/public/', {'publicPage': True, 'publicSchedule': 'times'}, format='json')
+        self.assertEqual(res.data['publicPage'], True)
+        self.assertEqual(anyone.get(f'/api/teams/{team.id}/').status_code, 404)
+        self.announce()
+        page = anyone.get(f'/api/teams/{team.id}/').data
+        self.assertEqual((page['publicView'], page['league']['slug'], page['division']), (True, 'westside', 'U12'))
+        res = client_for(self.coach).put(f'/api/teams/{team.id}/public/', {'publicPage': False, 'publicSchedule': 'times'}, format='json')
+        self.assertEqual(res.status_code, 403)
+
     def test_drafts_are_only_seen_by_admins_until_announced(self):
         blue = self.make_team('Blue')
         self.admin_client.post(f'/api/teams/{blue.id}/staff/', {'identifier': 'pat@example.com', 'role': 'head_coach'}, format='json')

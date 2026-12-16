@@ -1,6 +1,7 @@
 // Someone's own page: /player/<username> or /coach/<username>. Anyone can see it, with photos and videos they're
 // tagged in as that role. On a coach's page, a parent can ask the coach to coach their child; the coach answers on
-// their Notifications page. A coach adds photos and videos to their own page from it.
+// their Notifications page. A coach adds photos and videos to their own page from it. People logged in also see a
+// coach's email and phone number, if the coach chose to show them on their Account page.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -112,7 +113,17 @@ export function PersonScreen({
             {role === 'coach' ? 'Coaches' : 'Plays'} {sportsLabel(person.sports)}
           </Text>
         )}
+        {(page.email || page.phone) && (
+          <Text selectable style={[line, { color: t.text }]}>
+            {[page.email, page.phone].filter(Boolean).join(' · ')}
+          </Text>
+        )}
         {isMe && <Text style={[line, { color: t.muted }]}>This is your page. Share its address so people can find you.</Text>}
+        {isMe && role === 'coach' && (
+          <Text style={[line, { color: t.muted }]}>
+            You can show your email and phone number here, to people who are logged in, from your Account page.
+          </Text>
+        )}
         {page.yourLink && <Text style={[line, { color: t.text, fontWeight: '600' }]}>{yourLinkText(page.yourLink)}</Text>}
         <View style={{ marginTop: 12 }}>
           <Message text={error} />

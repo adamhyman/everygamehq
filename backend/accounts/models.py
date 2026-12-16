@@ -171,6 +171,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     # The colors they picked for their calendar, like {"light": {"event": "#1971c2"}, "dark": {...}}. Anything left out
     # uses the usual color. See accounts/profiles.py:parse_calendar_colors.
     calendar_colors = models.JSONField(default=dict, blank=True)
+    # Whether a coach's page (/coach/<username>) shows their email and phone number to people who are logged in.
+    # Nobody who isn't logged in sees them.
+    coach_page_email = models.BooleanField(default=False)
+    coach_page_phone = models.BooleanField(default=False)
 
     objects = UserManager()
 
@@ -277,6 +281,9 @@ class User(AbstractBaseUser, PermissionsMixin):
             'birthDate': self.birth_date.isoformat() if self.birth_date else None,
             'timezone': self.timezone or None,
             'calendarColors': self.calendar_colors,
+            # Whether their coach page shows their email and phone number to people who are logged in.
+            'coachPageEmail': self.coach_page_email,
+            'coachPagePhone': self.coach_page_phone,
             'betaFeatures': self.beta_features,
             'leaguesRun': [{'slug': l.slug, 'name': l.name} for l in League.objects.filter(League.run_by(self)).distinct()],
             'organizationsRun': [

@@ -60,6 +60,9 @@ export type ApiUser = {
   timezone?: string | null;
   // Only on your own account: the colors you picked for your calendar.
   calendarColors?: CalendarColors;
+  // Your own account, as a coach: whether your coach page shows your email and phone number to people logged in.
+  coachPageEmail?: boolean;
+  coachPagePhone?: boolean;
   // Only on your own account: the leagues you run, as one of their admins or their organization's.
   leaguesRun?: { slug: string; name: string }[];
   // Only on your own account: the organizations you're an admin of.
@@ -248,6 +251,9 @@ export type ProfilePage = {
   photos: Media[];
   // Coach pages, for a logged-in parent: their children, whether this coach coaches them, and any request waiting.
   children?: { id: number; name: string; coached: boolean; requestId: number | null }[];
+  // Coach pages, for people logged in: how to reach them, if they chose to show it.
+  email?: string;
+  phone?: string;
 };
 
 export type CoachRequest = {
@@ -774,6 +780,22 @@ export type TeamPage = {
   playsIn?: TeamApplication[];
   invites?: TeamInvite[];
   applications?: TeamApplication[];
+  // Whether anyone with the link sees its public page, and how much of its schedule that shows.
+  publicPage: boolean;
+  publicSchedule: PublicSchedule;
+};
+
+// How much of a team's schedule its public page shows: none, days and times, or where too.
+export type PublicSchedule = 'hidden' | 'times' | 'places';
+
+// A team's public page, for anyone with the link who isn't on it: where it plays and its coaches, never its players.
+export type PublicTeamPage = Pick<TeamPage, 'id' | 'name' | 'photo' | 'sport' | 'league' | 'season' | 'division'> & {
+  publicView: true;
+  archived: boolean;
+  playsIn: Pick<TeamApplication, 'league' | 'season' | 'division'>[];
+  // Without how to reach them.
+  staff: (TeamStaff & { photo: string | null })[];
+  publicSchedule: PublicSchedule;
 };
 
 // A coach asking a player to join their own team. A youth's family, or an adult player, answers.
@@ -825,7 +847,8 @@ export type TeamEvent = {
   canceled: boolean;
   // The series it was added in, to repeat.
   series: EventSeries | null;
-  counts: Record<RsvpAnswer | 'none', number>;
+  // Left out on a team's public page.
+  counts?: Record<RsvpAnswer | 'none', number>;
   // Your players on the team and their answers. askParent: it's you, and your parents answer for you. asked: what
   // you asked them to answer, while you wait.
   yours: { player: ApiUser; answer: RsvpAnswer | null; askParent: boolean; asked: RsvpAnswer | null }[];
@@ -837,7 +860,11 @@ export type TeamEvent = {
 export type CoachingDay = {
   date: string | null;
   events: CoachEvent[];
-  teamEvents: (TeamEvent & { answers: { player: ApiUser; answer: RsvpAnswer | null }[]; team: { id: number; name: string } })[];
+  teamEvents: (TeamEvent & {
+    counts: Record<RsvpAnswer | 'none', number>;
+    answers: { player: ApiUser; answer: RsvpAnswer | null }[];
+    team: { id: number; name: string };
+  })[];
 };
 export type Place = { name: string; address: string };
 // timezone is where the team plays. places: for whoever keeps the schedule, their own coaching locations and places
@@ -1210,6 +1237,7 @@ export const api = {
   me: () => call<ApiUser>('/api/auth/me/'),
   setTimezone: (timezone: string) => call<ApiUser>('/api/auth/me/', { timezone }, 'PUT'),
   setCalendarColors: (calendarColors: CalendarColors) => call<ApiUser>('/api/auth/me/', { calendarColors }, 'PUT'),
+  setCoachPageContact: (shown: { coachPageEmail: boolean; coachPagePhone: boolean }) => call<ApiUser>('/api/auth/me/', shown, 'PUT'),
   // Once, on an adult account made before everyone was asked for a date of birth.
   setBirthDate: (birthDate: string) => call<ApiUser>('/api/auth/me/', { birthDate }, 'PUT'),
   // Your profile picture as a data URI, or null. With a userId, a youth player's you coach or parent.
@@ -1307,7 +1335,10 @@ export const api = {
   removeTeamStaff: (id: number) => call<Board>(`/api/team-staff/${id}/`, undefined, 'DELETE'),
   placePlayer: (registrationId: number, teamId: number | null) => call<Board>(`/api/registrations/${registrationId}/placement/`, { teamId }, 'PUT'),
   announceDivision: (divisionId: number) => call<Board & { announced: number }>(`/api/divisions/${divisionId}/announce/`, {}),
-  team: (id: number) => call<TeamPage>(`/api/teams/${id}/`),
+  // The team's page, or its public page for anyone not on it, if it has one.
+  team: (id: number) => call<TeamPage | PublicTeamPage>(`/api/teams/${id}/`),
+  setTeamPublic: (id: number, settings: { publicPage: boolean; publicSchedule: PublicSchedule }) =>
+    call<TeamPage>(`/api/teams/${id}/public/`, settings, 'PUT'),
   setTeamPhoto: (id: number, photo: FormData) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, photo, 'PUT'),
   removeTeamPhoto: (id: number) => call<{ photo: string | null }>(`/api/teams/${id}/photo/`, undefined, 'DELETE'),
   myTeams: () => call<MyTeam[]>('/api/teams/'),

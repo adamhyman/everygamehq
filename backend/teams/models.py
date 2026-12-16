@@ -34,10 +34,25 @@ class Team(models.Model):
     # For a coach's own team: when its head coaches archived it, like after its last season. Everyone who could see
     # it still can, but nothing about it changes, and its events leave calendars, until they unarchive it.
     archived_at = models.DateTimeField(null=True, blank=True)
+    # Whether anyone with the link sees a public page for it: its name, photo, where it plays, and its coaches, never
+    # its players. A league's team's only once it's announced. Chosen by whoever changes its settings.
+    public_page = models.BooleanField(default=False)
+
+    class PublicSchedule(models.TextChoices):
+        HIDDEN = 'hidden', 'Hidden'
+        TIMES = 'times', 'Days and times'
+        PLACES = 'places', 'Days, times, and places'
+
+    # How much of its schedule its public page shows. Notes and who's coming are never shown.
+    public_schedule = models.CharField(max_length=10, choices=PublicSchedule.choices, default=PublicSchedule.HIDDEN)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['name', 'id']
+
+    def is_public(self):
+        """Whether anyone with the link sees its public page."""
+        return self.public_page and (self.league_id is None or self.announced_at is not None)
 
     def __str__(self):
         return self.name
