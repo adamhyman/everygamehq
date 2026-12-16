@@ -141,6 +141,11 @@ class CoachEvent(EventTimes, models.Model):
     # Ages allowed, on the event's date. Either can be left off.
     min_age = models.PositiveSmallIntegerField(null=True, blank=True)
     max_age = models.PositiveSmallIntegerField(null=True, blank=True)
+    # What it costs each person, in cents (US dollars), to show families; payment happens outside EveryGameHQ. For one
+    # in a series, it's for each date. None shows no price.
+    price = models.PositiveIntegerField(null=True, blank=True)
+    # With a price of 0: whether its page says "Free", rather than nothing.
+    show_free = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     # When the coach canceled it. A canceled event stays on calendars, marked canceled, and takes none of their time.
     canceled_at = models.DateTimeField(null=True, blank=True)
@@ -241,6 +246,9 @@ class CoachEvent(EventTimes, models.Model):
             'reserved': self.reserved,
             'minAge': self.min_age,
             'maxAge': self.max_age,
+            # In cents, for each person (and each date of a series), or null for none shown.
+            'price': self.price,
+            'showFree': self.show_free,
             'taken': taken,
             'available': available,
             'status': 'canceled' if self.canceled else 'full' if available == 0 else 'open',

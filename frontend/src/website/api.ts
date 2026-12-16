@@ -45,8 +45,10 @@ export type ApiUser = {
   emailVerified?: boolean;
   phoneVerified?: boolean;
   claimed?: boolean;
-  // Youth only, as YYYY-MM-DD.
+  // As YYYY-MM-DD: a youth's, and your own. Null on an adult account made before everyone was asked for one.
   birthDate?: string | null;
+  // Whether their /player and /coach pages are shown: only adults of 18 or over have them.
+  hasPage?: boolean;
   // A youth's: whether they sign up for events and RSVP themselves. Only their parents change it.
   canRsvp?: boolean;
   // The sports a player plays, in the order src/sports.ts lists them. Empty unless they have the multisport beta.
@@ -244,8 +246,6 @@ export type ProfilePage = {
   events?: CoachEvent[];
   // Photos and videos they're tagged in as this role, once the tag is accepted. Newest first.
   photos: Media[];
-  // For a logged-in visitor: whether you're friends, or a request between you is waiting. Null if neither.
-  friendship: { id: number; status: 'pending' | 'accepted'; sentByYou: boolean } | null;
   // Coach pages, for a logged-in parent: their children, whether this coach coaches them, and any request waiting.
   children?: { id: number; name: string; coached: boolean; requestId: number | null }[];
 };
@@ -271,17 +271,6 @@ export type GuardianRequest = {
 
 // Matches the server: players younger than this can add a parent or guardian.
 export const GUARDIAN_REQUEST_AGE = 19;
-
-// A friend request, or once accepted, a friendship. A youth's parent answers for them, and approves the youth's
-// own requests before they're sent (fromApproved).
-export type Friendship = {
-  id: number;
-  status: 'pending' | 'accepted' | 'denied' | 'canceled' | 'ended';
-  fromApproved: boolean;
-  from: ApiUser;
-  to: ApiUser;
-  createdAt: number;
-};
 
 export type MediaTag = {
   id: number;
@@ -317,8 +306,6 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 
 // Something to answer, or news about something you asked. Each kind fills in one of the objects.
 // coach_request: a parent asks you to coach their child. coach_request_answered: the coach answered you.
-// friend_request: someone asks you (or your child) to be friends. friend_approval: your child wants to send a
-// friend request. friend_accepted: your (or your child's) request was accepted.
 // media_tag: someone tagged you (or your child) in a photo or video.
 // guardian_request: a player asks you to be their parent or guardian. guardian_request_answered: they answered you.
 // parent_invite: a coach or parent listed your email or phone as a youth's parent's.
@@ -343,9 +330,6 @@ export type AppNotification = {
   kind:
     | 'coach_request'
     | 'coach_request_answered'
-    | 'friend_request'
-    | 'friend_approval'
-    | 'friend_accepted'
     | 'media_tag'
     | 'guardian_request'
     | 'guardian_request_answered'
@@ -386,7 +370,6 @@ export type AppNotification = {
   read: boolean;
   createdAt: number;
   coachRequest: CoachRequest | null;
-  friendship: Friendship | null;
   mediaTag: MediaTag | null;
   guardianRequest: GuardianRequest | null;
   parentInvite: ParentInviteNotice | null;
@@ -444,9 +427,6 @@ export type ParentInviteNotice = {
   invitedBy: ApiUser;
 };
 
-// A friend, as listed on your Account page.
-export type Friend = ApiUser & { friendshipId: number };
-
 // Usernames and event link names, matching the server's rules.
 export const USERNAME_RULES = '3 to 30 letters, numbers, underscores (_), or hyphens (-). No spaces.';
 export const validUsername = (text: string) => /^[a-z0-9_-]{3,30}$/i.test(text);
@@ -457,7 +437,7 @@ export const eventPath = (event: Pick<CoachEvent, 'id' | 'slug'>) => (event.slug
 // Which page someone has, if any: a player page for players and youth, else a coach page for coaches. Both need a
 // username.
 export function pageRoleOf(user: ApiUser): PageRole | null {
-  if (!user.username) return null;
+  if (!user.username || !user.hasPage) return null;
   if (user.type === 'youth' || hasRole(user, 'player')) return 'player';
   return hasRole(user, 'coach') ? 'coach' : null;
 }
@@ -651,6 +631,10 @@ export type Season = {
   divisionMethod: DivisionMethod;
   // The date ages are counted on, when divisions go by age.
   ageCutoff: string | null;
+  // What signing up a player costs, in cents (US dollars); only shown, and paid outside EveryGameHQ. Null shows no
+  // fee, and so does 0 unless showFree says to show "Free".
+  registrationFee: number | null;
+  showFree: boolean;
   registrationOpen: boolean;
   divisions: Division[];
 };
@@ -950,7 +934,17 @@ export type RegistrationNotice = {
 export type LeagueSettings = Partial<Pick<League, 'name' | 'slug' | 'description' | 'membersSee' | 'teamMode' | 'gender' | 'showScores' | 'showStandings'>>;
 export type SeasonFields = Pick<
   Season,
-  'name' | 'startDate' | 'endDate' | 'timezone' | 'registrationOpens' | 'registrationOpensAt' | 'registrationCloses' | 'divisionMethod' | 'ageCutoff'
+  | 'name'
+  | 'startDate'
+  | 'endDate'
+  | 'timezone'
+  | 'registrationOpens'
+  | 'registrationOpensAt'
+  | 'registrationCloses'
+  | 'divisionMethod'
+  | 'ageCutoff'
+  | 'registrationFee'
+  | 'showFree'
 >;
 export type DivisionFields = {
   name: string;
@@ -1053,6 +1047,10 @@ export type CoachEvent = {
   // Ages allowed on the event's date; either can be null.
   minAge: number | null;
   maxAge: number | null;
+  // What each person pays, in cents (US dollars), for each date of a series; only shown, and paid outside
+  // EveryGameHQ. Null shows no price, and so does 0 unless showFree says to show "Free".
+  price: number | null;
+  showFree: boolean;
   taken: number;
   // Spots left; null for no limit.
   available: number | null;
@@ -1093,7 +1091,7 @@ export type CanceledSignup = {
 
 export type EventFields = Pick<
   CoachEvent,
-  'title' | 'slug' | 'description' | 'date' | 'start' | 'end' | 'capacity' | 'reserved' | 'minAge' | 'maxAge'
+  'title' | 'slug' | 'description' | 'date' | 'start' | 'end' | 'capacity' | 'reserved' | 'minAge' | 'maxAge' | 'price' | 'showFree'
 > & { timezone: string | null; travelOk?: boolean; repeat?: Repeat & { signup: EventSeries['signup'] } } &
   // One of the coach's locations, or a new place, which is added to their locations.
   ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport } & Partial<MapPoint> });
@@ -1205,6 +1203,8 @@ export const api = {
   me: () => call<ApiUser>('/api/auth/me/'),
   setTimezone: (timezone: string) => call<ApiUser>('/api/auth/me/', { timezone }, 'PUT'),
   setCalendarColors: (calendarColors: CalendarColors) => call<ApiUser>('/api/auth/me/', { calendarColors }, 'PUT'),
+  // Once, on an adult account made before everyone was asked for a date of birth.
+  setBirthDate: (birthDate: string) => call<ApiUser>('/api/auth/me/', { birthDate }, 'PUT'),
   // Your profile picture as a data URI, or null. With a userId, a youth player's you coach or parent.
   photo: (userId?: number) => call<{ photo: string | null }>(photoPath(userId)),
   // A youth's own new picture waits for a parent: waiting is true, and photo is still their current one.
@@ -1408,12 +1408,6 @@ export const api = {
   notifications: (waiting = false) =>
     call<{ notifications: AppNotification[]; unread: number }>(`/api/notifications/${waiting ? '?waiting=1' : ''}`),
   markNotificationsRead: () => call<void>('/api/notifications/read/', {}),
-  friends: () => call<{ friends: Friend[]; sent: Friendship[] }>('/api/friends/'),
-  // By username, or by id from a person's page.
-  requestFriend: (who: { username: string } | { userId: number }) => call<Friendship>('/api/friends/', who),
-  answerFriend: (id: number, answer: 'accept' | 'deny') => call<Friendship>(`/api/friends/${id}/`, { answer }),
-  // Takes back a request, or unfriends.
-  endFriendship: (id: number) => call<Friendship>(`/api/friends/${id}/`, undefined, 'DELETE'),
   media: () => call<{ uploads: Media[]; tagged: Media[] }>('/api/media/'),
   taggable: () => call<Taggable[]>('/api/media/taggable/'),
   // form has file, caption, and tags (user ids, comma-separated).
@@ -1467,6 +1461,37 @@ export function agesLabel({ minAge, maxAge }: Pick<CoachEvent, 'minAge' | 'maxAg
   if (minAge !== null && maxAge !== null) return `Ages ${minAge} – ${maxAge}`;
   if (minAge !== null) return `Ages ${minAge} and up`;
   return maxAge !== null ? `Ages ${maxAge} and under` : null;
+}
+
+// "$25" or "$25.50", from cents.
+export function money(cents: number) {
+  const dollars = Math.floor(cents / 100).toLocaleString('en-US');
+  return cents % 100 ? `$${dollars}.${String(cents % 100).padStart(2, '0')}` : `$${dollars}`;
+}
+
+// A price as it's typed in a form: "25" or "25.50", or blank for none.
+export const priceText = (cents: number | null) => (cents === null ? '' : money(cents).slice(1).replace(/,/g, ''));
+
+// Cents from a typed price like "25", "$25.50", or "1,200": null when it's blank, NaN when it isn't an amount.
+export function parsePrice(text: string) {
+  const value = text.trim().replace(/^\$/, '').replace(/,/g, '').trim();
+  if (!value) return null;
+  const m = value.match(/^(\d{1,6})(?:\.(\d{1,2}))?$/);
+  if (!m) return NaN;
+  const cents = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0'));
+  return cents <= 10_000_000 ? cents : NaN;
+}
+
+// What something costs: "$25", or "Free" for 0 when it says so. Null when no price is shown.
+export function costLabel(cents: number | null, showFree: boolean) {
+  if (cents === null || (cents === 0 && !showFree)) return null;
+  return cents === 0 ? 'Free' : money(cents);
+}
+
+// An event's price: "$25", "$50 a day" for a series signed up for all at once, or "Free". Null when none is shown.
+export function priceLabel(event: Pick<CoachEvent, 'price' | 'showFree' | 'series'>) {
+  const cost = costLabel(event.price, event.showFree);
+  return cost && event.price && event.series?.signup === 'all' ? `${cost} a day` : cost;
 }
 
 // "Open · 4 spots left", "Full", or just "Open" with no limit.

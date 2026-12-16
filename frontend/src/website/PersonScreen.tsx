@@ -1,17 +1,18 @@
 // Someone's own page: /player/<username> or /coach/<username>. Anyone can see it, with photos and videos they're
 // tagged in as that role. On a coach's page, a parent can ask the coach to coach their child; the coach answers on
-// their Notifications page.
+// their Notifications page. A coach adds photos and videos to their own page from it.
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { agesLabel, api, ApiError, eventPath, fullName, sportsLabel, yourLinkText, type ApiUser, type PageRole, type ProfilePage } from './api';
+import { agesLabel, api, priceLabel, ApiError, eventPath, fullName, sportsLabel, yourLinkText, type ApiUser, type PageRole, type ProfilePage } from './api';
 import { AuthScreen } from './AuthScreen';
 import { longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
 import { MediaView } from './PhotosScreen';
 import { zoneNote } from './timezones';
-import { Button, Card, confirm, Message } from './ui';
+import { Button, Card, Choice, confirm, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -38,7 +39,6 @@ export function PersonScreen({
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
-  const [friendBusy, setFriendBusy] = useState(false);
 
   const load = useCallback(() => {
     api.profilePage(role, username).then(setPage, (e) => setError(errorText(e)));
@@ -75,27 +75,25 @@ export function PersonScreen({
     }
   };
 
-  const askFriend = async () => {
-    setFriendBusy(true);
-    setError(null);
-    setNote(null);
-    try {
-      const sent = await api.requestFriend({ userId: person.id });
-      setNote(sent.fromApproved ? `Friend request sent to ${person.firstName || name}.` : 'Your parent will be asked to approve it first.');
-      load();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setFriendBusy(false);
-    }
-  };
-
   const ask = (child: Child) =>
     run(child, () => api.requestCoach(person.id, child.id), `We asked ${coachName} to coach ${child.name}. You'll get a notification when they answer.`);
 
   const cancel = async (child: Child) => {
     if (!(await confirm(`Take back your request for ${coachName} to coach ${child.name}?`, 'Take it back'))) return;
     run(child, () => api.cancelCoachRequest(child.requestId!), 'Request taken back.');
+  };
+
+  const remove = async (id: number, kind: string) => {
+    if (!(await confirm(`Delete this ${kind}? It comes off your page.`, 'Delete'))) return;
+    setError(null);
+    setNote(null);
+    try {
+      await api.deleteMedia(id);
+      setNote('Deleted.');
+      load();
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
 
   const line = { color: t.mutedStrong, marginTop: 4, lineHeight: 20 };
@@ -116,17 +114,6 @@ export function PersonScreen({
         )}
         {isMe && <Text style={[line, { color: t.muted }]}>This is your page. Share its address so people can find you.</Text>}
         {page.yourLink && <Text style={[line, { color: t.text, fontWeight: '600' }]}>{yourLinkText(page.yourLink)}</Text>}
-        {user && !isMe && (
-          <View style={{ marginTop: 12 }}>
-            {page.friendship?.status === 'accepted' ? (
-              <Text style={{ color: '#2b8a3e', fontWeight: '700' }}>Friends</Text>
-            ) : page.friendship ? (
-              <Text style={{ color: t.muted }}>{page.friendship.sentByYou ? 'Friend request sent' : 'They asked to be friends. Answer it on your Notifications page.'}</Text>
-            ) : (
-              <Button label="Add friend" kind="secondary" onPress={askFriend} busy={friendBusy} />
-            )}
-          </View>
-        )}
         <View style={{ marginTop: 12 }}>
           <Message text={error} />
           {note && <Message kind="success" text={note} />}
@@ -181,6 +168,7 @@ export function PersonScreen({
                       <Text style={line}>
                         {e.locationName}
                         {ages ? ` · ${ages}` : ''}
+                        {priceLabel(e) ? ` · ${priceLabel(e)}` : ''}
                       </Text>
                     </View>
                     <StatusBadge event={e} />
@@ -194,6 +182,8 @@ export function PersonScreen({
         </>
       )}
 
+      {isMe && role === 'coach' && <AddCoachPhoto coach={person} onAdded={load} />}
+
       {/* A section for each of their sports, or just one when they have one sport. */}
       {((person.sports?.length ?? 0) > 1 ? person.sports! : [null]).map((sport: Sport | null) => {
         const photos = sport ? page.photos.filter((m) => m.sport === sport) : page.photos;
@@ -203,7 +193,9 @@ export function PersonScreen({
             {photos.length === 0 && (
               <Text style={{ color: t.muted }}>
                 {isMe
-                  ? `Photos you're tagged in as a ${role}${name ? ` in ${name}` : ''} show here once you accept the tag.`
+                  ? role === 'coach'
+                    ? `Photos you add${name ? ` of ${name}` : ''}, and ones you're tagged in as a coach once you accept the tag, show here.`
+                    : `Photos you're tagged in as a ${role}${name ? ` in ${name}` : ''} show here once you accept the tag.`
                   : `No ${name ? `${name} ` : ''}photos yet.`}
               </Text>
             )}
@@ -213,6 +205,11 @@ export function PersonScreen({
                   <MediaView media={m} />
                   {!!m.caption && <Text style={{ color: t.text }}>{m.caption}</Text>}
                   <Text style={{ color: t.muted, fontSize: 13 }}>From {fullName(m.uploadedBy)}</Text>
+                  {isMe && m.uploadedBy.id === person.id && (
+                    <View style={{ flexDirection: 'row' }}>
+                      <Button label="Delete" kind="secondary" onPress={() => remove(m.id, m.kind)} />
+                    </View>
+                  )}
                 </View>
               ))}
             </View>
@@ -220,5 +217,81 @@ export function PersonScreen({
         );
       })}
     </View>
+  );
+}
+
+// On a coach's own page: adds a photo or video to it. It's uploaded with the coach tagged as a coach, which they
+// accept by adding it, so it shows on their page right away.
+function AddCoachPhoto({ coach, onAdded }: { coach: ApiUser; onAdded: () => void }) {
+  const { t } = useTheme();
+  const sports = coach.sports?.length ? coach.sports : (['basketball'] as Sport[]);
+  const [picked, setPicked] = useState<ImagePicker.ImagePickerAsset | null>(null);
+  const [caption, setCaption] = useState('');
+  const [sport, setSport] = useState<Sport>(sports[0]);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
+
+  const choose = async () => {
+    setNote(null);
+    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1 });
+    if (!result.canceled) setPicked(result.assets[0]);
+  };
+
+  const upload = async () => {
+    if (!picked) return;
+    const form = new FormData();
+    // In a browser the picker gives a File; on a phone, a file address the upload reads from.
+    if (picked.file) form.append('file', picked.file);
+    else form.append('file', { uri: picked.uri, name: picked.fileName ?? 'upload', type: picked.mimeType ?? 'application/octet-stream' } as unknown as Blob);
+    form.append('caption', caption);
+    form.append('sport', sport);
+    form.append('tags', `${coach.id}:coach`);
+    setBusy(true);
+    setNote(null);
+    try {
+      await api.uploadMedia(form);
+      setPicked(null);
+      setCaption('');
+      setNote({ text: 'Added to your page.', kind: 'success' });
+      onAdded();
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card title="Add photos to your page">
+      {note && <Message text={note.text} kind={note.kind} />}
+      {picked ? (
+        <View>
+          {picked.type === 'video' ? (
+            <Text style={{ color: t.mutedStrong, marginBottom: 8 }}>Video chosen: {picked.fileName ?? 'video'}</Text>
+          ) : (
+            <Image source={{ uri: picked.uri }} resizeMode="contain" style={{ width: '100%', height: 220, borderRadius: 8, backgroundColor: t.chip, marginBottom: 8 }} />
+          )}
+          <Field label="Caption (optional)" value={caption} onChangeText={setCaption} maxLength={500} placeholder="Summer camp, week one" />
+          {sports.length > 1 && (
+            <>
+              <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Sport</Text>
+              <Choice options={sports.map((key) => ({ key, label: SPORTS[key].name }))} value={sport} onChange={setSport} />
+            </>
+          )}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Button label="Add to your page" onPress={upload} busy={busy} />
+            <Button label="Choose another" kind="secondary" onPress={choose} />
+            <Button label="Cancel" kind="secondary" onPress={() => setPicked(null)} />
+          </View>
+        </View>
+      ) : (
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>Anyone who visits your page sees them. Photos can be up to 15 MB and videos up to 100 MB.</Text>
+          <View style={{ flexDirection: 'row' }}>
+            <Button label="Add a photo or video" onPress={choose} />
+          </View>
+        </View>
+      )}
+    </Card>
   );
 }

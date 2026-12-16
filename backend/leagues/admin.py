@@ -16,7 +16,7 @@ class OldLeagueLinkInline(admin.TabularInline):
 class SeasonInline(admin.TabularInline):
     model = Season
     extra = 0
-    fields = ['name', 'start_date', 'end_date', 'timezone', 'registration_opens', 'registration_opens_at', 'registration_closes', 'division_method', 'age_cutoff']
+    fields = ['name', 'start_date', 'end_date', 'timezone', 'registration_opens', 'registration_opens_at', 'registration_closes', 'division_method', 'age_cutoff', 'registration_fee', 'show_free']
     show_change_link = True
 
 

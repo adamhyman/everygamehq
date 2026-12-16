@@ -17,8 +17,6 @@ urlpatterns = [
     path('api/notifications/', people.notifications),
     path('api/notifications/read/', people.notifications_read),
     path('api/photos/<str:key>/', photos.photo_file),
-    path('api/friends/', gallery.friends),
-    path('api/friends/<int:friendship_id>/', gallery.friendship),
     path('api/media/', gallery.media_list),
     path('api/media/taggable/', gallery.media_taggable),
     path('api/media/<int:media_id>/', gallery.media_item),

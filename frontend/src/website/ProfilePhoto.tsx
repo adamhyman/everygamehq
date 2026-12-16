@@ -61,6 +61,13 @@ export function Avatar({ user, photo, size, label }: { user: ApiUser; photo: str
   );
 }
 
+// Whether youth accounts have profile pictures. Kept in step with YOUTH_PROFILE_PHOTOS in the backend's settings,
+// which hides them on the server too.
+export const YOUTH_PROFILE_PHOTOS = false;
+
+// Whether to show someone's profile picture and let it be changed.
+export const showsProfilePhoto = (user: ApiUser) => user.type !== 'youth' || YOUTH_PROFILE_PHOTOS;
+
 // canChange is false when someone can see a youth's photo but not change it, like a coach once the youth has a
 // parent or guardian.
 export function ProfilePhoto({ user, managed = false, canChange = true }: { user: ApiUser; managed?: boolean; canChange?: boolean }) {

@@ -7,7 +7,7 @@ import { CalendarPicker } from '../components/CalendarPicker';
 import { formatDate, startOfDay } from '../dates';
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { api, fullName, pagePath, pageRoleOf, ROLES, type ApiUser, type MapPoint, type PlaceSuggestion, type Role } from './api';
+import { api, fullName, pagePath, pageRoleOf, parsePrice, ROLES, type ApiUser, type MapPoint, type PlaceSuggestion, type Role } from './api';
 import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
 
 // grow fills the space it's given, like when cards side by side should be the same height.
@@ -513,6 +513,47 @@ export function Checkbox({
         {detail && <Text style={{ color: t.muted }}> · {detail}</Text>}
       </Text>
     </Pressable>
+  );
+}
+
+/** A price in dollars, like an event's or a season's registration fee. At $0 it asks whether to say "Free" or
+ * nothing at all. */
+export function PriceField({
+  label,
+  hint,
+  value,
+  onChange,
+  showFree,
+  onShowFree,
+  where,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  onChange: (text: string) => void;
+  showFree: boolean;
+  onShowFree: (show: boolean) => void;
+  // Where "Free" would show, like "the event page".
+  where: string;
+}) {
+  const { t } = useTheme();
+  return (
+    <View style={{ marginBottom: 12, flexGrow: 1, minWidth: 220 }}>
+      <Field label={label} value={value} onChangeText={onChange} inputMode="decimal" placeholder="No price shown" hint={hint} />
+      {parsePrice(value) === 0 && (
+        <>
+          <Text style={{ color: t.mutedStrong, marginBottom: 2 }}>At $0, {where} shows:</Text>
+          <Choice
+            options={[
+              { key: 'free', label: '"Free"' },
+              { key: 'nothing', label: 'Nothing' },
+            ]}
+            value={showFree ? 'free' : 'nothing'}
+            onChange={(key) => onShowFree(key === 'free')}
+          />
+        </>
+      )}
+    </View>
   );
 }
 

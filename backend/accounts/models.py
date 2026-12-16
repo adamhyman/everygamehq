@@ -1,6 +1,7 @@
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from django.conf import settings
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
@@ -201,6 +202,20 @@ class User(AbstractBaseUser, PermissionsMixin):
         had_birthday = (today.month, today.day) >= (self.birth_date.month, self.birth_date.day)
         return today.year - self.birth_date.year - (0 if had_birthday else 1)
 
+    @property
+    def has_public_page(self):
+        """Whether anyone can see their /player and /coach pages: only adult accounts whose date of birth shows
+        they're old enough (settings.PUBLIC_PAGE_MIN_AGE), so no child has a public page."""
+        min_age = settings.PUBLIC_PAGE_MIN_AGE
+        if min_age is None:
+            return True
+        return self.type == User.Type.ADULT and self.age is not None and self.age >= min_age
+
+    @property
+    def can_have_profile_photo(self):
+        """Whether they have a profile picture: not youth, unless settings.YOUTH_PROFILE_PHOTOS turns them on."""
+        return self.type != User.Type.YOUTH or settings.YOUTH_PROFILE_PHOTOS
+
     def clean(self):
         super().clean()
         try:
@@ -227,6 +242,8 @@ class User(AbstractBaseUser, PermissionsMixin):
             'roles': self.roles,
             'juniorCoach': self.is_junior_coach,
             'username': self.username,
+            # Whether their /player and /coach pages are shown, so the website only links to pages that exist.
+            'hasPage': self.has_public_page,
             # Only accounts trying out more than one sport show which they play.
             'sports': self.sports if self.has_beta(User.BetaFeature.MULTISPORT) else [],
         }
@@ -256,6 +273,8 @@ class User(AbstractBaseUser, PermissionsMixin):
         from leagues.models import League
 
         return self.to_json() | {
+            # Everyone needs one; adults made before it was asked for add theirs once (PUT /api/auth/me/).
+            'birthDate': self.birth_date.isoformat() if self.birth_date else None,
             'timezone': self.timezone or None,
             'calendarColors': self.calendar_colors,
             'betaFeatures': self.beta_features,
@@ -265,7 +284,7 @@ class User(AbstractBaseUser, PermissionsMixin):
                 for s in self.organization_staff.filter(role='admin').select_related('organization')
             ],
             # For a youth: a new profile picture or Junior Coach request waiting for a parent.
-            'photoWaiting': self.pending_photos.filter(status='pending').exists(),
+            'photoWaiting': self.can_have_profile_photo and self.pending_photos.filter(status='pending').exists(),
             'juniorCoachWaiting': self.junior_coach_requests.filter(status='pending').exists(),
         }
 
@@ -435,12 +454,6 @@ class Notification(models.Model):
         COACH_REQUEST = 'coach_request', 'Coach request'
         # To the parent: the coach answered.
         COACH_REQUEST_ANSWERED = 'coach_request_answered', 'Coach request answered'
-        # To whoever answers for the person asked (them, or a youth's parents): accept or deny.
-        FRIEND_REQUEST = 'friend_request', 'Friend request'
-        # To a youth's parents: their child wants to send a friend request. Approving sends it on.
-        FRIEND_APPROVAL = 'friend_approval', 'Friend request to approve'
-        # To whoever answers for the asker: the request was accepted.
-        FRIEND_ACCEPTED = 'friend_accepted', 'Friend request accepted'
         # To whoever answers for the person tagged: accept or decline the tag, or report the photo.
         MEDIA_TAG = 'media_tag', 'Tagged in a photo or video'
         # To the person asked: a player wants them as their parent or guardian. They accept or deny it there.
@@ -515,7 +528,6 @@ class Notification(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
     kind = models.CharField(max_length=30, choices=Kind.choices)
     coach_request = models.ForeignKey(CoachRequest, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
-    friendship = models.ForeignKey('gallery.Friendship', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     media_tag = models.ForeignKey('gallery.MediaTag', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     guardian_request = models.ForeignKey(
         GuardianRequest, on_delete=models.CASCADE, null=True, blank=True, related_name='+'
@@ -562,7 +574,6 @@ class Notification(models.Model):
             'read': self.read,
             'createdAt': round(self.created_at.timestamp() * 1000),
             'coachRequest': self.coach_request.to_json() if self.coach_request else None,
-            'friendship': self.friendship.to_json() if self.friendship else None,
             'mediaTag': self.media_tag.to_json() if self.media_tag else None,
             'guardianRequest': self.guardian_request.to_json() if self.guardian_request else None,
             'parentInvite': self.parent_invite_json() if self.kind == self.Kind.PARENT_INVITE else None,
@@ -671,6 +682,11 @@ class ProfilePhoto(Photo):
 
     def __str__(self):
         return f'Photo of {self.user}'
+
+    @classmethod
+    def shown(cls):
+        """The ones people see: youth's are left out while they're turned off (User.can_have_profile_photo)."""
+        return cls.objects.all() if settings.YOUTH_PROFILE_PHOTOS else cls.objects.exclude(user__type=User.Type.YOUTH)
 
 
 class PendingProfilePhoto(Photo):

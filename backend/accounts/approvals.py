@@ -64,6 +64,8 @@ def photo_request(request, request_id):
     found = PendingProfilePhoto.objects.select_related('user').filter(pk=request_id).first()
     if found is None or request.user not in parents_of(found.user):
         return error('No such picture.', status.HTTP_404_NOT_FOUND)
+    if not found.user.can_have_profile_photo:
+        return error("Youth players don't have profile pictures.", status.HTTP_403_FORBIDDEN)
     if found.status != PendingProfilePhoto.Status.PENDING:
         return error('It was already answered, or replaced by a newer one.')
     answer = request.data.get('answer')

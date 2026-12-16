@@ -299,8 +299,10 @@ def event_basics(data, event=None):
     max_age = optional_count(data, 'maxAge', 'The oldest age')
     if min_age is not None and max_age is not None and min_age > max_age:
         raise ValueError('The youngest age has to be at or below the oldest age.')
+    price, show_free = parse_price(data, 'price', 'The price')
     return fields | {'title': title, 'description': description, 'date': day, 'start': start, 'end': end,
-                     'capacity': capacity, 'reserved': reserved, 'min_age': min_age, 'max_age': max_age}
+                     'capacity': capacity, 'reserved': reserved, 'min_age': min_age, 'max_age': max_age,
+                     'price': price, 'show_free': show_free}
 
 
 def event_fields(request, data, event=None):
@@ -387,6 +389,21 @@ def optional_count(data, field, label):
     if not is_int(value) or not 0 <= value <= 999:
         raise ValueError(f'{label} must be a whole number from 0 to 999.')
     return value
+
+
+# The most a price or fee can be, in cents: $100,000.
+MAX_PRICE = 10_000_000
+
+
+def parse_price(data, field, label):
+    """(cents, show_free) from a price in cents and showFree. A price left off is None, showing none; showFree only
+    counts with a price of 0, to say "Free". Raises ValueError."""
+    value = data.get(field)
+    if value is None:
+        return None, False
+    if not is_int(value) or not 0 <= value <= MAX_PRICE:
+        raise ValueError(f'{label} must be an amount from $0 to $100,000, like 25 or 25.50.')
+    return value, value == 0 and data.get('showFree') is True
 
 
 def age_on(birth_date, day):

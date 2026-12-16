@@ -7,11 +7,14 @@ import { useTheme } from '../theme';
 import {
   api,
   ApiError,
+  costLabel,
   DIVISION_METHODS,
   divisionRange,
   fullName,
   gradeLabel,
   LEAGUE_GENDERS,
+  parsePrice,
+  priceText,
   leaguePath,
   MEMBERS_SEE,
   mediumDate,
@@ -37,7 +40,7 @@ import { zoneName } from './timezones';
 import { PlacementBoard } from './PlacementBoard';
 import { TeamApplications } from './TeamApplications';
 import { GroupPhoto } from './ProfilePhoto';
-import { Button, Card, Checkbox, Choice, confirm, Dropdown, EventZoneField, Field, Message } from './ui';
+import { Button, Card, Checkbox, Choice, confirm, Dropdown, EventZoneField, Field, Message, PriceField } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -144,6 +147,9 @@ function SeasonForm({
   const [zone, setZone] = useState(usualZone);
   const [closes, setCloses] = useState(shown(season?.registrationCloses));
   const [cutoff, setCutoff] = useState(shown(season?.ageCutoff));
+  const [fee, setFee] = useState(priceText(season?.registrationFee ?? null));
+  // At $0, "Free" unless they chose to show nothing.
+  const [showFree, setShowFree] = useState(season?.registrationFee === 0 ? season.showFree : true);
   // A new season divides players like the latest one, until changed.
   const [method, setMethod] = useState<DivisionMethod>(season?.divisionMethod ?? league.seasons[0]?.divisionMethod ?? 'age');
   const [error, setError] = useState<string | null>(null);
@@ -172,6 +178,11 @@ function SeasonForm({
       setError('Enter the date sign-ups open, to open them at a time.');
       return;
     }
+    const registrationFee = parsePrice(fee);
+    if (Number.isNaN(registrationFee)) {
+      setError('Enter the registration fee in dollars, like 120 or 120.50, up to $100,000.');
+      return;
+    }
     const fields: SeasonFields = {
       name,
       startDate,
@@ -182,6 +193,8 @@ function SeasonForm({
       registrationCloses,
       divisionMethod: method,
       ageCutoff,
+      registrationFee,
+      showFree: registrationFee === 0 && showFree,
     };
     setBusy(true);
     setError(null);
@@ -221,6 +234,15 @@ function SeasonForm({
         />
         {dateField('Sign-ups close (optional)', closes, setCloses, 'Leave blank to keep them open.')}
       </View>
+      <PriceField
+        label="Registration fee (optional)"
+        hint="In dollars, for each player. Only shown to families, who pay the league as they usually do."
+        value={fee}
+        onChange={setFee}
+        showFree={showFree}
+        onShowFree={setShowFree}
+        where="the league page"
+      />
       <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Divide players by</Text>
       {fixed ? (
         <Text style={{ color: t.text, marginBottom: 12, lineHeight: 20 }}>
@@ -553,6 +575,7 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
               <Text style={{ color: t.mutedStrong, marginTop: 2 }}>
                 {registrationLabel(season)}
                 {season.ageCutoff ? ` · Ages counted on ${mediumDate(season.ageCutoff)}` : ''}
+                {costLabel(season.registrationFee, season.showFree) ? ` · Registration fee: ${costLabel(season.registrationFee, season.showFree)}` : ''}
               </Text>
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                 <Button label="Edit season" kind="secondary" onPress={() => setEditing({ season: season.id })} />

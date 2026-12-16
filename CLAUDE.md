@@ -59,9 +59,9 @@ Any code that saves a `SyncedModel` (like `Link`) outside sync must set `version
 
 The website always syncs from cursor 0 (`api.load()` / `api.save()` in `frontend/src/website/api.ts`) and keeps nothing between visits. The phone app's own data (shots, practice) is stored locally in AsyncStorage (`App.tsx`) and doesn't sync yet; its Account tab reuses the website's screens and API client.
 
-### Friends, photos, and videos (`backend/gallery`)
+### Photos and videos (`backend/gallery`)
 
-Friend requests, uploads, tags, and abuse reports. A youth's parents answer for them (`answerers()` in `gallery/views.py`): friend requests to a youth and tags of a youth notify the parents, and a youth's own friend requests wait for a parent's OK (`Friendship.from_approved`). Uploads are public, but files are only served through `/api/media/<id>/file/`, which refuses deleted or reported (`hidden`) ones; deleting only sets `deleted`. Files go to `backend/media/` locally, or an S3-compatible bucket when `MEDIA_BUCKET` is set.
+Uploads, tags, and abuse reports. There are no friends: people can tag only themselves, their children, youth they coach, and their children's coaches. A youth's parents answer for them (`answerers()` in `gallery/views.py`): tags of a youth notify the parents. Uploads are public, but files are only served through `/api/media/<id>/file/`, which refuses deleted or reported (`hidden`) ones; deleting only sets `deleted`. Files go to `backend/media/` locally, or an S3-compatible bucket when `MEDIA_BUCKET` is set.
 
 ### Scheduling (`backend/scheduling`)
 

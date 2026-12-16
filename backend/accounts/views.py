@@ -209,10 +209,27 @@ def logout(request):
 @api_view(['GET', 'PUT'])
 def me(request):
     """GET your account. PUT {timezone} says where you live, like America/Denver. The website and app send it from
-    the device when it isn't set yet. PUT {calendarColors} sets the colors you picked for your calendar. Only what's
+    the device when it isn't set yet. PUT {calendarColors} sets the colors you picked for your calendar. PUT
+    {birthDate} adds your date of birth, once, to an adult account made before everyone was asked for one. Only what's
     sent changes."""
     if request.method == 'PUT':
         fields = []
+        if 'birthDate' in request.data:
+            try:
+                birth_date = parse_birth_date(request.data.get('birthDate'))
+            except ValidationError as e:
+                return error(e.messages[0])
+            if request.user.type == User.Type.YOUTH:
+                return error('Ask a parent to add your date of birth.', status.HTTP_403_FORBIDDEN)
+            if request.user.birth_date is not None and request.user.birth_date != birth_date:
+                return error("Your date of birth can't be changed once it's added.", status.HTTP_403_FORBIDDEN)
+            if User(birth_date=birth_date).age < OWN_ACCOUNT_AGE:
+                return error(
+                    f'You need to be {OWN_ACCOUNT_AGE} or older to have your own account. Ask a parent or guardian to '
+                    'make an account and add you as their player.'
+                )
+            request.user.birth_date = birth_date
+            fields.append('birth_date')
         if 'timezone' in request.data:
             try:
                 request.user.timezone = check_timezone(request.data.get('timezone'))
@@ -573,7 +590,8 @@ def photo(request):
     """GET {photo}: your profile picture's address (see photos.py), or null. PUT multipart {photo} sets it from an
     uploaded photo; a youth's own new picture waits for a parent to approve it instead, and the answer has
     {waiting: true}. DELETE removes it. ?userId= does the same for a youth player you coach or parent; once they have
-    a parent or guardian, only family can change it."""
+    a parent or guardian, only family can change it. While youth profile pictures are off (YOUTH_PROFILE_PHOTOS), a
+    youth's is always null and can't be changed."""
     user = request.user
     user_id = request.query_params.get('userId')
     if user_id is not None:
@@ -589,6 +607,10 @@ def photo(request):
             return error(
                 f"Only {user.first_name or 'this player'}'s family can change their photo.", status.HTTP_403_FORBIDDEN
             )
+    if not user.can_have_profile_photo:
+        if request.method != 'GET':
+            return error("Youth players don't have profile pictures.", status.HTTP_403_FORBIDDEN)
+        return Response({'photo': None})
     if request.method == 'PUT':
         try:
             fields = read_photo(request.FILES.get('photo'), PROFILE_PHOTO_SIDE)

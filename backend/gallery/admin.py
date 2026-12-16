@@ -2,13 +2,7 @@ from django.contrib import admin, messages
 from django.utils import timezone
 from django.utils.html import format_html
 
-from .models import AbuseReport, Friendship, Media, MediaTag
-
-
-@admin.register(Friendship)
-class FriendshipAdmin(admin.ModelAdmin):
-    list_display = ['from_user', 'to_user', 'status', 'from_approved', 'created_at']
-    list_filter = ['status']
+from .models import AbuseReport, Media, MediaTag
 
 
 class TagInline(admin.TabularInline):

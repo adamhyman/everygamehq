@@ -200,6 +200,13 @@ REST_FRAMEWORK = {
 # The first sync uploads everything already saved on the phone.
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
+# How old someone must be for their /player and /coach pages to be public: adult accounts with a date of birth showing
+# at least this age. None shows everyone's pages, youth accounts included.
+PUBLIC_PAGE_MIN_AGE = 18
+# Whether youth accounts have profile pictures. While off, none show anywhere and nobody can add or change one. Ones
+# already saved are kept, so turning it back on shows them again.
+YOUTH_PROFILE_PHOTOS = False
+
 # Where a login link's page sends the child. A dev build uses the app's scheme; in Expo Go set it to
 # the exp:// address Expo prints, plus /--/login (e.g. exp://192.168.1.20:8081/--/login).
 APP_LOGIN_URL = os.environ.get('APP_LOGIN_URL', 'everygamehq://login')

@@ -384,7 +384,7 @@ def team_json(user, found):
     families = families_of([m.player for m in members]) if runs_it else {}
     # Everyone who can see the team sees its players' and coaches' profile pictures.
     people = [m.player_id for m in members] + [s.user_id for s in staff]
-    photos = {p.user_id: p.url for p in ProfilePhoto.objects.filter(user__in=people)}
+    photos = {p.user_id: p.url for p in ProfilePhoto.shown().filter(user__in=people)}
     you_manage = manages(user, found)
     # Coaches of their own teams take players off, and families take their own player off.
     removable = set() if found.league or found.archived_at else {m.player_id for m in members} if you_manage else set(family_and_self(user))

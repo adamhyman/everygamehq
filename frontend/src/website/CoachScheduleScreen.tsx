@@ -27,6 +27,8 @@ import {
   eventPath,
   fullName,
   hasOwnCalendar,
+  parsePrice,
+  priceText,
   repeatLabel,
   showDate,
   teamPath,
@@ -57,7 +59,7 @@ import { CalendarFeedCard } from './CalendarFeed';
 import { inkOn, useCalendarColors } from './calendarColors';
 import { momentOf, nowIn, zoneName, zoneNote } from './timezones';
 import { EventTimesField, RepeatField, useEventTimes, useRepeat, type EventTimesValue } from './EventTimes';
-import { AddressField, Button, Card, Checkbox, Choice, confirm, copy, Field, Message } from './ui';
+import { AddressField, Button, Card, Checkbox, Choice, confirm, copy, Field, Message, PriceField } from './ui';
 
 // The grid shows half hours from 5 AM to 11 PM.
 const FIRST_MINUTE = 5 * 60;
@@ -1887,6 +1889,9 @@ export function EventForm({
   const [reserved, setReserved] = useState(event?.reserved ? String(event.reserved) : '');
   const [minAge, setMinAge] = useState(event?.minAge?.toString() ?? '');
   const [maxAge, setMaxAge] = useState(event?.maxAge?.toString() ?? '');
+  const [price, setPrice] = useState(priceText(event?.price ?? null));
+  // At $0, "Free" unless they chose to show nothing.
+  const [showFree, setShowFree] = useState(event?.price === 0 ? event.showFree : true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -1921,6 +1926,8 @@ export function EventForm({
                 ? "Enter the place's name and address."
                 : Object.values(numbers).some((n) => Number.isNaN(n))
                   ? 'Enter the number of people, reserved spots, and ages as whole numbers.'
+                  : Number.isNaN(parsePrice(price))
+                    ? 'Enter the price in dollars, like 25 or 25.50, up to $100,000.'
                   : numbers.capacity !== null && numbers.reserved > numbers.capacity
                     ? "Reserved spots can't be more than the number of people."
                     : numbers.minAge !== null && numbers.maxAge !== null && numbers.minAge > numbers.maxAge
@@ -1943,6 +1950,8 @@ export function EventForm({
       timezone: zone,
       ...place,
       ...numbers,
+      price: parsePrice(price),
+      showFree: parsePrice(price) === 0 && showFree,
       ...(repeating && typeof repeating !== 'string' && { repeat: { ...repeating, signup } }),
     };
     const save = (f: EventFields) => {
@@ -2161,6 +2170,15 @@ export function EventForm({
         <Field label="Youngest age (optional)" value={minAge} onChangeText={setMinAge} inputMode="numeric" placeholder="12" />
         <Field label="Oldest age (optional)" value={maxAge} onChangeText={setMaxAge} inputMode="numeric" placeholder="14" />
       </View>
+      <PriceField
+        label="Price per person (optional)"
+        hint={`In dollars. Only shown to families, who pay you as they usually do.${event?.series || repeat.every ? ' For each date.' : ''}`}
+        value={price}
+        onChange={setPrice}
+        showFree={showFree}
+        onShowFree={setShowFree}
+        where="the event page"
+      />
       <Field label="Description (optional)" value={description} onChangeText={setDescription} multiline placeholder="Bring water and a ball." />
       {event?.series && (
         <>

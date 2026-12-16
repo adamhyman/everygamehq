@@ -23,6 +23,7 @@ import {
 } from './CoachScheduleScreen';
 import {
   agesLabel,
+  priceLabel,
   api,
   ApiError,
   eventPath,
@@ -72,6 +73,7 @@ export function EventDetails({ event }: { event: MyEvent }) {
       <Text style={{ color: t.mutedStrong }}>
         {whoLabel(event)} {event.people.length > 1 || event.people[0]?.isYou ? 'are' : 'is'}{' '}
         {event.canceled ? 'signed up' : 'going'} · Coach {event.coachName}
+        {priceLabel(event) ? ` · ${priceLabel(event)}` : ''}
       </Text>
       <Text style={{ color: t.text, marginTop: 4 }}>{event.locationName}</Text>
       {!!event.locationAddress && (
@@ -178,6 +180,7 @@ export function RunEventDetails({
           event.reserved ? `${event.reserved} reserved` : null,
           `${event.taken} signed up`,
           agesLabel(event),
+          priceLabel(event),
         ]
           .filter(Boolean)
           .join(' · ')}

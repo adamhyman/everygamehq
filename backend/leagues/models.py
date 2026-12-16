@@ -152,6 +152,11 @@ class Season(models.Model):
     division_method = models.CharField(max_length=20, choices=League.DivisionMethod.choices, default=League.DivisionMethod.AGE)
     # For seasons that divide players by age: the date their age is counted on.
     age_cutoff = models.DateField(null=True, blank=True)
+    # What signing up a player costs, in cents (US dollars), to show families; payment happens outside EveryGameHQ.
+    # None shows no fee.
+    registration_fee = models.PositiveIntegerField(null=True, blank=True)
+    # With a fee of 0: whether it says "Free", rather than nothing.
+    show_free = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

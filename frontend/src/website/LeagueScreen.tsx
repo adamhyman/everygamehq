@@ -12,6 +12,7 @@ import {
   ApiError,
   divisionRange,
   divisionSpotsLabel,
+  costLabel,
   fitsDivision,
   fullName,
   LEAGUE_GENDERS,
@@ -409,6 +410,9 @@ export function LeagueScreen({
             <Text style={[line, { fontWeight: '600', color: season.registrationOpen ? '#2b8a3e' : t.mutedStrong }]}>
               {registrationLabel(season)}
             </Text>
+            {costLabel(season.registrationFee, season.showFree) && (
+              <Text style={line}>Registration fee: {costLabel(season.registrationFee, season.showFree)}</Text>
+            )}
             {season.divisions.length > 0 && (
               <View style={{ marginTop: 12 }}>
                 {season.divisions.map((d) => {

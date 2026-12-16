@@ -7,32 +7,31 @@ from django.utils import timezone
 
 from accounts.backends import TEST_EMAIL_DOMAIN, TEST_LOGIN_CODE
 from accounts.models import Link, User
-from gallery.models import Friendship
 from leagues.models import League
 from organizations.models import Organization, OrganizationStaff
 from sync.models import next_version
 
-# Who they are, and how they're connected: the coach coaches the youth, the parent is the youth's parent, and the
-# player and the parent are friends. Grandparent is the youth's grandparent, managing them like a parent. Parent2 is only Youth2's parent, with no coach or friends. CoachMS is a
+# Who they are, and how they're connected: the coach coaches the youth, and the parent is the youth's parent. The
+# player isn't linked to anyone. Grandparent is the youth's grandparent, managing them like a parent. Parent2 is only Youth2's parent, with no coach. CoachMS is a
 # coach with the multi-sport beta, and no players yet. ParentMS is YouthMS's and YouthMS2's parent, and all three have the
 # multi-sport beta.
 # JuniorCoach is a youth of 16 who is a Junior Coach, with Parent as their parent. Each is named after their username, with the last name Test.
-# Their email is the key, lowercased, at the test domain.
+# Their email is the key, lowercased, at the test domain. The adults have dates of birth, so their public pages show.
 ACCOUNTS = [
-    {'key': 'coach', 'first_name': 'Coach', 'last_name': 'Test', 'username': 'coach', 'is_coach': True},
-    {'key': 'parent', 'first_name': 'Parent', 'last_name': 'Test', 'username': 'parent', 'is_parent': True},
+    {'key': 'coach', 'first_name': 'Coach', 'last_name': 'Test', 'username': 'coach', 'is_coach': True, 'birth_date': date(1985, 4, 12)},
+    {'key': 'parent', 'first_name': 'Parent', 'last_name': 'Test', 'username': 'parent', 'is_parent': True, 'birth_date': date(1984, 8, 3)},
     {'key': 'grandparent', 'first_name': 'Grandparent', 'last_name': 'Test', 'username': 'grandparent',
-     'is_parent': True},
+     'is_parent': True, 'birth_date': date(1958, 2, 21)},
     {'key': 'kid', 'first_name': 'Youth', 'last_name': 'Test', 'username': 'youth', 'type': User.Type.YOUTH,
      'birth_date': date(2014, 5, 10)},
-    {'key': 'player', 'first_name': 'Player', 'last_name': 'Test', 'username': 'player', 'is_player': True},
-    {'key': 'parent2', 'first_name': 'Parent2', 'last_name': 'Test', 'username': 'parent2', 'is_parent': True},
+    {'key': 'player', 'first_name': 'Player', 'last_name': 'Test', 'username': 'player', 'is_player': True, 'birth_date': date(1999, 11, 5)},
+    {'key': 'parent2', 'first_name': 'Parent2', 'last_name': 'Test', 'username': 'parent2', 'is_parent': True, 'birth_date': date(1988, 6, 30)},
     {'key': 'youth2', 'first_name': 'Youth2', 'last_name': 'Test', 'username': 'youth2', 'type': User.Type.YOUTH,
      'birth_date': date(2016, 9, 20)},
     {'key': 'CoachMS', 'first_name': 'CoachMS', 'last_name': 'Test', 'username': 'coachms', 'is_coach': True,
-     'beta_features': [User.BetaFeature.MULTISPORT]},
+     'beta_features': [User.BetaFeature.MULTISPORT], 'birth_date': date(1990, 1, 18)},
     {'key': 'ParentMS', 'first_name': 'ParentMS', 'last_name': 'Test', 'username': 'parentms', 'is_parent': True,
-     'beta_features': [User.BetaFeature.MULTISPORT]},
+     'beta_features': [User.BetaFeature.MULTISPORT], 'birth_date': date(1987, 10, 9)},
     {'key': 'YouthMS', 'first_name': 'YouthMS', 'last_name': 'Test', 'username': 'youthms', 'type': User.Type.YOUTH,
      'birth_date': date(2015, 3, 14), 'beta_features': [User.BetaFeature.MULTISPORT]},
     {'key': 'YouthMS2', 'first_name': 'YouthMS2', 'last_name': 'Test', 'username': 'youthms2', 'type': User.Type.YOUTH,
@@ -49,7 +48,6 @@ LINKS = [
     ('ParentMS', 'YouthMS2', Link.Role.PARENT, Link.Relationship.MOTHER),
     ('parent', 'JuniorCoach', Link.Role.PARENT, Link.Relationship.MOTHER),
 ]
-FRIENDS = [('player', 'parent')]
 # Leagues, and who runs each: a basketball league, a soccer one (a beta league) run by the multi-sport coach, and one
 # where coaches' own teams apply to play.
 LEAGUES = [
@@ -67,7 +65,7 @@ def email_of(spec):
 class Command(BaseCommand):
     help = (
         f'While developing, adds test accounts that log in with the code {TEST_LOGIN_CODE}, and links them: '
-        'a coach, a parent and grandparent, their youth player, and an adult player who is friends with the parent. Safe to run '
+        'a coach, a parent and grandparent, their youth player, and an adult player. Safe to run '
         'again: it only adds what is missing. Does nothing when DEBUG is off, so they never exist on the real server.'
     )
 
@@ -83,11 +81,6 @@ class Command(BaseCommand):
                         manager=users[manager], member=users[member], role=role, updated_at=timezone.now(),
                         relationship=relationship, version=next_version(),
                     )
-            for a, b in FRIENDS:
-                a, b = users[a], users[b]
-                pair = Friendship.objects.filter(from_user__in=[a, b], to_user__in=[a, b], status='accepted')
-                if not pair.exists():
-                    Friendship.objects.create(from_user=a, to_user=b, status='accepted', answered_at=timezone.now())
             for spec in LEAGUES:
                 league = League.objects.filter(slug=spec['slug']).first()
                 if league is None:
@@ -115,6 +108,8 @@ class Command(BaseCommand):
             names = {'first_name': fields['first_name'], 'last_name': fields['last_name']}
             if 'beta_features' in fields:
                 names['beta_features'] = fields['beta_features']
+            if user.birth_date is None and 'birth_date' in fields:
+                names['birth_date'] = fields['birth_date']
             if not taken:
                 names['username'] = fields['username']
             if any(getattr(user, k) != v for k, v in names.items()):

@@ -5,7 +5,7 @@ import shutil
 import tempfile
 import time
 import urllib.error
-from datetime import timedelta
+from datetime import date, timedelta
 from io import BytesIO
 
 from unittest.mock import patch
@@ -32,6 +32,7 @@ from .models import (
     SentText,
     User,
     VerificationCode,
+    public_json,
 )
 from .photos import add_photo
 
@@ -371,6 +372,28 @@ class BetaFeatureTests(TestCase):
         self.assertEqual(client_for(player).get('/api/auth/me/').data['betaFeatures'], [])
 
 
+class BirthDateTests(TestCase):
+    def put(self, user, data):
+        return client_for(user).put('/api/auth/me/', data, format='json')
+
+    def test_an_adult_without_one_adds_it_once(self):
+        adult = User.objects.create_user('a@example.com', None, is_coach=True)
+        self.assertIsNone(client_for(adult).get('/api/auth/me/').data['birthDate'])
+        self.assertEqual(self.put(adult, {'birthDate': ''}).data['error'], 'Enter a date of birth.')
+        self.assertEqual(self.put(adult, {'birthDate': years_ago(10)}).status_code, 400)
+        res = self.put(adult, {'birthDate': '1980-02-03'})
+        self.assertEqual(res.data['birthDate'], '1980-02-03')
+        # Sending the same one again is fine, but it can't be changed.
+        self.assertEqual(self.put(adult, {'birthDate': '1980-02-03'}).status_code, 200)
+        self.assertEqual(self.put(adult, {'birthDate': '1990-02-03'}).status_code, 403)
+        adult.refresh_from_db()
+        self.assertEqual(adult.birth_date, date(1980, 2, 3))
+
+    def test_a_youth_asks_a_parent(self):
+        youth = User.objects.create_user(None, None, type=User.Type.YOUTH)
+        self.assertEqual(self.put(youth, {'birthDate': '2012-02-03'}).status_code, 403)
+
+
 class CalendarColorTests(TestCase):
     def put(self, user, data):
         return client_for(user).put('/api/auth/me/', data, format='json')
@@ -566,7 +589,8 @@ class YouthAndParentInviteTests(TestCase):
     def test_coach_or_parent_gives_a_youth_a_username(self):
         youth_id = self.add_youth(username='Kid_Lee')
         self.assertEqual(User.objects.get(pk=youth_id).username, 'kid_lee')
-        self.assertEqual(client_for(self.coach).get('/api/people/player/kid_lee/').status_code, 200)
+        # It's not a public page: youth don't have one.
+        self.assertEqual(client_for(self.coach).get('/api/people/player/kid_lee/').status_code, 404)
         self.assertEqual(self.edit(self.coach, youth_id, username='kid-lee-2')['rejected'], [])
         self.assertEqual(User.objects.get(pk=youth_id).username, 'kid-lee-2')
         res = self.add_youth(expect=400, firstName='Other', username='kid-lee-2')
@@ -576,8 +600,8 @@ class YouthAndParentInviteTests(TestCase):
         youth_id = self.add_youth(username='kid_lee', sports=['soccer', 'basketball'])
         # Kept in the order sports are listed.
         self.assertEqual(User.objects.get(pk=youth_id).sports, ['basketball', 'soccer'])
-        # Shown on their player page only once their account has the multi-sport beta.
-        page = lambda: APIClient().get('/api/people/player/kid_lee/').data['user']['sports']
+        # Shown to others only once their account has the multi-sport beta.
+        page = lambda: public_json(User.objects.get(pk=youth_id))['sports']
         self.assertEqual(page(), [])
         User.objects.filter(pk=youth_id).update(beta_features=['multisport'])
         self.assertEqual(page(), ['basketball', 'soccer'])
@@ -862,6 +886,7 @@ class YouthAndParentInviteTests(TestCase):
         self.invite(parent, kid, phone='555-222-3333')
         self.assertEqual(len(self.invites(parent, kid).data['invites']), 1)
 
+    @override_settings(YOUTH_PROFILE_PHOTOS=True)
     def test_once_a_youth_has_a_parent_only_family_edits_their_profile(self):
         kid = self.add_youth(email='kid@example.com')
         self.edit(self.coach, kid, lastName='Li')
@@ -1118,6 +1143,7 @@ class ProfilePhotoTests(TestCase):
             self.assertIn('too big', self.put().data['error'])
         self.assertFalse(ProfilePhoto.objects.exists())
 
+    @override_settings(YOUTH_PROFILE_PHOTOS=True)
     def test_parents_and_coaches_set_their_youth_players_photo(self):
         kid = User.objects.create_user(type='youth', first_name='Kim')
         Link.objects.create(manager=self.user, member=kid, role='parent', updated_at=timezone.now(), version=0)
@@ -1131,6 +1157,27 @@ class ProfilePhotoTests(TestCase):
         self.assertEqual(kid_client.get('/api/auth/photo/').data['photo'], photo)
         self.assertEqual(self.client.get('/api/auth/photo/').data['photo'], None)
         self.assertEqual(self.client.delete(url).data, {'photo': None})
+
+    def test_youth_have_no_pictures_while_they_are_off(self):
+        kid = User.objects.create_user(type='youth', first_name='Kim')
+        Link.objects.create(manager=self.user, member=kid, role='parent', updated_at=timezone.now(), version=0)
+        url = f'/api/auth/photo/?userId={kid.id}'
+        with self.settings(YOUTH_PROFILE_PHOTOS=True):
+            saved = self.put(url).data['photo']
+        # It's kept, but not shown or served, and nobody can change it, the youth included.
+        self.assertEqual(self.client.get(url).data, {'photo': None})
+        self.assertEqual(self.client.get(saved).status_code, 404)
+        self.assertEqual(self.put(url).status_code, 403)
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        kid_client = APIClient()
+        kid_client.force_authenticate(kid)
+        self.assertEqual(kid_client.get('/api/auth/photo/').data, {'photo': None})
+        self.assertEqual(kid_client.put('/api/auth/photo/', {'photo': photo_file()}, format='multipart').status_code, 403)
+        self.assertFalse(kid_client.get('/api/auth/me/').data['photoWaiting'])
+        # Turned back on, it's there again.
+        with self.settings(YOUTH_PROFILE_PHOTOS=True):
+            self.assertEqual(self.client.get(url).data['photo'], saved)
+            self.assertEqual(self.client.get(saved).status_code, 200)
 
     def test_not_other_peoples_players(self):
         kid = User.objects.create_user(type='youth', first_name='Kim')
@@ -1235,8 +1282,14 @@ class UsernameTests(TestCase):
 class ProfilePageAndCoachRequestTests(TestCase):
     def setUp(self):
         self.coach = User.objects.create_user(
-            'coach@example.com', None, first_name='Pat', last_name='Coach', is_coach=True, username='coachpat'
+            'coach@example.com', None, first_name='Pat', last_name='Coach', is_coach=True, username='coachpat',
+            birth_date=date(1985, 1, 1),
         )
+        self.player = User.objects.create_user(
+            'sam@example.com', None, first_name='Sam', last_name='Reed', is_player=True, username='samreed',
+            birth_date=date(2000, 1, 1),
+        )
+        Link.objects.create(manager=self.coach, member=self.player, role=Link.Role.COACH, updated_at=timezone.now(), version=next_version())
         self.parent = User.objects.create_user('parent@example.com', None, first_name='Alex', is_parent=True)
         self.kid = User.objects.create_user(
             'kid@example.com', None, first_name='Kid', last_name='Lee', type=User.Type.YOUTH, username='kidlee'
@@ -1263,18 +1316,44 @@ class ProfilePageAndCoachRequestTests(TestCase):
         self.assertEqual(res.data['user']['firstName'], 'Pat')
         self.assertEqual(res.data['events'], [])
         self.assertNotIn('email', res.data['user'])
-        # A youth is a player, and shows only their last initial.
-        res = self.page('player', 'kidlee')
-        self.assertEqual(res.data['user']['lastName'], 'L.')
+        res = self.page('player', 'samreed')
+        self.assertEqual(res.data['user']['lastName'], 'Reed')
         self.assertFalse(res.data['canSeeStats'])
-        self.assertTrue(self.page('player', 'kidlee', self.parent).data['canSeeStats'])
-        self.assertEqual(self.page('player', 'kidlee', self.parent).data['yourLink']['role'], 'parent')
-        self.assertIsNone(self.page('player', 'kidlee', self.coach).data['yourLink'])
         self.assertIsNone(res.data['yourLink'])
+        self.assertTrue(self.page('player', 'samreed', self.coach).data['canSeeStats'])
+        self.assertEqual(self.page('player', 'samreed', self.coach).data['yourLink']['role'], 'coach')
+        self.assertIsNone(self.page('player', 'samreed', self.parent).data['yourLink'])
         self.assertEqual(self.page('player', 'coachpat').status_code, 404)
-        self.assertEqual(self.page('coach', 'kidlee').status_code, 404)
+        self.assertEqual(self.page('coach', 'samreed').status_code, 404)
         self.assertEqual(self.page('coach', 'nobody').status_code, 404)
         self.assertEqual(self.page('referee', 'coachpat').status_code, 404)
+
+    def test_only_adults_of_18_or_over_have_pages(self):
+        # A youth has none, and it looks just like a username nobody has.
+        self.assertEqual(self.page('player', 'kidlee').data, self.page('player', 'nobody-here').data)
+        self.assertEqual(self.page('player', 'kidlee').status_code, 404)
+        self.assertFalse(public_json(self.kid)['hasPage'])
+        # Nor does an adult account without a date of birth, or one under 18, player or coach.
+        User.objects.filter(pk=self.player.pk).update(birth_date=None)
+        self.assertEqual(self.page('player', 'samreed').status_code, 404)
+        User.objects.filter(pk=self.player.pk).update(birth_date=years_ago(18, days=-1), is_coach=True)
+        self.assertEqual(self.page('player', 'samreed').status_code, 404)
+        self.assertEqual(self.page('coach', 'samreed').status_code, 404)
+        self.player.refresh_from_db()
+        self.assertFalse(public_json(self.player)['hasPage'])
+        # From their 18th birthday, both pages show.
+        User.objects.filter(pk=self.player.pk).update(birth_date=years_ago(18))
+        self.assertEqual(self.page('player', 'samreed').status_code, 200)
+        self.assertEqual(self.page('coach', 'samreed').status_code, 200)
+        self.player.refresh_from_db()
+        self.assertTrue(public_json(self.player)['hasPage'])
+
+    @override_settings(PUBLIC_PAGE_MIN_AGE=None)
+    def test_pages_for_everyone_can_be_turned_back_on(self):
+        res = self.page('player', 'kidlee')
+        self.assertEqual(res.status_code, 200)
+        # A youth shows only their last initial.
+        self.assertEqual(res.data['user']['lastName'], 'L.')
 
     def test_parent_sees_their_children_on_a_coach_page(self):
         children = self.page('coach', 'coachpat', self.parent).data['children']

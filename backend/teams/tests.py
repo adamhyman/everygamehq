@@ -197,8 +197,12 @@ class TeamTests(TestCase):
         self.assertEqual(client_for(self.other_parent).get(f'/api/teams/{blue.id}/').status_code, 404)
         add_photo(ProfilePhoto, b'\xff\xd8\xffphoto', 'image/jpeg', user=self.coach)
         family_view = client_for(self.parent).get(f'/api/teams/{blue.id}/').data
-        self.assertEqual(photo_at(family_view['roster'][0]['photo']), b'\xff\xd8\xffphoto')
+        # A youth's picture isn't shown while youth profile pictures are off; the coach's is.
+        self.assertIsNone(family_view['roster'][0]['photo'])
         self.assertEqual(photo_at(family_view['staff'][0]['photo']), b'\xff\xd8\xffphoto')
+        with self.settings(YOUTH_PROFILE_PHOTOS=True):
+            family_view = client_for(self.parent).get(f'/api/teams/{blue.id}/').data
+            self.assertEqual(photo_at(family_view['roster'][0]['photo']), b'\xff\xd8\xffphoto')
         coach_view = client_for(self.coach).get(f'/api/teams/{blue.id}/').data
         self.assertEqual(coach_view['roster'][0]['contacts'], [{'name': 'Sam', 'email': 'sam@example.com', 'phone': '+15551234567'}])
         self.assertEqual(self.roster(blue, self.other_parent), 404)

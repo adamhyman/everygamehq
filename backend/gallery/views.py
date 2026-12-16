@@ -1,11 +1,11 @@
-"""Friends, uploads, tags, and abuse reports.
+"""Uploads, tags, and abuse reports.
 
-A youth's parents answer for them: friend requests to a youth, a youth's own friend requests, and tags of a youth
-all go to the youth's parents. Each step leaves a Notification for whoever has to answer it.
+A youth's parents answer for them: tags of a youth go to the youth's parents. Each step leaves a Notification for
+whoever has to answer it.
 """
 
 from django.core.files.base import ContentFile
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import Q
 from django.http import FileResponse, HttpResponseRedirect
 from django.utils import timezone
@@ -19,7 +19,7 @@ from accounts.models import Link, Notification, User
 from accounts.profiles import parse_id
 from tracker.sports import BASKETBALL, SPORTS
 
-from .models import AbuseReport, Friendship, Media, MediaTag
+from .models import AbuseReport, Media, MediaTag
 from .photos import prepare_photo
 
 MAX_PHOTO_BYTES = 15 * 1024 * 1024
@@ -40,7 +40,7 @@ def parents_of(user):
 
 
 def answerers(user):
-    """Who answers friend requests and tags for this person: themselves, or a youth's parents."""
+    """Who answers tags for this person: themselves, or a youth's parents."""
     return parents_of(user) if user.type == User.Type.YOUTH else [user]
 
 
@@ -50,134 +50,6 @@ def notify(users, kind, **about):
 
 def mark_answered(**about):
     Notification.objects.filter(read=False, **about).update(read=True)
-
-
-# Friends
-
-
-def open_friendship(a, b):
-    """The pending or accepted friendship between two people, either way round, or None."""
-    return Friendship.objects.filter(
-        Q(from_user=a, to_user=b) | Q(from_user=b, to_user=a),
-        status__in=[Friendship.Status.PENDING, Friendship.Status.ACCEPTED],
-    ).first()
-
-
-def friend_ids(user):
-    pairs = Friendship.objects.filter(Q(from_user=user) | Q(to_user=user), status=Friendship.Status.ACCEPTED)
-    return {f.to_user_id if f.from_user_id == user.pk else f.from_user_id for f in pairs}
-
-
-def speaks_for(user, person):
-    """Whether this user can act for that person: it's them, or they're the youth's parent."""
-    return user == person or user in answerers(person)
-
-
-def friendship_for_viewer(viewer, person):
-    """What a person's page shows the viewer about being friends: None, or the friendship and its direction."""
-    if not viewer.is_authenticated or viewer == person:
-        return None
-    found = open_friendship(viewer, person)
-    if found is None:
-        return None
-    return {'id': found.id, 'status': found.status, 'sentByYou': found.from_user_id == viewer.pk}
-
-
-@api_view(['GET', 'POST'])
-def friends(request):
-    """GET: your friends, and friend requests you've sent that are still waiting.
-    POST {username} or {userId}: ask someone to be friends. A youth's request first goes to their parent."""
-    me = request.user
-    if request.method == 'GET':
-        mine = Friendship.objects.filter(Q(from_user=me) | Q(to_user=me)).select_related('from_user', 'to_user')
-        accepted = mine.filter(status=Friendship.Status.ACCEPTED)
-        return Response({
-            'friends': sorted(
-                ({'friendshipId': f.id} | (f.to_json()['to'] if f.from_user_id == me.pk else f.to_json()['from']) for f in accepted),
-                key=lambda u: (u['firstName'].lower(), u['lastName'].lower()),
-            ),
-            'sent': [f.to_json() for f in mine.filter(from_user=me, status=Friendship.Status.PENDING)],
-        })
-
-    username = str(request.data.get('username') or '').strip().lower()
-    query = User.objects.filter(username=username) if username else User.objects.filter(pk=parse_id(request.data.get('userId')))
-    them = query.filter(is_active=True).first()
-    if them is None:
-        return error('No one has that username.', status.HTTP_404_NOT_FOUND)
-    if them == me:
-        return error("You can't be friends with yourself.")
-    if them.type == User.Type.YOUTH and not parents_of(them):
-        return error(f"{first_name(them)} can't get friend requests until a parent joins EveryGameHQ.")
-    youth = me.type == User.Type.YOUTH
-    my_parents = parents_of(me) if youth else []
-    if youth and not my_parents:
-        return error('Ask a parent to join EveryGameHQ first. They approve your friend requests.')
-    with transaction.atomic():
-        found = open_friendship(me, them)
-        if found is not None:
-            return error(
-                f"You're already friends with {first_name(them)}." if found.status == Friendship.Status.ACCEPTED
-                else f'There is already a friend request between you and {first_name(them)}.',
-                status.HTTP_409_CONFLICT,
-            )
-        try:
-            friendship = Friendship.objects.create(from_user=me, to_user=them, from_approved=not youth)
-        except IntegrityError:
-            return error(f'There is already a friend request between you and {first_name(them)}.', status.HTTP_409_CONFLICT)
-        if youth:
-            notify(my_parents, Notification.Kind.FRIEND_APPROVAL, friendship=friendship)
-        else:
-            notify(answerers(them), Notification.Kind.FRIEND_REQUEST, friendship=friendship)
-    return Response(friendship.to_json(), status=status.HTTP_201_CREATED)
-
-
-@api_view(['POST', 'DELETE'])
-def friendship(request, friendship_id):
-    """POST {answer: "accept" or "deny"} answers the request's next step: a parent approving their youth's
-    request, or the person asked (or their parent) accepting it. DELETE takes back a request, or unfriends."""
-    me = request.user
-    with transaction.atomic():
-        found = Friendship.objects.select_for_update().select_related('from_user', 'to_user').filter(pk=friendship_id).first()
-        if found is None or not (speaks_for(me, found.from_user) or speaks_for(me, found.to_user)):
-            return error('No such friend request.', status.HTTP_404_NOT_FOUND)
-
-        if request.method == 'DELETE':
-            if found.status == Friendship.Status.ACCEPTED:
-                found.status = Friendship.Status.ENDED
-            elif found.status == Friendship.Status.PENDING and speaks_for(me, found.from_user):
-                found.status = Friendship.Status.CANCELED
-                Notification.objects.filter(friendship=found).exclude(kind=Notification.Kind.FRIEND_ACCEPTED).delete()
-            else:
-                return error('This friend request was already answered.', status.HTTP_409_CONFLICT)
-            found.answered_at = timezone.now()
-            found.save()
-            return Response(found.to_json())
-
-        answer = request.data.get('answer')
-        if answer not in ('accept', 'deny'):
-            return error('answer must be accept or deny.')
-        if found.status != Friendship.Status.PENDING:
-            return error(f'This friend request was already {found.status}.', status.HTTP_409_CONFLICT)
-        if not found.from_approved:
-            # A parent deciding whether their youth's request goes out.
-            if me not in parents_of(found.from_user):
-                return error("Only the child's parent can approve this.", status.HTTP_403_FORBIDDEN)
-            mark_answered(friendship=found, kind=Notification.Kind.FRIEND_APPROVAL)
-            if answer == 'accept':
-                found.from_approved = True
-                found.save()
-                notify(answerers(found.to_user), Notification.Kind.FRIEND_REQUEST, friendship=found)
-                return Response(found.to_json())
-        elif me not in answerers(found.to_user):
-            return error('Only the person asked, or their parent, can answer this.', status.HTTP_403_FORBIDDEN)
-        else:
-            mark_answered(friendship=found, kind=Notification.Kind.FRIEND_REQUEST)
-        found.status = Friendship.Status.ACCEPTED if answer == 'accept' else Friendship.Status.DENIED
-        found.answered_at = timezone.now()
-        found.save()
-        if found.status == Friendship.Status.ACCEPTED:
-            notify(answerers(found.from_user), Notification.Kind.FRIEND_ACCEPTED, friendship=found)
-    return Response(found.to_json())
 
 
 # Photos and videos
@@ -213,21 +85,21 @@ def childrens_coaches(user):
     return set(Link.objects.filter(member__in=children, role=Link.Role.COACH, deleted=False).values_list('manager_id', flat=True))
 
 
-def own_and_friends(user):
-    """Ids of themselves, their children, youth players they coach, and their friends."""
+def own_and_managed(user):
+    """Ids of themselves, their children, and youth players they coach."""
     managed = Link.objects.filter(manager=user, deleted=False, member__type=User.Type.YOUTH).values_list('member_id', flat=True)
-    return {user.pk, *managed, *friend_ids(user)}
+    return {user.pk, *managed}
 
 
 def only_as_coach(user):
     """Ids of who this user can tag only because they coach the user's children. Those tags go on their coach page."""
-    return childrens_coaches(user) - own_and_friends(user)
+    return childrens_coaches(user) - own_and_managed(user)
 
 
 def taggable(user):
-    """Who this user can tag: themselves, their children, youth players they coach, their children's coaches, and
-    their friends. Only players, coaches, and youth can be tagged, so not someone who is only a parent."""
-    ids = own_and_friends(user) | childrens_coaches(user)
+    """Who this user can tag: themselves, their children, youth players they coach, and their children's coaches.
+    Only players, coaches, and youth can be tagged, so not someone who is only a parent."""
+    ids = own_and_managed(user) | childrens_coaches(user)
     return User.objects.filter(
         Q(is_player=True) | Q(is_coach=True) | Q(type=User.Type.YOUTH), pk__in=ids, is_active=True
     ).order_by('first_name', 'last_name')
@@ -269,7 +141,7 @@ def add_tag(media, person, tagger, role=None):
         raise ValueError(f"{first_name(person)} can't be tagged. Only players and coaches can be tagged in photos.")
     if not taggable(tagger).filter(pk=person.pk).exists():
         raise ValueError(
-            "You can only tag yourself, your children, players you coach, your children's coaches, and your friends."
+            "You can only tag yourself, your children, players you coach, and your children's coaches."
         )
     who = answerers(person)
     if not who:

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { activeSports, agesLabel, api, ApiError, fullName, mediumDate, organizationPath, repeatLabel, type ApiUser, type CoachLocation, type EventPage } from './api';
+import { activeSports, agesLabel, api, money, priceLabel, ApiError, fullName, mediumDate, organizationPath, repeatLabel, type ApiUser, type CoachLocation, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
 import { EventForm, EventSignups, longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
 import { zoneName } from './timezones';
@@ -52,6 +52,9 @@ export function EventScreen({
   }
 
   const ages = agesLabel(event);
+  const price = priceLabel(event);
+  // A series signed up for all at once costs its price for each date that's still on.
+  const dates = event.series?.signup === 'all' ? event.seriesDates.filter((d) => !d.canceled).length : 1;
   const fits = (age: number) => (event.minAge === null || age >= event.minAge) && (event.maxAge === null || age <= event.maxAge);
 
   const run = async (person: Person, action: () => Promise<unknown>, done: string) => {
@@ -202,6 +205,12 @@ export function EventScreen({
             {event.locationAddress ? `, ${event.locationAddress}` : ''}
           </Text>
           {ages && <Text style={line}>{ages}</Text>}
+          {price && (
+            <Text style={line}>
+              {price}
+              {event.price && dates > 1 ? `, ${money(event.price * dates)} for all ${dates} dates` : ''}
+            </Text>
+          )}
           {!!event.description && <Text style={[line, { color: t.text, marginTop: 12 }]}>{event.description}</Text>}
           {event.youRun && (
             <View style={{ flexDirection: 'row', marginTop: 16 }}>

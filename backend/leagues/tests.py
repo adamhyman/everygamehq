@@ -112,6 +112,17 @@ class LeagueTests(TestCase):
         self.assertEqual(res.data['name'], 'Spring')
         self.assertEqual(self.client.delete(f'/api/seasons/{season["id"]}/').status_code, 204)
 
+    def test_registration_fee(self):
+        season = self.add_season(registrationFee=12000)
+        self.assertEqual((season['registrationFee'], season['showFree']), (12000, False))
+        self.assertEqual(self.client.get('/api/leagues/westside/').data['seasons'][0]['registrationFee'], 12000)
+        self.assertIn('registration fee must be', self.add_season(expect=400, registrationFee=-5)['error'])
+        res = self.client.put(f'/api/seasons/{season["id"]}/', SEASON | {'registrationFee': 0, 'showFree': True}, format='json')
+        self.assertEqual((res.data['registrationFee'], res.data['showFree']), (0, True))
+        # Left off, no fee is shown.
+        res = self.client.put(f'/api/seasons/{season["id"]}/', SEASON, format='json')
+        self.assertEqual((res.data['registrationFee'], res.data['showFree']), (None, False))
+
     def test_registration_is_open_between_its_dates(self):
         today = timezone.localdate()
         open_now = self.add_season(registrationOpens=str(today - timedelta(days=1)), registrationCloses=str(today))

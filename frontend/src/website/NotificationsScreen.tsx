@@ -1,5 +1,5 @@
 // Your notifications: things to answer, like a parent asking you to coach their child, a player asking you to be
-// their parent or guardian, an invite to follow a youth you were listed as the parent of, a friend request, or a tag in a photo, and news about what you asked or about your child, like another parent removing them, or a coach canceling an event they signed up for. A youth's parent gets and answers the youth's.
+// their parent or guardian, an invite to follow a youth you were listed as the parent of, or a tag in a photo, and news about what you asked or about your child, like another parent removing them, or a coach canceling an event they signed up for. A youth's parent gets and answers the youth's.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Linking, Text, View } from 'react-native';
 
@@ -729,41 +729,6 @@ function Item({
           </Text>
         )}
       </>
-    );
-  }
-
-  const f = n.friendship;
-  if (f && n.kind === 'friend_request') {
-    const waiting = f.status === 'pending' && f.fromApproved;
-    return (
-      <>
-        <Text style={body}>
-          <NameLink person={f.from} /> wants to be friends with {whom(f.to, user)}.
-        </Text>
-        {waiting
-          ? buttons('Accept', 'Deny', () => api.answerFriend(f.id, 'accept'), () => api.answerFriend(f.id, 'deny'))
-          : done(f.status === 'accepted' || f.status === 'ended', f.status === 'denied' ? 'Denied.' : f.status === 'canceled' ? 'They took it back.' : 'Accepted.')}
-      </>
-    );
-  }
-  if (f && n.kind === 'friend_approval') {
-    const waiting = f.status === 'pending' && !f.fromApproved;
-    return (
-      <>
-        <Text style={body}>
-          {whom(f.from, user).replace(/^y/, 'Y')} wants to send a friend request to <Bold>{fullName(f.to)}</Bold>.
-        </Text>
-        {waiting
-          ? buttons('Approve', 'Deny', () => api.answerFriend(f.id, 'accept'), () => api.answerFriend(f.id, 'deny'))
-          : done(f.fromApproved, f.fromApproved ? 'Approved and sent.' : f.status === 'canceled' ? 'Taken back.' : 'Denied.')}
-      </>
-    );
-  }
-  if (f) {
-    return (
-      <Text style={body}>
-        <Bold>{fullName(f.to)}</Bold> accepted {whom(f.from, user, 'your')}{f.from.id === user.id ? '' : "'s"} friend request.
-      </Text>
     );
   }
 

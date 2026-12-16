@@ -18,6 +18,7 @@ import { OrganizationManageScreen } from './OrganizationManageScreen';
 import { OrganizationScreen } from './OrganizationScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PersonScreen } from './PersonScreen';
+import { AddBirthDate, needsBirthDate } from './AddBirthDate';
 import { PhotosScreen } from './PhotosScreen';
 import { hasSchedule, ScheduleScreen } from './ScheduleScreen';
 import { PracticeScreen } from './PracticeScreen';
@@ -273,6 +274,8 @@ export default function Website() {
       />
     );
   }
+  // Everyone needs a date of birth: adult accounts made before it was asked for add theirs first.
+  else if (needsBirthDate(user)) page = <AddBirthDate onSaved={setUser} />;
   else if (view === 'account') page = <AccountScreen key={user.id} user={user} onUserChanged={setUser} />;
   else if (view === 'notifications') page = <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;
   else if (view === 'photos') page = <PhotosScreen key={user.id} user={user} />;
@@ -357,7 +360,6 @@ export default function Website() {
                   {navLink('home', 'Home')}
                   {navLink('teams', 'Teams')}
                   {navLink('practice', 'Practice')}
-                  {navLink('photos', 'Photos')}
                   {hasSchedule(user) && navLink('schedule', 'Calendar')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
                   {navLink('account', 'Account')}

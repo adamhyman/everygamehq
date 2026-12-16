@@ -349,6 +349,7 @@ class LocationAndEventTests(TestCase):
         self.assertEqual([e['id'] for e in self.client.get('/api/events/').data], [going['id']])
         self.assertEqual([e['id'] for e in self.client.get('/api/events/?when=past').data], [ended['id']])
         self.coach.username = 'cam'
+        self.coach.birth_date = date(1980, 1, 1)
         self.coach.save()
         self.assertEqual([e['id'] for e in self.client.get('/api/people/coach/cam/').data['events']], [going['id']])
         page = self.client.get(f'/api/events/{going["id"]}/page/').data
@@ -544,6 +545,27 @@ class EventSignupTests(TestCase):
         """Adds a clinic every day from June 15 to 17, 2099, and returns its events, soonest first."""
         self.add_event(repeat={'every': 'day', 'until': '2099-06-17', 'signup': signup}, **fields)
         return [CoachEvent.objects.get(pk=e['id']).to_json() for e in self.coach_client.get('/api/events/?start=2099-06-01').data]
+
+    def test_price(self):
+        # In cents, for each date of a series; left off, none is shown.
+        events = self.series('all', price=2550)
+        self.assertEqual([(e['price'], e['showFree']) for e in events], [(2550, False)] * 3)
+        self.assertEqual(self.add_event(date='2099-07-01')['price'], None)
+        for bad in (-1, 10_000_001, 25.5, '25', True):
+            res = self.coach_client.post('/api/events/', {
+                'title': 'Clinic', 'date': '2099-07-01', 'start': 840, 'end': 960, 'locationId': self.park, 'price': bad,
+            }, format='json')
+            self.assertIn('The price must be', res.data['error'])
+        # "Free" only counts with a price of 0.
+        self.assertEqual(self.add_event(date='2099-07-02', price=0, showFree=True)['showFree'], True)
+        self.assertEqual(self.add_event(date='2099-07-03', price=500, showFree=True)['showFree'], False)
+        # Changing all of a series changes each date's price.
+        res = self.coach_client.put(f'/api/events/{events[0]["id"]}/', {
+            'title': 'Clinic', 'date': '2099-06-15', 'start': 840, 'end': 960, 'locationId': events[0]['locationId'],
+            'price': 3000, 'apply': 'all',
+        }, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual([e.price for e in CoachEvent.objects.filter(series_id=events[0]['series']['id'])], [3000] * 3)
 
     def test_a_series_people_sign_up_for_date_by_date(self):
         events = self.series('each', slug='clinic', capacity=1)

@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from accounts.models import Link, Notification, User, check_timezone, public_json
 from accounts.photos import GROUP_PHOTO_SIDE, photo_url, read_photo, replace_photo
 from accounts.profiles import parse_id
-from scheduling.views import age_on, parse_date, text_field
+from scheduling.views import age_on, parse_date, parse_price, text_field
 
 from .models import DIVISION_LIMITS, Division, League, LeaguePhoto, Registration, Season
 
@@ -79,6 +79,9 @@ def season_json(season, see=League.MembersSee.DIVISIONS):
         'registrationCloses': closes.isoformat() if closes else None,
         'divisionMethod': season.division_method,
         'ageCutoff': season.age_cutoff.isoformat() if season.age_cutoff else None,
+        # In cents, for each player, or null for none shown.
+        'registrationFee': season.registration_fee,
+        'showFree': season.show_free,
         # Whether families can sign up today.
         'registrationOpen': season.registration_open,
         'divisions': [division_json(d, see) for d in season.divisions.all()],
@@ -242,10 +245,11 @@ def league_photo(request, slug):
 
 def apply_season(season, data):
     """Sets a season's fields from {name, startDate, endDate, timezone, registrationOpens, registrationOpensAt,
-    registrationCloses, divisionMethod, ageCutoff}. timezone, like America/Los_Angeles, is what its sign-up dates and
-    time are in; left off, a new season takes the league's latest season's, or for its first, the organization's.
+    registrationCloses, divisionMethod, ageCutoff, registrationFee, showFree}. timezone, like America/Los_Angeles, is
+    what its sign-up dates and time are in; left off, a new season takes the league's latest season's, or for its first, the organization's.
     registrationOpensAt is the time sign-ups open on registrationOpens, in minutes after midnight, or null for the start
-    of the day. divisionMethod is age, birth_year, or grade: how players are put in its divisions. It's fixed once the
+    of the day. registrationFee is in cents, or null for none shown; with 0, showFree says "Free" rather than
+    nothing. divisionMethod is age, birth_year, or grade: how players are put in its divisions. It's fixed once the
     season has divisions, since their ranges are in its terms. Left off, a new season divides players like the
     league's latest one. Raises ValueError."""
     season.name = text_field(data, 'name', 60, required=True)
@@ -276,6 +280,7 @@ def apply_season(season, data):
             raise ValueError('Enter the date sign-ups open, to open them at a time.')
     season.registration_opens_at = opens_at
     season.age_cutoff = dates['ageCutoff']
+    season.registration_fee, season.show_free = parse_price(data, 'registrationFee', 'The registration fee')
     if 'divisionMethod' in data:
         method = choice(data, 'divisionMethod', League.DivisionMethod)
         if season.pk and method != season.division_method and season.divisions.exists():

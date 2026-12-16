@@ -2,6 +2,7 @@
 their children, players under 19 asking someone to be their parent or guardian, and the notifications those
 requests make."""
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -10,7 +11,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from gallery.views import friendship_for_viewer, page_photos
+from gallery.views import page_photos
 from scheduling.models import CoachEvent
 from scheduling.times import upcoming
 from sync.models import next_version
@@ -46,12 +47,13 @@ def coaches(coach, youth):
 @permission_classes([AllowAny])
 def profile_page(request, role, username):
     """GET /api/people/player/<username>/ or /api/people/coach/<username>/: what that page shows. Anyone can see
-    it. Both show photos and videos they're tagged in as that role. A coach's page lists their upcoming events, and
+    it, but only adults of 18 or over have one (see User.has_public_page). Both show photos and videos they're tagged in as that role. A coach's page lists their upcoming events, and
     for a logged-in parent, their children and whether this coach coaches them or has been asked to."""
     if role not in ('player', 'coach'):
         return error('No such page.', status.HTTP_404_NOT_FOUND)
     person = User.objects.filter(username=username.lower(), is_active=True).first()
-    is_role = person is not None and (
+    # Under 18 there's no page: answered just like a username nobody has, so it doesn't show the account exists.
+    is_role = person is not None and person.has_public_page and (
         person.is_coach if role == 'coach' else person.is_player or person.type == User.Type.YOUTH
     )
     if not is_role:
@@ -60,7 +62,6 @@ def profile_page(request, role, username):
     data = {
         'user': public_json(person),
         'role': role,
-        'friendship': friendship_for_viewer(viewer, person),
         'photos': page_photos(person, role, PAGE_PHOTOS),
     }
     if role == 'player':
@@ -270,8 +271,6 @@ def waiting_for_answer():
     today = timezone.localdate()
     return (
         Q(kind=kind.COACH_REQUEST, coach_request__status=CoachRequest.Status.PENDING)
-        | Q(kind=kind.FRIEND_APPROVAL, friendship__status='pending', friendship__from_approved=False)
-        | Q(kind=kind.FRIEND_REQUEST, friendship__status='pending', friendship__from_approved=True)
         | Q(kind=kind.MEDIA_TAG, media_tag__status='pending')
         | Q(kind=kind.GUARDIAN_REQUEST, guardian_request__status=GuardianRequest.Status.PENDING)
         | Q(kind=kind.PARENT_INVITE, answer='', parent_invite__expires_at__gt=timezone.now())
@@ -295,7 +294,6 @@ def notifications(request):
     # A tag on a photo or video that's since been deleted has nothing left to show.
     mine = Notification.objects.filter(user=request.user).exclude(media_tag__media__deleted=True).select_related(
         'coach_request__coach', 'coach_request__youth', 'coach_request__requested_by',
-        'friendship__from_user', 'friendship__to_user',
         'media_tag__person', 'media_tag__tagged_by', 'media_tag__media__uploaded_by',
         'guardian_request__player', 'guardian_request__parent',
         'youth', 'invited_by', 'parent_invite__youth',
@@ -309,6 +307,10 @@ def notifications(request):
         'coach_event__coach', 'canceled_signup__person', 'canceled_signup__signed_up_by', 'canceled_signup__canceled_by',
         'canceled_signup__event', 'organization',
     )
+    # Requests to approve a youth's profile picture, and the answers, only show while those pictures are on.
+    if not settings.YOUTH_PROFILE_PHOTOS:
+        kind = Notification.Kind
+        mine = mine.exclude(kind__in=[kind.PROFILE_PHOTO_REQUEST, kind.PROFILE_PHOTO_ANSWERED])
     shown = mine
     if request.query_params.get('waiting'):
         # Apart, so its joins don't add to the ones above.

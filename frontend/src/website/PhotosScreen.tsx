@@ -183,7 +183,7 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
               </>
             )}
             <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Tag people (optional)</Text>
-            <Text style={[body, { marginBottom: 6 }]}>You can tag players and coaches: yourself, your children, players you coach, your children's coaches, and your friends.</Text>
+            <Text style={[body, { marginBottom: 6 }]}>You can tag players and coaches: yourself, your children, players you coach, and your children's coaches.</Text>
             {multiSport && inSport(sport).length < people.length && (
               <Text style={[body, { marginBottom: 6 }]}>Only people who play or coach {SPORTS[sport].name.toLowerCase()} are listed.</Text>
             )}

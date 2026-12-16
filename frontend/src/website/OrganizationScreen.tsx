@@ -5,7 +5,7 @@ import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 
 import { SPORTS } from '../sports';
 import { useTheme } from '../theme';
-import { agesLabel, api, ApiError, eventPath, leaguePath, mediaUrl, organizationPath, teamPath, type ApiUser, type Organization } from './api';
+import { agesLabel, api, priceLabel, ApiError, eventPath, leaguePath, mediaUrl, organizationPath, teamPath, type ApiUser, type Organization } from './api';
 import { longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
 import { zoneNote } from './timezones';
 import { Button, Card, Message } from './ui';
@@ -103,6 +103,7 @@ export function OrganizationScreen({
                   <Text style={line}>
                     {e.locationName}
                     {ages ? ` · ${ages}` : ''}
+                    {priceLabel(e) ? ` · ${priceLabel(e)}` : ''}
                   </Text>
                 </View>
                 <StatusBadge event={e} />

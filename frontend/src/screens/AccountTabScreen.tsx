@@ -4,6 +4,7 @@ import { ActivityIndicator, ScrollView, View } from 'react-native';
 
 import { api, ApiError, fullName, restoreSession, saveToken, whenSignedOut, type ApiUser } from '../website/api';
 import { AccountScreen } from '../website/AccountScreen';
+import { AddBirthDate, needsBirthDate } from '../website/AddBirthDate';
 import { AuthScreen } from '../website/AuthScreen';
 import { LegalScreen, type LegalPage } from '../website/LegalScreen';
 import { hasSchedule, ScheduleScreen } from '../website/ScheduleScreen';
@@ -70,6 +71,13 @@ export function AccountTabScreen({
         <>
           <Button label="Back" kind="secondary" onPress={() => setLegalPage(null)} />
           <LegalScreen page={legalPage} />
+        </>
+      ) : user && needsBirthDate(user) ? (
+        <>
+          <AddBirthDate onSaved={setUser} />
+          <View style={{ alignSelf: 'center' }}>
+            <Button label="Log out" kind="secondary" onPress={logOut} />
+          </View>
         </>
       ) : user ? (
         <>

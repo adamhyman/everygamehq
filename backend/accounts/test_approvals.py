@@ -81,6 +81,7 @@ class YouthApprovalTests(TestCase):
         self.kid.refresh_from_db()
         self.assertEqual((self.kid.email, self.kid.phone, self.kid.sports), ('kim2@example.com', '+15551234567', ['soccer']))
 
+    @override_settings(YOUTH_PROFILE_PHOTOS=True)
     def test_a_youths_new_picture_waits_for_a_parent(self):
         res = self.kid_client.put('/api/auth/photo/', {'photo': photo()}, format='multipart')
         self.assertEqual((res.data['photo'], res.data['waiting']), (None, True))
@@ -101,10 +102,21 @@ class YouthApprovalTests(TestCase):
         # Once answered, it doesn't wait for the other parent anymore.
         self.assertEqual(client_for(self.parent).get('/api/notifications/').data['unread'], 0)
 
+    def test_requests_hide_once_youth_pictures_are_off(self):
+        with self.settings(YOUTH_PROFILE_PHOTOS=True):
+            self.kid_client.put('/api/auth/photo/', {'photo': photo()}, format='multipart')
+            request_id = client_for(self.parent).get('/api/notifications/').data['notifications'][0]['pendingPhoto']['id']
+        self.assertEqual(self.kinds(self.parent), [])
+        self.assertEqual(client_for(self.parent).get('/api/notifications/').data['unread'], 0)
+        res = client_for(self.parent).post(f'/api/auth/photo-requests/{request_id}/', {'answer': 'approve'}, format='json')
+        self.assertEqual(res.status_code, 403)
+
+    @override_settings(YOUTH_PROFILE_PHOTOS=True)
     def test_parents_set_a_youths_picture_right_away(self):
         client_for(self.parent).put(f'/api/auth/photo/?userId={self.kid.pk}', {'photo': photo()}, format='multipart')
         self.assertTrue(ProfilePhoto.objects.filter(user=self.kid).exists())
 
+    @override_settings(YOUTH_PROFILE_PHOTOS=True)
     def test_a_youth_without_a_parent_cant_change_their_picture(self):
         Link.objects.filter(member=self.kid).update(deleted=True)
         self.assertIn('Ask a parent to join', self.kid_client.put('/api/auth/photo/', {'photo': photo()}, format='multipart').data['error'])
@@ -138,8 +150,8 @@ class JuniorCoachTests(TestCase):
         me = self.teen_client.get('/api/auth/me/').data
         self.assertEqual((me['juniorCoach'], me['juniorCoachWaiting']), (True, False))
         self.assertEqual(self.teen_client.get('/api/notifications/').data['notifications'][0]['kind'], 'junior_coach_answered')
-        # They have a coach page.
-        self.assertEqual(APIClient().get('/api/people/coach/tess/').data['user']['juniorCoach'], True)
+        # Under 18 they have no public coach page.
+        self.assertEqual(APIClient().get('/api/people/coach/tess/').status_code, 404)
 
     def test_parents_ask_them_to_coach_but_they_cant_add_players(self):
         self.approve()

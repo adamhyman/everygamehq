@@ -107,7 +107,8 @@ def photo_file(request, key):
     """The picture itself. From cloud storage this redirects to a link that expires in an hour."""
     # Every kind of picture: profile pictures, ones waiting for a parent, and league and team photos.
     found = next((p for model in Photo.__subclasses__() if (p := model.objects.filter(key=key).first())), None)
-    if found is None:
+    # A youth's profile picture, or one waiting for a parent, isn't shown while they're turned off.
+    if found is None or not getattr(getattr(found, 'user', None), 'can_have_profile_photo', True):
         return Response({'error': 'No such photo.'}, status=status.HTTP_404_NOT_FOUND)
     try:
         path = found.file.path

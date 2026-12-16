@@ -27,7 +27,7 @@ import {
   type YouthPerson,
 } from './api';
 import { CalendarFeedLinks } from './CalendarFeed';
-import { ProfilePhoto } from './ProfilePhoto';
+import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
 import { Button, Card, Checkbox, confirm, copy, Dropdown, Field, Message, NameLink, SportCheckboxes } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -136,7 +136,7 @@ export function YouthForm({
           <Checkbox
             checked={asFamily}
             label="Family (parent or guardian)"
-            detail="Family can approve their tags and friend requests, sign them up for events, and make login links."
+            detail="Family can approve their tags, sign them up for events, and make login links."
             onPress={() => setAsFamily((v) => !v)}
           />
         </View>
@@ -498,7 +498,7 @@ export function ManageYouth({
       {note && <Message text={note.text} kind={note.kind} />}
 
       <Text style={[sectionTitle, { marginTop: 0 }]}>Profile</Text>
-      <ProfilePhoto user={youth} managed canChange={familyDecides} />
+      {showsProfilePhoto(youth) && <ProfilePhoto user={youth} managed canChange={familyDecides} />}
       {editing ? (
         <YouthForm
           youth={youth}
@@ -511,7 +511,7 @@ export function ManageYouth({
         />
       ) : (
         <>
-          {youth.username && (
+          {youth.username && youth.hasPage && (
             <Text style={body}>
               Player page:{' '}
               {/* On the website, a link that opens in a new tab. The app only knows the path, so it's plain text there. */}

@@ -1,4 +1,4 @@
-"""Friends, and the photos and videos people upload and tag each other in."""
+"""The photos and videos people upload and tag each other in."""
 
 import uuid
 
@@ -7,50 +7,6 @@ from django.db import models
 
 from accounts.models import public_json
 from tracker.sports import BASKETBALL
-
-
-class Friendship(models.Model):
-    """One account asking another to be friends, and, if they accept, the friendship itself.
-    A youth's parent answers for them: requests to a youth go to their parents, and a youth's own requests
-    wait for a parent's OK (from_approved) before they're sent on."""
-
-    class Status(models.TextChoices):
-        PENDING = 'pending', 'Pending'
-        ACCEPTED = 'accepted', 'Accepted'
-        DENIED = 'denied', 'Denied'
-        # The asker took it back before it was answered.
-        CANCELED = 'canceled', 'Canceled'
-        # Either side unfriended after accepting.
-        ENDED = 'ended', 'Ended'
-
-    from_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
-    to_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
-    # False while a youth's request waits for their parent's OK.
-    from_approved = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-    answered_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=['from_user', 'to_user'], condition=models.Q(status__in=['pending', 'accepted']),
-                name='unique_open_friendship',
-            ),
-        ]
-
-    def __str__(self):
-        return f'{self.from_user} → {self.to_user} ({self.status})'
-
-    def to_json(self):
-        return {
-            'id': self.id,
-            'status': self.status,
-            'fromApproved': self.from_approved,
-            'from': public_json(self.from_user),
-            'to': public_json(self.to_user),
-            'createdAt': round(self.created_at.timestamp() * 1000),
-        }
 
 
 def media_path(instance, filename):

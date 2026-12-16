@@ -20,14 +20,12 @@ import {
   validUsername,
   type ApiLink,
   type ApiUser,
-  type Friend,
-  type Friendship,
   type GuardianRequest,
   type Relationship,
   type Role,
   type SyncData,
 } from './api';
-import { ProfilePhoto } from './ProfilePhoto';
+import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
 import { DEFAULT_ZONE, zoneName } from './timezones';
 import { Button, Card, confirm, Dropdown, Field, Message, RoleCheckboxes, SportCheckboxes, TimeZoneField } from './ui';
 
@@ -49,9 +47,9 @@ function youthNeeds(user: ApiUser) {
   return needs;
 }
 
-// The pages a username gives: a player page for players and youth, and a coach page for coaches.
+// The pages a username gives, from 18: a player page for players, and a coach page for coaches.
 const pageRoles = (user: ApiUser) =>
-  (['player', 'coach'] as const).filter((role) => (role === 'player' && user.type === 'youth') || hasRole(user, role));
+  user.hasPage ? (['player', 'coach'] as const).filter((role) => hasRole(user, role)) : [];
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -187,7 +185,7 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
 
   return (
     <Card title="Profile">
-      <ProfilePhoto user={user} />
+      {showsProfilePhoto(user) && <ProfilePhoto user={user} />}
       {note && <Message text={note.text} kind={note.kind} />}
       {editing ? (
         <>
@@ -270,9 +268,12 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
                     </Text>
                   );
                 })}
+                {!user.hasPage && (
+                  <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>Public player and coach pages are only for people 18 and over.</Text>
+                )}
               </>
             ) : (
-              <Text style={{ color: t.muted, fontSize: 16 }}>Not added. Pick one to get your own page.</Text>
+              <Text style={{ color: t.muted, fontSize: 16 }}>{user.hasPage ? 'Not added. Pick one to get your own page.' : 'Not added.'}</Text>
             )}
           </Row>
           <Row label="Email">
@@ -382,95 +383,6 @@ function JuniorCoach({ user, onChanged }: { user: ApiUser; onChanged: (user: Api
         <Text style={muted}>At {JUNIOR_COACH_AGE}, you can ask to be a Junior Coach and coach younger players.</Text>
       )}
     </View>
-  );
-}
-
-function Friends({ user }: { user: ApiUser }) {
-  const { t } = useTheme();
-  const [list, setList] = useState<{ friends: Friend[]; sent: Friendship[] } | null>(null);
-  const [username, setUsername] = useState('');
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-
-  const load = () => api.friends().then(setList, (e) => setNote({ text: errorText(e), kind: 'error' }));
-
-  useEffect(() => {
-    load();
-  }, [user.id]);
-
-  const run = async (key: string, action: () => Promise<string>) => {
-    setBusy(key);
-    setNote(null);
-    try {
-      setNote({ text: await action(), kind: 'success' });
-      await load();
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const ask = () =>
-    run('ask', async () => {
-      const sent = await api.requestFriend({ username: username.trim() });
-      setUsername('');
-      return sent.fromApproved
-        ? `Friend request sent to ${sent.to.firstName || fullName(sent.to)}.`
-        : 'Your parent will be asked to approve it first.';
-    });
-
-  const unfriend = async (f: Friend) => {
-    if (!(await confirm(`Remove ${fullName(f)} from your friends?`, 'Remove'))) return;
-    run(`end-${f.friendshipId}`, async () => {
-      await api.endFriendship(f.friendshipId);
-      return `${fullName(f)} is no longer your friend.`;
-    });
-  };
-
-  const takeBack = (f: Friendship) =>
-    run(`end-${f.id}`, async () => {
-      await api.endFriendship(f.id);
-      return 'Request taken back.';
-    });
-
-  const row = { flexDirection: 'row' as const, flexWrap: 'wrap' as const, alignItems: 'center' as const, gap: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.grid };
-
-  return (
-    <Card title="Friends">
-      {note && <Message text={note.text} kind={note.kind} />}
-      <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
-        Friends can tag each other in photos and videos. Requests to you show up on your Notifications page.
-      </Text>
-      {list?.friends.length === 0 && <Text style={{ color: t.muted, marginBottom: 8 }}>No friends yet.</Text>}
-      {list?.friends.map((f) => (
-        <View key={f.id} style={row}>
-          <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{fullName(f)}</Text>
-          <Button label="Remove" kind="secondary" onPress={() => unfriend(f)} busy={busy === `end-${f.friendshipId}`} />
-        </View>
-      ))}
-      {list?.sent.map((f) => (
-        <View key={f.id} style={row}>
-          <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{fullName(f.to)}</Text>
-          <Text style={{ color: t.muted }}>{f.fromApproved ? 'Waiting for them' : 'Waiting for your parent'}</Text>
-          <Button label="Take back" kind="secondary" onPress={() => takeBack(f)} busy={busy === `end-${f.id}`} />
-        </View>
-      ))}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', columnGap: 8, marginTop: 8 }}>
-        <Field
-          label="Add a friend by username"
-          value={username}
-          onChangeText={(text) => setUsername(text.replace(/\s/g, '').toLowerCase())}
-          autoCapitalize="none"
-          autoCorrect={false}
-          placeholder="e.g. sam_lee"
-          onSubmitEditing={ask}
-        />
-        <View style={{ marginBottom: 12 }}>
-          <Button label="Send request" onPress={ask} busy={busy === 'ask'} disabled={!username.trim()} />
-        </View>
-      </View>
-    </Card>
   );
 }
 
@@ -723,7 +635,7 @@ function TimeZone({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =
   );
 }
 
-// Your own profile, time zone, family, and friends: what the Account page shows when you pick yourself.
+// Your own profile, time zone, and family: what the Account page shows when you pick yourself.
 export function YourAccount({ user, onUserChanged }: { user: ApiUser; onUserChanged: (user: ApiUser) => void }) {
   return (
     <View style={{ maxWidth: 720, width: '100%', gap: 16 }}>
@@ -731,7 +643,6 @@ export function YourAccount({ user, onUserChanged }: { user: ApiUser; onUserChan
       <TimeZone user={user} onSaved={onUserChanged} />
       {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
       {canAddGuardian(user) && <Guardians user={user} />}
-      <Friends user={user} />
       <Followers user={user} />
     </View>
   );
