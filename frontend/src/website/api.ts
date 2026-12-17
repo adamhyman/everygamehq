@@ -17,7 +17,7 @@ export const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? `http://${devHost ?? 
 export const WEB_URL = Platform.OS === 'web' ? window.location.origin : 'https://www.everygamehq.com';
 
 // Matches the server: anyone younger signs up through a parent or guardian.
-export const OWN_ACCOUNT_AGE = 15;
+export const OWN_ACCOUNT_AGE = 18;
 
 const TOKEN_KEY = 'portal-token';
 

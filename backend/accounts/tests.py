@@ -111,20 +111,20 @@ class RegisterAndLoginTests(TestCase):
         self.assertEqual(self.register(birthDate='2001-02-03').status_code, 201)
         self.assertEqual(str(User.objects.get(phone='+15551234567').birth_date), '2001-02-03')
 
-    def test_anyone_14_or_under_signs_up_through_a_parent(self):
+    def test_anyone_under_18_signs_up_through_a_parent(self):
         today = timezone.localdate()
-        fourteen = today.replace(year=today.year - 15) + timedelta(days=1)  # turns 15 tomorrow
+        seventeen = today.replace(year=today.year - 18) + timedelta(days=1)  # turns 18 tomorrow
         for roles in (['player'], ['parent'], ['coach']):
-            res = self.register(roles=roles, birthDate=fourteen.isoformat())
+            res = self.register(roles=roles, birthDate=seventeen.isoformat())
             self.assertEqual(res.status_code, 400)
             self.assertEqual(
                 res.data['error'],
-                'You need to be 15 or older to make your own account. A parent or guardian must create an account '
+                'You need to be 18 or older to make your own account. A parent or guardian must create an account '
                 'first, and then add you as their player.',
             )
         self.assertFalse(User.objects.exists())
-        fifteen = today.replace(year=today.year - 15)
-        self.assertEqual(self.register(birthDate=fifteen.isoformat()).status_code, 201)
+        eighteen = today.replace(year=today.year - 18)
+        self.assertEqual(self.register(birthDate=eighteen.isoformat()).status_code, 201)
 
     def test_register_with_several_roles(self):
         self.register(roles=['coach', 'parent'])

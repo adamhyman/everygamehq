@@ -48,7 +48,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         ],
       },
       {
-        tip: 'Players 14 and under can\'t make their own account. A parent or guardian signs up first and then adds them. The sign-up page offers a link the player can text to their parent.',
+        tip: 'Players under 18 can\'t make their own account. A parent or guardian signs up first and then adds them. The sign-up page offers a link the player can text to their parent.',
       },
       { h: 'Log in' },
       {

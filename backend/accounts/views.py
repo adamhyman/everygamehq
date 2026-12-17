@@ -269,7 +269,7 @@ def roles_from(data):
 
 @api_view(['POST'])
 def change_account_type(request):
-    """Sets {roles}: any of Player, Coach, and Parent. A youth may switch to an adult account at 14, once
+    """Sets {roles}: any of Player, Coach, and Parent. A youth may switch to an adult account at 18, once
     their email or phone is verified, and from then on logs in with codes to it."""
     user = request.user
     roles = roles_from(request.data)

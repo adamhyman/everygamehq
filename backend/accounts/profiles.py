@@ -31,7 +31,7 @@ def _text(data, field, max_length=150):
 # and guardians.
 ADULT_ACCOUNT_AGE = 18
 # Anyone younger can't sign up themselves: a parent or guardian signs up first and adds them.
-OWN_ACCOUNT_AGE = 15
+OWN_ACCOUNT_AGE = 18
 
 
 def parse_birth_date(value):
