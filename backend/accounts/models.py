@@ -175,6 +175,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Nobody who isn't logged in sees them.
     coach_page_email = models.BooleanField(default=False)
     coach_page_phone = models.BooleanField(default=False)
+    # Whether they're emailed, and texted when it's soon, when an event they or their children are going to is
+    # canceled, put back on, or changes when or where it is (scheduling/news.py). They're told on Notifications either way.
+    event_news_email = models.BooleanField(default=True)
+    event_news_text = models.BooleanField(default=True)
 
     objects = UserManager()
 
@@ -284,6 +288,9 @@ class User(AbstractBaseUser, PermissionsMixin):
             # Whether their coach page shows their email and phone number to people who are logged in.
             'coachPageEmail': self.coach_page_email,
             'coachPagePhone': self.coach_page_phone,
+            # Whether they're emailed, and texted when it's soon, about canceled and changed events.
+            'eventNewsEmail': self.event_news_email,
+            'eventNewsText': self.event_news_text,
             'betaFeatures': self.beta_features,
             'leaguesRun': [{'slug': l.slug, 'name': l.name} for l in League.objects.filter(League.run_by(self)).distinct()],
             'organizationsRun': [
@@ -516,9 +523,11 @@ class Notification(models.Model):
         JUNIOR_COACH_ANSWERED = 'junior_coach_answered', 'Junior Coach request answered'
         # To a coach: someone canceled a spot in an event they run. canceled_signup says who and when.
         EVENT_SIGNUP_CANCELED = 'event_signup_canceled', 'Event spot canceled'
-        # To the families (or adult players) signed up for a coach's event: the coach canceled it, or put it back on.
+        # To the families (or adult players) signed up for a coach's event: the coach canceled it, put it back on, or
+        # changed when or where it is.
         EVENT_CANCELED = 'event_canceled', 'Event canceled'
         EVENT_RESTORED = 'event_restored', 'Canceled event back on'
+        EVENT_CHANGED = 'event_changed', 'Event changed'
         # To a youth's parents: their child asked them to RSVP for a team event or sign them up for a coach's event.
         # They approve or decline it there. To the youth: the answer.
         EVENT_ASK = 'event_ask', 'Event RSVP or sign-up to approve'
@@ -809,6 +818,8 @@ class SentEmail(models.Model):
         # From before login codes, when added players claimed their account with a code and a password.
         CLAIM_ACCOUNT = 'claim_account', 'Claim account'
         PARENT_INVITE = 'parent_invite', 'Parent invite'
+        # An event someone's going to was canceled, put back on, or changed when or where it is.
+        EVENT_NEWS = 'event_news', 'Event canceled or changed'
         # Anything sent without saying what it is, like Django's own emails.
         OTHER = 'other', 'Other'
 
@@ -845,6 +856,8 @@ class SentText(models.Model):
 
     class Type(models.TextChoices):
         LOGIN_CODE = 'login_code', 'Login code'
+        # An event someone's going to soon was canceled, put back on, or changed when or where it is.
+        EVENT_NEWS = 'event_news', 'Event canceled or changed'
         # Anything sent without saying what it is.
         OTHER = 'other', 'Other'
 

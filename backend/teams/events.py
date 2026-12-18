@@ -17,6 +17,7 @@ from accounts.approvals import ask_about_event, end_event_asks
 from accounts.models import EventAsk, Notification, check_timezone, public_json
 from accounts.profiles import parse_id
 from leagues.views import family_of
+from scheduling import news
 from scheduling.models import CoachEvent, CoachLocation, EventSeries
 from scheduling.series import APPLY, MAX_REPEAT_DAYS, change_series, parse_repeat, runs_into_each_other, series_dates, series_targets
 from scheduling.times import MAX_EVENT_DAYS, check_event_times, past as ended, upcoming
@@ -46,14 +47,16 @@ def players_on(team):
     return [m.player for m in team.members.filter(left_at__isnull=True).select_related('player')]
 
 
-def tell_team(team, kind, event, actor, series=None):
-    """Tells the team's families (or adult players) and coaches, except whoever made the change. series: it was to
-    more than one event in that series, from event on."""
+def tell_team(team, kind, event, actor, series=None, before=None):
+    """Tells the team's families (or adult players) and coaches, except whoever made the change, on Notifications, and
+    by email and text if it was canceled or changed (scheduling/news.py). series: it was to more than one event in that
+    series, from event on. before: for a change to one event, news.when_where(event) from before it."""
     people = {s.user for s in team.staff.select_related('user')}
     for player in players_on(team):
         people.update(family_of(player))
     people.discard(actor)
     Notification.objects.bulk_create([Notification(user=u, kind=kind, team_event=event, event_series=series) for u in people])
+    news.tell(people, kind, event, series, before)
 
 
 def minutes(data, field, required=True, days=1):
@@ -322,6 +325,7 @@ def team_event(request, event_id):
     if found.canceled:
         return error('It was canceled, so it can\'t be changed. Add a new one instead.')
     before = {f: getattr(found, f) for f in NEWS_FIELDS}
+    was = news.when_where(found)
     try:
         apply_event(found, request.data)
     except ValueError as e:
@@ -343,7 +347,7 @@ def team_event(request, event_id):
         if any(getattr(found, f) != v for f, v in before.items()):
             tell_team(team, Notification.Kind.TEAM_EVENT_CHANGED, changed[0], request.user, series=changed[0].series)
     elif (to_come or not found.over()) and any(getattr(found, f) != v for f, v in before.items()):
-        tell_team(team, Notification.Kind.TEAM_EVENT_CHANGED, found, request.user)
+        tell_team(team, Notification.Kind.TEAM_EVENT_CHANGED, found, request.user, before=was)
     return Response(schedule_json(team, request.user))
 
 

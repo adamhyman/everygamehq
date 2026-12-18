@@ -601,10 +601,13 @@ class EventSignupTests(TestCase):
         found = list(CoachEvent.objects.order_by('date'))
         self.assertEqual([(e.title, e.start) for e in found], [('Skills Clinic', 840), ('Late Clinic', 900), ('Late Clinic', 900)])
         self.assertNotEqual(found[0].series_id, found[1].series_id)
+        # Kim's family is told the time changed, about the date she's going to.
+        [changed] = Notification.objects.filter(user=self.parent)
+        self.assertEqual((changed.kind, changed.coach_event_id), ('event_changed', found[2].id))
         # Deleting all of the new series removes the one nobody signed up for, and cancels the other, telling the family.
         self.assertEqual(self.coach_client.delete(f'/api/events/{found[1].id}/?apply=all').status_code, 204)
         self.assertEqual([(e.date.day, e.canceled) for e in CoachEvent.objects.order_by('date')], [(15, False), (17, True)])
-        self.assertEqual([n.kind for n in Notification.objects.filter(user=self.parent)], ['event_canceled'])
+        self.assertEqual([n.kind for n in Notification.objects.filter(user=self.parent)], ['event_canceled', 'event_changed'])
 
     def test_extending_a_series_or_ending_it_early(self):
         events = self.series('all')

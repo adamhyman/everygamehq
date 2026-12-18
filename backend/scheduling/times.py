@@ -17,6 +17,12 @@ def moment(day, minutes, zone):
     return datetime.combine(day, time(), tzinfo=ZoneInfo(zone)) + timedelta(minutes=minutes)
 
 
+def clock(minutes):
+    """Like 5:30 PM."""
+    hour, minute = divmod(minutes % DAY_MINUTES, 60)
+    return f'{hour % 12 or 12}:{minute:02} {"AM" if hour < 12 else "PM"}'
+
+
 def check_event_times(start, end):
     """Raises ValueError unless an event's start is on its date and its end is after it, within MAX_EVENT_DAYS."""
     if not 0 <= start < DAY_MINUTES or end <= start:

@@ -63,6 +63,10 @@ export type ApiUser = {
   // Your own account, as a coach: whether your coach page shows your email and phone number to people logged in.
   coachPageEmail?: boolean;
   coachPagePhone?: boolean;
+  // Your own account: whether you're emailed, and texted when it's soon, when an event you or your children are going
+  // to is canceled or changes when or where it is.
+  eventNewsEmail?: boolean;
+  eventNewsText?: boolean;
   // Only on your own account: the leagues you run, as one of their admins or their organization's.
   leaguesRun?: { slug: string; name: string }[];
   // Only on your own account: the organizations you're an admin of.
@@ -329,6 +333,8 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // to approve. profile_photo_answered, junior_coach_answered: your parent answered.
 // event_ask: your child asks you to RSVP for a team event, or sign them up for a coach's event, to approve.
 // event_ask_answered: your parent answered.
+// event_canceled, event_restored, event_changed: a coach's or organization's event you or your child are going to was
+// canceled, put back on, or changed when or where it is.
 // organization_staff: an organization's admin added you to its staff.
 // organization_event_coaching: an organization's admin put you on one of its events, to run it or help.
 export type AppNotification = {
@@ -369,6 +375,7 @@ export type AppNotification = {
     | 'event_signup_canceled'
     | 'event_canceled'
     | 'event_restored'
+    | 'event_changed'
     | 'event_ask'
     | 'event_ask_answered'
     | 'organization_staff'
@@ -418,7 +425,9 @@ export type CoachEventNotice = {
   title: string;
   date: string;
   start: number;
+  end: number;
   timezone: string;
+  locationName: string;
   path: string;
   coachName: string;
   // For an organization's event, its name.
@@ -1252,6 +1261,7 @@ export const api = {
   setTimezone: (timezone: string) => call<ApiUser>('/api/auth/me/', { timezone }, 'PUT'),
   setCalendarColors: (calendarColors: CalendarColors) => call<ApiUser>('/api/auth/me/', { calendarColors }, 'PUT'),
   setCoachPageContact: (shown: { coachPageEmail: boolean; coachPagePhone: boolean }) => call<ApiUser>('/api/auth/me/', shown, 'PUT'),
+  setEventNews: (news: { eventNewsEmail: boolean; eventNewsText: boolean }) => call<ApiUser>('/api/auth/me/', news, 'PUT'),
   // Once, on an adult account made before everyone was asked for a date of birth.
   setBirthDate: (birthDate: string) => call<ApiUser>('/api/auth/me/', { birthDate }, 'PUT'),
   // Your profile picture as a data URI, or null. With a userId, a youth player's you coach or parent.

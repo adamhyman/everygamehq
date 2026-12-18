@@ -16,7 +16,7 @@ from accounts.approvals import ask_about_event, end_event_asks
 from accounts.models import EventAsk, Notification, User, check_timezone, link_name_taken, normalize_link_name
 from accounts.profiles import parse_id
 
-from . import directions
+from . import directions, news
 from .coach_schedule import (
     STEP,
     calendar,
@@ -542,7 +542,8 @@ def event(request, event_id):
     (see /api/organizations/<id>/events/), for its admins. DELETE removes one nobody ever signed up for. For one in a
     series, apply (PUT's body, or DELETE's ?apply=) is "one" (the default), "following" (it and the ones after), or
     "all": those that haven't started or been canceled get the same change, their dates moving by as much as its; and
-    deleting several removes the ones nobody signed up for, and cancels the rest, telling who was going."""
+    deleting several removes the ones nobody signed up for, and cancels the rest, telling who was going. Who's going
+    to the ones still to come is told when the change is to when or where it is."""
     found = find_run_event(request, event_id)
     if found is None:
         return error('No such event.', status.HTTP_404_NOT_FOUND)
@@ -568,6 +569,7 @@ def event(request, event_id):
     if found.canceled:
         return error('This event is canceled. Put it back on to change it.')
     before = found.date
+    was = news.when_where(found)
     try:
         if found.organization_id:
             fields, others = organization_event_fields(found.organization, request.data, found)
@@ -610,6 +612,9 @@ def event(request, event_id):
             change_series(found, changed, request.data.get('apply') or 'one', moved)
     except IntegrityError:
         return error('That link name is taken. Try adding the year or your name.')
+    if news.when_where(found) != was:
+        to_come = [e for e in changed if not e.over()]
+        tell_signed_up(to_come, Notification.Kind.EVENT_CHANGED, request.user, found.series, None if others_changed else was)
     return Response(coach_event_json(found, request.user))
 
 
@@ -646,18 +651,23 @@ def change_series_end(request, series):
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-def tell_signed_up(events, kind, actor, series=None):
+def tell_signed_up(events, kind, actor, series=None, before=None):
     """Tells everyone going to these events (or a youth's parents) and whoever signed them up, except actor, once
-    each: about the first of them they're going to. series: it's about more than one event in it, from that one on."""
+    each: about the first of them they're going to, on Notifications and by email and text (news.py). series: it's
+    about more than one event in it, from that one on. before: for a change to one event, news.when_where(event) from
+    before it."""
     events = sorted(events, key=lambda e: (e.date, e.start))
+    series = series if len(events) > 1 else None
     told = {}
     for event in events:
         for signup in event.signups.select_related('person', 'signed_up_by'):
             for user in {*told_about(signup.person), signup.signed_up_by} - {actor}:
                 told.setdefault(user, event)
     Notification.objects.bulk_create([
-        Notification(user=u, kind=kind, coach_event=e, event_series=series if len(events) > 1 else None) for u, e in told.items()
+        Notification(user=u, kind=kind, coach_event=e, event_series=series) for u, e in told.items()
     ])
+    for event in events:
+        news.tell([u for u, e in told.items() if e == event], kind, event, series, before)
 
 
 def cancel(events, actor, series=None):

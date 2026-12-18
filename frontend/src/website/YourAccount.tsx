@@ -624,6 +624,55 @@ function CoachPageContact({ user, onSaved }: { user: ApiUser; onSaved: (user: Ap
   );
 }
 
+// Whether they're emailed, and texted when it's soon, about canceled and changed events. Each box saves when it's
+// changed.
+function EventNews({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
+  const { t } = useTheme();
+  const [note, setNote] = useState<Note>(null);
+  const [busy, setBusy] = useState(false);
+
+  const change = async (news: { eventNewsEmail: boolean; eventNewsText: boolean }) => {
+    if (busy) return;
+    setBusy(true);
+    setNote(null);
+    try {
+      onSaved(await api.setEventNews(news));
+      setNote({ text: 'Saved.', kind: 'success' });
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const email = user.eventNewsEmail !== false;
+  const text = user.eventNewsText !== false;
+  return (
+    <Card title="Canceled and changed events">
+      <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
+        When an event you or your children are going to is canceled, or its time or place changes, you're told on
+        Notifications. You can be told by email and text too, so you don't miss it.
+      </Text>
+      {note && <Message text={note.text} kind={note.kind} />}
+      {user.email && user.emailVerified ? (
+        <Checkbox checked={email} label="Email me" detail={user.email} onPress={() => change({ eventNewsEmail: !email, eventNewsText: text })} />
+      ) : (
+        <Text style={{ color: t.muted, paddingVertical: 6 }}>Add and verify an email under Profile to get emails.</Text>
+      )}
+      {user.phone && user.phoneVerified ? (
+        <Checkbox
+          checked={text}
+          label="Text me when it's within 2 days"
+          detail={user.phone}
+          onPress={() => change({ eventNewsEmail: email, eventNewsText: !text })}
+        />
+      ) : (
+        <Text style={{ color: t.muted, paddingVertical: 6 }}>Add a phone number and log in with it once to get texts.</Text>
+      )}
+    </Card>
+  );
+}
+
 // Where they live: the time zone for what they set up, like a team. Events show their own.
 function TimeZone({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
   const { t } = useTheme();
@@ -686,6 +735,7 @@ export function YourAccount({ user, onUserChanged }: { user: ApiUser; onUserChan
       <Profile user={user} onSaved={onUserChanged} />
       {user.hasPage && hasRole(user, 'coach') && <CoachPageContact user={user} onSaved={onUserChanged} />}
       <TimeZone user={user} onSaved={onUserChanged} />
+      <EventNews user={user} onSaved={onUserChanged} />
       {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
       {canAddGuardian(user) && <Guardians user={user} />}
       <Followers user={user} />

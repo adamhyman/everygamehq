@@ -212,7 +212,9 @@ def me(request):
     the device when it isn't set yet. PUT {calendarColors} sets the colors you picked for your calendar. PUT
     {birthDate} adds your date of birth, once, to an adult account made before everyone was asked for one. PUT
     {coachPageEmail, coachPagePhone}, for coaches, says whether your coach page shows your email and phone number to
-    people who are logged in. Only what's sent changes."""
+    people who are logged in. PUT {eventNewsEmail, eventNewsText} says whether you're emailed, and texted when it's
+    soon, when an event you or your children are going to is canceled or changes when or where it is. Only what's sent
+    changes."""
     if request.method == 'PUT':
         fields = []
         if 'birthDate' in request.data:
@@ -249,6 +251,12 @@ def me(request):
                     return error(f'{key} must be true or false.')
                 if not request.user.is_coach:
                     return error('Only coaches have a coach page.', status.HTTP_403_FORBIDDEN)
+                setattr(request.user, field, request.data[key])
+                fields.append(field)
+        for key, field in (('eventNewsEmail', 'event_news_email'), ('eventNewsText', 'event_news_text')):
+            if key in request.data:
+                if not isinstance(request.data[key], bool):
+                    return error(f'{key} must be true or false.')
                 setattr(request.user, field, request.data[key])
                 fields.append(field)
         if fields:

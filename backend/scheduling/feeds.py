@@ -25,6 +25,7 @@ from tracker.sports import SPORTS
 
 from .models import CalendarFeed, CalendarFeedFetch, CoachEvent, EventSignup
 from .family import family, family_team_event_list
+from .times import clock
 from .views import error
 
 # What a feed covers: the last month, and the year ahead.
@@ -136,12 +137,6 @@ def record_fetch(request, token, feed, events=None):
     )
     cutoff = timezone.now() - timedelta(days=CalendarFeedFetch.FETCHES_KEPT_DAYS)
     CalendarFeedFetch.objects.filter(fetched_at__lt=cutoff).delete()
-
-
-def clock(minutes):
-    """Like 5:30 PM."""
-    hour, minute = divmod(minutes % (24 * 60), 60)
-    return f'{hour % 12 or 12}:{minute:02} {"AM" if hour < 12 else "PM"}'
 
 
 def moment(day, minutes, zone):

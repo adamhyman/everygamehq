@@ -71,6 +71,8 @@ Event times are minutes after midnight on the event's `date` where it happens, i
 
 Repeating events (`scheduling/series.py`): each date is an event of its own, pointing to the `EventSeries` it was added in (every day, or every week on some weekdays, through a date). Coach and organization events repeat too, and their series say whether people sign up for each date or for all of them at once (`signup`; see `sign_up` in `scheduling/views.py`).
 
+Event news (`scheduling/news.py`): when an event someone's going to is canceled, put back on, or changes when or where it is, they're told on Notifications (`tell_team` in `teams/events.py`, `tell_signed_up` in `scheduling/views.py`), and also emailed, and texted if it starts within 48 hours, unless they turned either off on the Account page. These go out once the change is saved, in a background thread.
+
 Calendar feeds (`scheduling/feeds.py`): each person's secret `CalendarFeed` link serves `/api/calendar/<token>.ics` with no login, for Google, Apple, and Outlook Calendar to subscribe to. It's built from the same data as `/api/schedule/` plus a coach's own events. `CalendarFeed.reset(user)` stops a link working; it's called when a youth switches to an adult account or a parent link is removed, since the parent may have the youth's link.
 
 ### Website (`frontend/src/website`)

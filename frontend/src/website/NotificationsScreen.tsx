@@ -687,6 +687,19 @@ function Item({
               {runner} put you on <Bold>{ce.title}</Bold> on {on}. It's on your calendar, and that time is taken from your
               hours.
             </>
+          ) : n.kind === 'event_changed' ? (
+            n.series ? (
+              <>
+                {runner} changed <Bold>{ce.title}</Bold>, {repeatLabel(n.series)} from {mediumDate(ce.date)} on. It's now{' '}
+                {timeRange(ce.date, ce.start, ce.end)}
+                {zoneNote(ce.timezone)} at {ce.locationName}.
+              </>
+            ) : (
+              <>
+                {runner} changed <Bold>{ce.title}</Bold>. It's now {mediumDate(ce.date)}, {timeRange(ce.date, ce.start, ce.end)}
+                {zoneNote(ce.timezone)} at {ce.locationName}.
+              </>
+            )
           ) : n.kind === 'event_restored' ? (
             <>
               {runner} put <Bold>{ce.title}</Bold> on {on} back on. Everyone who was signed up still has their spot.

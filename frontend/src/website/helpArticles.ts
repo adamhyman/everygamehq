@@ -148,7 +148,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { tip: 'No computer handy? In your phone\'s browser, turn on **Desktop site** before choosing the Google Calendar button.' },
       { h: 'How quickly changes show up' },
       {
-        p: 'Apple and Outlook check for changes about every hour. Google can take up to a day. Last-minute changes, like a cancelled practice, also come as notifications on EveryGameHQ, so check there too.',
+        p: 'Apple and Outlook check for changes about every hour. Google can take up to a day. Last-minute changes, like a cancelled practice, also come as notifications on EveryGameHQ, by email, and by text when it\'s within 2 days, so you hear about them sooner.',
       },
       { h: 'Keep the link private' },
       {
@@ -281,13 +281,13 @@ export const HELP_ARTICLES: HelpArticle[] = [
         p: 'Each event has its own page for families to sign up. Give it a **Link name** for an easy address, like everygamehq.com/event/summer-camp, and share that link.',
       },
       { h: 'See who signed up, or make changes' },
-      { p: 'Open the event\'s page to see everyone signed up. Choose **Edit this event** to change it.' },
+      { p: 'Open the event\'s page to see everyone signed up. Choose **Edit this event** to change it. When you change its time or place, everyone signed up is told on Notifications and by email, and by text if it\'s within 2 days.' },
       {
         p: "For an event with a price, each person signed up shows **Paid** or **Not paid**. When a family pays you, choose **Mark paid** next to their name, and **Mark not paid** to undo it. Each date of a repeating event is marked on its own. Families see it next to their sign-up on the event page.",
       },
       { h: 'Cancel an event' },
       {
-        p: 'In **Edit this event**, choose **Cancel event**. Everyone signed up is told, and the event stays on their calendars, crossed out. You keep the list of who was signed up, so you can sort out refunds. If you change your mind, choose **Put it back on**. An event nobody has signed up for can be deleted instead.',
+        p: 'In **Edit this event**, choose **Cancel event**. Everyone signed up is told, by email too, and the event stays on their calendars, crossed out. You keep the list of who was signed up, so you can sort out refunds. If you change your mind, choose **Put it back on**. An event nobody has signed up for can be deleted instead.',
       },
       { h: 'See who canceled' },
       {
@@ -329,7 +329,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         p: 'To change or cancel an event that repeats, choose **Edit** or **Cancel event** on it, and pick **Just this one**, **This and the ones after**, or **All of them**. To repeat it for longer or stop sooner, choose **Edit** and change the date next to **Repeats**, then **Change the end**.',
       },
       {
-        p: 'The team is told about new events, changes to when or where, and cancellations. Each event shows how many players are going, maybe, or can\'t go. Families can answer until it starts.',
+        p: 'The team is told about new events, changes to when or where, and cancellations. Changes and cancellations are also emailed, and texted when they\'re within 2 days. Each event shows how many players are going, maybe, or can\'t go. Families can answer until it starts.',
       },
       { h: 'Team settings and photos' },
       {
@@ -442,6 +442,10 @@ export const HELP_ARTICLES: HelpArticle[] = [
         ],
       },
       { tip: 'Parents get and answer their children\'s notifications.' },
+      { h: 'Emails and texts when an event changes' },
+      {
+        p: 'When an event you or your children are going to is canceled, or its time or place changes, you\'re also emailed. If it\'s within the next 2 days, you\'re texted too, at a phone number you\'ve logged in with. To stop either, go to **Account** and clear **Email me** or **Text me when it\'s within 2 days** under **Canceled and changed events**.',
+      },
     ],
   },
   {
