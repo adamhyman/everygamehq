@@ -706,7 +706,7 @@ def event_page_json(event, user):
     """What the event's sign-up page shows. With a user, also who they can sign up and whether they are, and for
     whoever runs it (see CoachEvent.runs) and the coaches working it, everyone who's signed up."""
     all_signups = list(event.signups.select_related('person', 'signed_up_by'))
-    signups = {s.person_id: s.id for s in all_signups}
+    signups = {s.person_id: s for s in all_signups}
     data = event.to_json(taken=len(signups)) | {
         'coachName': event.coach.full_name or 'Your coach',
         'past': event.over(),
@@ -731,7 +731,9 @@ def event_page_json(event, user):
                 'name': person.full_name or 'No name',
                 'isYou': person == user,
                 'age': age_on(person.birth_date, event.date) if person.birth_date else None,
-                'signupId': signups.get(person.id),
+                'signupId': signups[person.id].id if person.id in signups else None,
+                # Whether whoever runs it marked them paid, once they're signed up.
+                'paid': signups[person.id].paid_at is not None if person.id in signups else None,
                 # A youth whose parents haven't let them sign up themselves.
                 'askParent': person == user and not user.answers_for_self,
                 # They asked, and are waiting for a parent.
@@ -887,9 +889,11 @@ def my_schedule(request):
     })
 
 
-@api_view(['DELETE'])
+@api_view(['PUT', 'DELETE'])
 def event_signup(request, event_id, signup_id):
-    """Cancels a signup. Whoever runs the event (see CoachEvent.runs), whoever signed them up, the person, or their
+    """PUT {paid}, for whoever runs the event (see CoachEvent.runs): marks the sign-up paid or not. For a series
+    signed up for at once, each date is marked on its own.
+    DELETE cancels a signup. Whoever runs the event, whoever signed them up, the person, or their
     parents can, but a youth only if their parents let them sign up themselves. It's kept as a CanceledSignup for the
     event's coach, who's told unless they removed them, and for an organization's event, its admins too."""
     found = EventSignup.objects.filter(pk=signup_id, event_id=event_id).select_related('event__organization', 'person').first()
@@ -899,6 +903,16 @@ def event_signup(request, event_id, signup_id):
     )
     if not (runs or theirs):
         return error('No such signup.', status.HTTP_404_NOT_FOUND)
+    if request.method == 'PUT':
+        if not runs:
+            return error('Only whoever runs the event can mark who has paid.', status.HTTP_403_FORBIDDEN)
+        paid = request.data.get('paid')
+        if not isinstance(paid, bool):
+            return error('Say whether they have paid.')
+        if paid != (found.paid_at is not None):
+            found.paid_at = timezone.now() if paid else None
+            found.save(update_fields=['paid_at'])
+        return Response(found.to_json())
     if not runs and request.user.id != found.signed_up_by_id and not request.user.answers_for_self:
         return error('Ask a parent to cancel your spot.', status.HTTP_403_FORBIDDEN)
     # For a series signed up for at once, their spot on every date of it still to come.
@@ -910,7 +924,7 @@ def event_signup(request, event_id, signup_id):
         records = [
             CanceledSignup.objects.create(
                 event=s.event, person=s.person, signed_up_by_id=s.signed_up_by_id,
-                signed_up_at=s.created_at, canceled_by=request.user, removed=not theirs,
+                signed_up_at=s.created_at, canceled_by=request.user, removed=not theirs, paid_at=s.paid_at,
             )
             for s in canceling
         ]

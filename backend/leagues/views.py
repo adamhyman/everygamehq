@@ -460,6 +460,8 @@ def registration_json(registration, for_admins=False):
         'status': registration.status,
         'waitlistPosition': registration.waitlist_position,
         'createdAt': round(registration.created_at.timestamp() * 1000),
+        # The league's admins marked the registration fee paid.
+        'paid': registration.paid_at is not None,
     }
     if for_admins:
         by = registration.registered_by
@@ -562,9 +564,9 @@ def registrations(request, season_id):
 
 @api_view(['PUT', 'DELETE'])
 def registration(request, registration_id):
-    """PUT, for the league's admins: {divisionId} moves the player to another division of the season, and
-    {status: "registered"} lets them in from the waitlist. Admins decide, even past a division's spots. The family
-    is told either way. DELETE withdraws it: the family can, and so can the league's admins, who tell the family."""
+    """PUT, for the league's admins: {divisionId} moves the player to another division of the season,
+    {status: "registered"} lets them in from the waitlist, and {paid} marks the registration fee paid or not. Admins
+    decide, even past a division's spots. The family is told when they're moved or let in. DELETE withdraws it: the family can, and so can the league's admins, who tell the family."""
     found = Registration.objects.select_related('season__league', 'division', 'player').filter(
         pk=registration_id
     ).exclude(status=Registration.Status.WITHDRAWN).first()
@@ -602,6 +604,11 @@ def registration(request, registration_id):
             return error('A registration can only be let in from the waitlist.')
         let_in = found.status == Registration.Status.WAITLISTED
         found.status = Registration.Status.REGISTERED
+    if 'paid' in data:
+        if not isinstance(data['paid'], bool):
+            return error('Say whether they have paid.')
+        if data['paid'] != (found.paid_at is not None):
+            found.paid_at = timezone.now() if data['paid'] else None
     found.save()
     if let_in:
         notify_family(found, Notification.Kind.LEAGUE_LET_IN)

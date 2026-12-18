@@ -52,7 +52,10 @@ def signed_up_json(event, signups, user):
     return event.to_json() | {
         'coachName': event.coach.full_name or 'Your coach',
         'people': [
-            {'id': s.person_id, 'name': s.person.full_name or 'No name', 'isYou': s.person_id == user.id, 'signupId': s.id}
+            {
+                'id': s.person_id, 'name': s.person.full_name or 'No name', 'isYou': s.person_id == user.id,
+                'signupId': s.id, 'paid': s.paid_at is not None,
+            }
             for s in signups
         ],
     }

@@ -451,6 +451,9 @@ export function LeagueScreen({
                     <Text style={{ flex: 1, minWidth: 200, color: t.text }}>
                       {r.player.id === user?.id ? 'You' : r.player.firstName} · {season.divisions.find((d) => d.id === r.divisionId)?.name} ·{' '}
                       <Text style={{ fontWeight: '600', color: r.status === 'waitlisted' ? '#8a5a00' : '#2b8a3e' }}>{registrationStatus(r)}</Text>
+                      {!!season.registrationFee && (
+                        <Text style={{ color: r.paid ? '#2b8a3e' : '#8a5a00' }}> · {r.paid ? 'Paid' : 'Not paid yet'}</Text>
+                      )}
                     </Text>
                     <Button label="Withdraw" kind="secondary" onPress={() => withdraw(r, season)} />
                   </View>

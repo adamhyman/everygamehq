@@ -714,6 +714,8 @@ export type Registration = {
   // 1 for the first on the waitlist; null when they aren't on it.
   waitlistPosition: number | null;
   createdAt: number;
+  // The league's admins marked the registration fee paid. Payment happens outside EveryGameHQ.
+  paid: boolean;
   birthDate?: string | null;
   grade?: number | null;
   gender?: 'male' | 'female' | null;
@@ -1100,10 +1102,11 @@ export type CoachEvent = {
   canDelete?: boolean;
 };
 
-export type EventSignup = { id: number; personId: number; name: string; signedUpBy: string };
+// paid: whoever runs the event marked them paid. Payment happens outside EveryGameHQ.
+export type EventSignup = { id: number; personId: number; name: string; signedUpBy: string; paid: boolean };
 
-// A sign-up someone canceled, or whoever runs the event removed (removed). byYou: you canceled it. Times are in
-// milliseconds.
+// A sign-up someone canceled, or whoever runs the event removed (removed). paid: they'd been marked paid. byYou: you
+// canceled it. Times are in milliseconds.
 export type CanceledSignup = {
   id: number;
   personId: number;
@@ -1112,6 +1115,7 @@ export type CanceledSignup = {
   signedUpAt: number;
   canceledBy: string;
   removed: boolean;
+  paid: boolean;
   byYou: boolean;
   canceledAt: number;
 };
@@ -1136,14 +1140,24 @@ export type EventPage = CoachEvent & {
   seriesDates: { id: number; date: string; start: number; end: number; canceled: boolean; path: string }[];
   // You can edit it: its coach, or for an organization's event, the organization's admins.
   youRun: boolean;
-  // askParent: it's you, and your parents sign you up. asked: you asked them to, and are waiting.
-  people?: { id: number; name: string; isYou: boolean; age: number | null; signupId: number | null; askParent: boolean; asked: boolean }[];
+  // askParent: it's you, and your parents sign you up. asked: you asked them to, and are waiting. paid: whoever runs
+  // it marked them paid; null when they aren't signed up.
+  people?: {
+    id: number;
+    name: string;
+    isYou: boolean;
+    age: number | null;
+    signupId: number | null;
+    paid: boolean | null;
+    askParent: boolean;
+    asked: boolean;
+  }[];
 };
 
 // An event on your own calendar. people is who's going: you, or youth players you're a parent of.
 export type MyEvent = CoachEvent & {
   coachName: string;
-  people: { id: number; name: string; isYou: boolean; signupId: number }[];
+  people: { id: number; name: string; isYou: boolean; signupId: number; paid: boolean }[];
 };
 
 export type CoachSchedule = {
@@ -1324,7 +1338,7 @@ export const api = {
   removeDivision: (id: number) => call<void>(`/api/divisions/${id}/`, undefined, 'DELETE'),
   signUpForSeason: (seasonId: number, fields: RegistrationFields) => call<Registration>(`/api/seasons/${seasonId}/registrations/`, fields),
   registrations: (seasonId: number) => call<Registration[]>(`/api/seasons/${seasonId}/registrations/`),
-  updateRegistration: (id: number, fields: { divisionId?: number; status?: 'registered' }) =>
+  updateRegistration: (id: number, fields: { divisionId?: number; status?: 'registered'; paid?: boolean }) =>
     call<Registration>(`/api/registrations/${id}/`, fields, 'PUT'),
   withdrawRegistration: (id: number) => call<void>(`/api/registrations/${id}/`, undefined, 'DELETE'),
   board: (divisionId: number) => call<Board>(`/api/divisions/${divisionId}/board/`),
@@ -1418,6 +1432,9 @@ export const api = {
   signUp: (eventId: number, personId: number, confirmAge: boolean) =>
     call<EventPage>(`/api/events/${eventId}/signups/`, { personId, confirmAge }),
   cancelSignup: (eventId: number, signupId: number) => call<void>(`/api/events/${eventId}/signups/${signupId}/`, undefined, 'DELETE'),
+  // For whoever runs the event.
+  markSignupPaid: (eventId: number, signupId: number, paid: boolean) =>
+    call<EventSignup>(`/api/events/${eventId}/signups/${signupId}/`, { paid }, 'PUT'),
   // For a youth whose parents sign them up: ask them to, or take it back.
   askSignUp: (eventId: number) => call<EventPage>(`/api/events/${eventId}/ask/`, {}, 'PUT'),
   takeBackSignUpAsk: (eventId: number) => call<EventPage>(`/api/events/${eventId}/ask/`, undefined, 'DELETE'),

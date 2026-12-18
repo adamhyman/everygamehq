@@ -231,7 +231,7 @@ export function EventScreen({
           {event.signups.length === 0 && <Text style={{ color: t.muted }}>No one has signed up yet.</Text>}
           <EventSignups
             event={event}
-            canRemove={event.youRun}
+            canChange={event.youRun}
             onChanged={(message) => {
               setError(null);
               setNote(message);
@@ -273,7 +273,12 @@ export function EventScreen({
                     {p.isYou && <Text style={{ color: t.muted, fontWeight: '400' }}> (you)</Text>}
                   </Text>
                   {p.signupId !== null ? (
-                    <Text style={{ color: '#2b8a3e', marginTop: 2 }}>Signed up</Text>
+                    <Text style={{ color: '#2b8a3e', marginTop: 2 }}>
+                      Signed up
+                      {!!event.price && (
+                        <Text style={{ color: p.paid ? '#2b8a3e' : '#8a5a00' }}> · {p.paid ? 'Paid' : 'Not paid yet'}</Text>
+                      )}
+                    </Text>
                   ) : p.asked ? (
                     <Text style={{ color: t.muted, marginTop: 2 }}>Waiting for a parent to sign you up</Text>
                   ) : outOfRange ? (

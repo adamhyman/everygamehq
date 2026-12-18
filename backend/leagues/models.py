@@ -275,6 +275,8 @@ class Registration(models.Model):
     notes = models.TextField(blank=True)
     status = models.CharField(max_length=12, choices=Status.choices)
     created_at = models.DateTimeField(auto_now_add=True)
+    # When the league's admins marked the registration fee paid. Payment happens outside EveryGameHQ.
+    paid_at = models.DateTimeField(null=True, blank=True)
     withdrawn_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

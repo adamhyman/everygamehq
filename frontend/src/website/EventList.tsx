@@ -214,7 +214,7 @@ export function RunEventDetails({
           .{seeOnly ? ` ${org.name}'s admins change it.` : ''}
         </Text>
       )}
-      <EventSignups event={event} onChanged={onChanged} onError={onError} canRemove={!seeOnly} />
+      <EventSignups event={event} onChanged={onChanged} onError={onError} canChange={!seeOnly} />
     </View>
   );
 }

@@ -821,6 +821,28 @@ class EventSignupTests(TestCase):
         self.assertEqual(stranger.delete(f'/api/events/{event["id"]}/signups/{signup_id}/').status_code, 404)
         self.assertEqual(self.coach_client.delete(f'/api/events/{event["id"]}/signups/{signup_id}/').status_code, 204)
 
+    def test_marking_paid(self):
+        events = self.series('all', price=2500)
+        page = self.sign_up(events[0], self.kid)
+        signup = next(p['signupId'] for p in page['people'] if p['id'] == self.kid.id)
+        url = f'/api/events/{events[0]["id"]}/signups/{signup}/'
+        # Only whoever runs it marks who has paid.
+        self.assertEqual(self.client.put(url, {'paid': True}, format='json').status_code, 403)
+        self.assertEqual(self.coach_client.put(url, {'paid': 'yes'}, format='json').status_code, 400)
+        self.assertTrue(self.coach_client.put(url, {'paid': True}, format='json').data['paid'])
+        # Each date of a series is marked on its own.
+        mine = self.coach_client.get('/api/events/?start=2099-06-01').data
+        self.assertEqual([[s['paid'] for s in e['signups']] for e in mine], [[True], [False], [False]])
+        # The family sees it on the event page and their calendar.
+        paid = {p['id']: p['paid'] for p in self.client.get(f'/api/events/{events[0]["id"]}/page/').data['people']}
+        self.assertEqual((paid[self.kid.id], paid[self.parent.id]), (True, None))
+        schedule = self.client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['events']
+        self.assertEqual([e['people'][0]['paid'] for e in schedule], [True, False, False])
+        # Canceling keeps whether they had paid, for refunds.
+        self.coach_client.delete(url)
+        mine = self.coach_client.get('/api/events/?start=2099-06-01').data
+        self.assertEqual([e['cancellations'][0]['paid'] for e in mine], [True, False, False])
+
     def test_canceled_signups_are_kept_for_the_coach_who_is_told(self):
         event = self.add_event()
         page = self.sign_up(event, self.kid)

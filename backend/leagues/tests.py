@@ -373,6 +373,18 @@ class RegistrationTests(TestCase):
         elsewhere = other.divisions.create(name='U12')
         self.assertEqual(client_for(self.admin).put(f'/api/registrations/{reg["id"]}/', {'divisionId': elsewhere.id}, format='json').status_code, 400)
 
+    def test_admins_mark_the_fee_paid(self):
+        reg = self.register(self.parent, self.kid)
+        self.assertFalse(reg['paid'])
+        url = f'/api/registrations/{reg["id"]}/'
+        self.assertEqual(client_for(self.parent).put(url, {'paid': True}, format='json').status_code, 403)
+        self.assertEqual(client_for(self.admin).put(url, {'paid': 1}, format='json').status_code, 400)
+        self.assertTrue(client_for(self.admin).put(url, {'paid': True}, format='json').data['paid'])
+        # The family sees it, and isn't sent a notification about it.
+        self.assertTrue(client_for(self.grandma).get('/api/leagues/westside/').data['yourRegistrations'][0]['paid'])
+        self.assertEqual(self.kinds(self.parent), ['league_registered'])
+        self.assertFalse(client_for(self.admin).put(url, {'paid': False}, format='json').data['paid'])
+
     def test_withdrawing(self):
         reg = self.register(self.parent, self.kid)
         # The family withdraws without being told about it; they can sign up again.

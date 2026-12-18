@@ -282,13 +282,16 @@ export const HELP_ARTICLES: HelpArticle[] = [
       },
       { h: 'See who signed up, or make changes' },
       { p: 'Open the event\'s page to see everyone signed up. Choose **Edit this event** to change it.' },
+      {
+        p: "For an event with a price, each person signed up shows **Paid** or **Not paid**. When a family pays you, choose **Mark paid** next to their name, and **Mark not paid** to undo it. Each date of a repeating event is marked on its own. Families see it next to their sign-up on the event page.",
+      },
       { h: 'Cancel an event' },
       {
         p: 'In **Edit this event**, choose **Cancel event**. Everyone signed up is told, and the event stays on their calendars, crossed out. You keep the list of who was signed up, so you can sort out refunds. If you change your mind, choose **Put it back on**. An event nobody has signed up for can be deleted instead.',
       },
       { h: 'See who canceled' },
       {
-        p: 'When someone cancels their spot, you get a notification. Under the event\'s sign-ups, **Canceled** lists who canceled, who did it, when, how long before the start, and when they had signed up. Your **Events** tab has a **Canceled** list of the events you canceled.',
+        p: 'When someone cancels their spot, you get a notification. Under the event\'s sign-ups, **Canceled** lists who canceled, who did it, when, how long before the start, when they had signed up, and whether they had paid. Your **Events** tab has a **Canceled** list of the events you canceled.',
       },
       { tip: 'You can\'t sign up the players you coach yourself. Their families do that.' },
     ],

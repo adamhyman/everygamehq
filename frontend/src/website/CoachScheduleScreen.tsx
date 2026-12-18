@@ -1669,17 +1669,18 @@ export function StatusBadge({ event }: { event: Pick<CoachEvent, 'status' | 'ava
 }
 
 /** The event's sign-up link, and who's signed up, for its coach. */
-// Who's signed up, and who canceled. Without canRemove (a coach working an organization's event), only to see.
+// Who's signed up, whether they've paid (for an event with a price), and who canceled. Without canChange (a coach
+// working an organization's event), only to see.
 export function EventSignups({
   event,
   onChanged,
   onError,
-  canRemove = true,
+  canChange = true,
 }: {
   event: CoachEvent;
   onChanged: (message: string) => void;
   onError: (text: string) => void;
-  canRemove?: boolean;
+  canChange?: boolean;
 }) {
   const { t } = useTheme();
   const [copied, setCopied] = useState(false);
@@ -1689,6 +1690,15 @@ export function EventSignups({
     try {
       await api.cancelSignup(event.id, signup.id);
       onChanged(`${signup.name} removed.`);
+    } catch (e) {
+      onError(errorText(e));
+    }
+  };
+
+  const markPaid = async (signup: EventSignup, paid: boolean) => {
+    try {
+      await api.markSignupPaid(event.id, signup.id, paid);
+      onChanged(paid ? `${signup.name} is marked paid.` : `${signup.name} is marked not paid.`);
     } catch (e) {
       onError(errorText(e));
     }
@@ -1714,12 +1724,20 @@ export function EventSignups({
         </View>
       )}
       {(event.signups ?? []).map((s) => (
-        <View key={s.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 12 }}>
+        <View key={s.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingLeft: 12 }}>
           <Text style={{ color: t.text, flexShrink: 1 }}>
             • {s.name}
             {s.signedUpBy !== s.name && <Text style={{ color: t.muted }}> (signed up by {s.signedUpBy})</Text>}
+            {!!event.price && (
+              <Text style={{ color: s.paid ? '#2b8a3e' : '#8a5a00', fontWeight: '600' }}> · {s.paid ? 'Paid' : 'Not paid'}</Text>
+            )}
           </Text>
-          {canRemove && (
+          {canChange && !!event.price && (
+            <Text accessibilityRole="button" style={{ color: t.accent }} onPress={() => markPaid(s, !s.paid)}>
+              {s.paid ? 'Mark not paid' : 'Mark paid'}
+            </Text>
+          )}
+          {canChange && (
             <Text accessibilityRole="button" style={{ color: t.accent }} onPress={() => remove(s)}>
               Remove
             </Text>
@@ -1754,6 +1772,7 @@ function Cancellations({ event }: { event: CoachEvent }) {
     [
       `${c.removed ? 'Removed' : 'Canceled'} by ${c.byYou ? 'you' : c.canceledBy} ${momentLabel(c.canceledAt)}`,
       howEarly(event, c.canceledAt),
+      c.paid && 'had paid',
       c.signedUpBy === c.name ? `had signed up ${momentLabel(c.signedUpAt)}` : `signed up by ${c.signedUpBy} ${momentLabel(c.signedUpAt)}`,
       back.has(c.personId) && 'signed up again since',
     ]
@@ -2172,7 +2191,7 @@ export function EventForm({
       </View>
       <PriceField
         label="Price per person (optional)"
-        hint={`In dollars. Only shown to families, who pay you as they usually do.${event?.series || repeat.every ? ' For each date.' : ''}`}
+        hint={`In dollars. Shown on the event page.${event?.series || repeat.every ? ' For each date.' : ''}`}
         value={price}
         onChange={setPrice}
         showFree={showFree}

@@ -236,7 +236,7 @@ function SeasonForm({
       </View>
       <PriceField
         label="Registration fee (optional)"
-        hint="In dollars, for each player. Only shown to families, who pay the league as they usually do."
+        hint="In dollars, for each player. Shown on the league page."
         value={fee}
         onChange={setFee}
         showFree={showFree}
@@ -380,7 +380,8 @@ function placedBy(league: League, season: Season, r: Pick<Registration, 'birthDa
 }
 
 // Everyone signed up for a season, by division, with each division's waitlist in order. Admins let people in from
-// the waitlist, move them to another division, or withdraw them; the family is told each time.
+// the waitlist, move them to another division, or withdraw them, and the family is told each time. With a
+// registration fee, admins also mark who has paid.
 function SeasonSignUps({ league, season, onChanged }: { league: League; season: Season; onChanged: () => void }) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
@@ -432,6 +433,9 @@ function SeasonSignUps({ league, season, onChanged }: { league: League; season: 
         <Text style={{ color: t.heading, fontWeight: '700', fontSize: 16 }}>
           {fullName(r.player)}
           {r.status === 'waitlisted' && <Text style={{ color: '#8a5a00' }}> · #{r.waitlistPosition} on the waitlist</Text>}
+          {!!season.registrationFee && (
+            <Text style={{ color: r.paid ? '#2b8a3e' : '#8a5a00', fontWeight: '600' }}> · {r.paid ? 'Paid' : 'Not paid'}</Text>
+          )}
         </Text>
         {details.length > 0 && <Text style={{ color: t.mutedStrong }}>{details.join(' · ')}</Text>}
         {by && (
@@ -466,6 +470,16 @@ function SeasonSignUps({ league, season, onChanged }: { league: League; season: 
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
             {r.status === 'waitlisted' && (
               <Button label="Let in" onPress={() => run(`let-in-${r.id}`, () => api.updateRegistration(r.id, { status: 'registered' }), `${name} is in.`)} busy={busy === `let-in-${r.id}`} />
+            )}
+            {!!season.registrationFee && (
+              <Button
+                label={r.paid ? 'Mark not paid' : 'Mark paid'}
+                kind="secondary"
+                onPress={() =>
+                  run(`paid-${r.id}`, () => api.updateRegistration(r.id, { paid: !r.paid }), r.paid ? `${name} is marked not paid.` : `${name} is marked paid.`)
+                }
+                busy={busy === `paid-${r.id}`}
+              />
             )}
             {season.divisions.length > 1 && <Button label="Move" kind="secondary" onPress={() => setMoving(r.id)} />}
             <Button label="Withdraw" kind="secondary" onPress={() => withdraw(r)} busy={busy === `withdraw-${r.id}`} />

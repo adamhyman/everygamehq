@@ -280,6 +280,8 @@ class EventSignup(models.Model):
     person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='event_signups')
     signed_up_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
+    # When whoever runs the event marked them paid. Payment happens outside EveryGameHQ.
+    paid_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['created_at']
@@ -294,6 +296,7 @@ class EventSignup(models.Model):
             'personId': self.person_id,
             'name': self.person.full_name or 'No name',
             'signedUpBy': self.signed_up_by.full_name or 'No name',
+            'paid': self.paid_at is not None,
         }
 
 
@@ -309,6 +312,8 @@ class CanceledSignup(models.Model):
     canceled_at = models.DateTimeField(auto_now_add=True)
     # Whoever ran the event took them off the list, rather than their family canceling.
     removed = models.BooleanField(default=False)
+    # When they'd been marked paid, if they had, for deciding on refunds.
+    paid_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-canceled_at', '-id']
@@ -326,6 +331,7 @@ class CanceledSignup(models.Model):
             'signedUpAt': round(self.signed_up_at.timestamp() * 1000),
             'canceledBy': self.canceled_by.full_name or 'No name',
             'removed': self.removed,
+            'paid': self.paid_at is not None,
             'byYou': viewer is not None and self.canceled_by_id == viewer.id,
             'canceledAt': round(self.canceled_at.timestamp() * 1000),
         }
