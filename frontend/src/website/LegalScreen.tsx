@@ -18,12 +18,6 @@ export type LegalPage = 'privacy' | 'terms';
 
 export const LEGAL_PATHS: Record<LegalPage, string> = { privacy: '/privacy', terms: '/terms' };
 
-export function legalPageFromUrl(): LegalPage | null {
-  if (typeof window === 'undefined') return null;
-  const path = window.location.pathname.replace(/\/+$/, '');
-  return path === '/privacy' ? 'privacy' : path === '/terms' ? 'terms' : null;
-}
-
 function H2({ children }: { children: ReactNode }) {
   const { t } = useTheme();
   return (

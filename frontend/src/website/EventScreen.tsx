@@ -6,6 +6,7 @@ import { useTheme } from '../theme';
 import { activeSports, agesLabel, api, money, priceLabel, ApiError, fullName, mediumDate, organizationPath, repeatLabel, type ApiUser, type CoachLocation, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
 import { EventForm, EventSignups, longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
+import { showAddress } from './routes';
 import { zoneName } from './timezones';
 import { Button, Card, confirm, Message } from './ui';
 
@@ -122,7 +123,7 @@ export function EventScreen({
       setEvent(found);
       const key = found.slug ?? found.id;
       if (key !== pageKey) {
-        window.history.replaceState(null, '', found.slug ? `/event/${encodeURIComponent(found.slug)}` : `/events/${found.id}`);
+        showAddress(found.slug ? `/event/${encodeURIComponent(found.slug)}` : `/events/${found.id}`);
         setPageKey(key);
       }
     } catch (e) {

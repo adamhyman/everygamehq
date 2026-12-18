@@ -7,6 +7,7 @@ import { SPORTS } from '../sports';
 import { useTheme } from '../theme';
 import { agesLabel, api, priceLabel, ApiError, eventPath, leaguePath, mediaUrl, organizationPath, teamPath, type ApiUser, type Organization } from './api';
 import { longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
+import { showAddress } from './routes';
 import { zoneNote } from './timezones';
 import { Button, Card, Message } from './ui';
 
@@ -32,11 +33,10 @@ export function OrganizationScreen({
   }, [orgKey, user?.id]);
 
   useEffect(() => {
-    if (!org || typeof window === 'undefined') return;
+    if (!org) return;
     if (typeof document !== 'undefined') document.title = org.name;
     // Opened by its id (once it has a link name) or an old link name: show its current address instead.
-    const current = organizationPath(org);
-    if (window.location.pathname.replace(/\/+$/, '') !== current) window.history.replaceState(null, '', current);
+    showAddress(organizationPath(org));
   }, [org]);
 
   if (!org) {

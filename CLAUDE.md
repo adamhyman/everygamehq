@@ -4,9 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Layout
 
-- `frontend/`: one Expo / React Native codebase that is two products. [frontend/index.ts](frontend/index.ts) registers `App` (the shot tracker) on phones and `src/website/Website` (the parents and coaches website) on the web.
+- `frontend/`: one Expo / React Native codebase for the website and the phone app. [frontend/index.ts](frontend/index.ts) registers `App` on phones and `src/website/Website` on the web. Both show the same pages (`src/website/Page.tsx`); the website in a header and footer, the app in bottom tabs (Home, Teams, Calendar, Notifications, NBA Live, Account) with pages opened from links stacked on top.
 - `backend/`: Django + Django REST Framework API. [backend/README.md](backend/README.md) documents every endpoint; keep its API table up to date when adding or changing endpoints.
-- `render.yaml`: production on Render: the API (Postgres), and the website as a static Expo web export. Every website path is rewritten to `index.html`, so the website routes on `window.location.pathname` itself (see `Website.tsx`).
+- `render.yaml`: production on Render: the API (Postgres), and the website as a static Expo web export. Every website path is rewritten to `index.html`, so the website routes on `window.location.pathname` itself (see `routes.ts`).
 
 ## Commands
 
@@ -57,7 +57,7 @@ Locally, with no `DATABASE_URL` the backend uses SQLite, and with no `RESEND_API
 
 Any code that saves a `SyncedModel` (like `Link`) outside sync must set `version=next_version()` and `updated_at`, or clients won't see the change. `User.save()` does this itself.
 
-The website always syncs from cursor 0 (`api.load()` / `api.save()` in `frontend/src/website/api.ts`) and keeps nothing between visits. The phone app's own data (shots, practice) is stored locally in AsyncStorage (`App.tsx`) and doesn't sync yet; its Account tab reuses the website's screens and API client.
+The website always syncs from cursor 0 (`api.load()` / `api.save()` in `frontend/src/website/api.ts`) and keeps nothing between visits. The phone app does the same, with the website's screens and API client.
 
 ### Photos and videos (`backend/gallery`)
 
@@ -77,7 +77,7 @@ Calendar feeds (`scheduling/feeds.py`): each person's secret `CalendarFeed` link
 
 ### Website (`frontend/src/website`)
 
-`Website.tsx` picks the page from the URL: the header's sections (`/` Home, `/practice`, `/photos`, `/calendar`, `/notifications`, `/account`, which lists you and your players; any other address shows Home), legal pages, `/help` and `/help/<slug>` (articles in `helpArticles.ts`; keep them in step when a screen's buttons or steps change), `/events/<id>`, `/event/<slug>`, `/player/<u>`, `/coach/<u>`, and `/invite?token=`. In-site links use `history.pushState`. `api.ts` holds every API call and type. Shared form pieces are in `ui.tsx` (`Card`, `Field`, `Button`, `Choice`, `Message`, `confirm`). The website reuses the phone app's screens and court drawing (`src/screens`, `src/court`) for stats, heat maps, and practice charts; server ids are numbers, so they're converted to the app's text ids first.
+`routes.ts` turns an address into a page (`routeFromPath`) and `Page.tsx` shows it, for the website and the app alike: the header's sections (`/` Home, `/practice`, `/photos`, `/calendar`, `/notifications`, `/account`, which lists you and your players; any other address shows Home), legal pages, `/help` and `/help/<slug>` (articles in `helpArticles.ts`; keep them in step when a screen's buttons or steps change), `/events/<id>`, `/event/<slug>`, `/player/<u>`, `/coach/<u>`, and `/invite?token=`. Links between pages call `goTo(path)` (a prop, or `useGoTo()`/`useOpenPage()` from `routes.ts`), never `window.location` or `Linking.openURL` with a bare path: on the website `goTo` uses `history.pushState`, and in the app it opens the page on top of the tab. Browser-only code (`window`, `document`) checks `Platform.OS === 'web'`, since `window` exists on phones too. `api.ts` holds every API call and type. Shared form pieces are in `ui.tsx` (`Card`, `Field`, `Button`, `Choice`, `Message`, `confirm`). The website uses the screens and court drawing in `src/screens` and `src/court` for stats, heat maps, and practice charts; server ids are numbers, so they're converted to those screens' text ids first.
 
 ## Conventions
 

@@ -19,6 +19,7 @@ import {
   type Role,
 } from './api';
 import { APP_NAME, BRAND_NAME, LEGAL_PATHS, type LegalPage } from './LegalScreen';
+import { useGoTo } from './routes';
 import { Button, Card, Field, Message } from './ui';
 
 const SIGN_UP_ROLES: { key: Role; label: string }[] = [
@@ -38,8 +39,6 @@ export function AuthScreen({
   phone: initialPhone = '',
   role: initialRole = null,
   intro,
-  // The website goes to the page's address; the app has no addresses, so it shows the page itself.
-  openLegal = (page) => window.location.assign(LEGAL_PATHS[page]),
 }: {
   onSignedIn: (user: ApiUser) => void;
   startWith?: 'login' | 'register';
@@ -47,9 +46,10 @@ export function AuthScreen({
   phone?: string;
   role?: Role | null;
   intro?: string;
-  openLegal?: (page: LegalPage) => void;
 }) {
   const { t } = useTheme();
+  const goTo = useGoTo();
+  const openLegal = (page: LegalPage) => goTo(LEGAL_PATHS[page]);
   const [mode, setMode] = useState(startWith);
   // While developing, filled in with the test account, for logging back in after logging out.
   const testLogin = !initialEmail && !initialPhone ? TEST_LOGIN : null;

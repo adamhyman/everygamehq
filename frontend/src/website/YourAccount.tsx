@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, Platform, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { type Sport } from '../sports';
 import { useTheme } from '../theme';
@@ -12,6 +12,7 @@ import {
   hasBeta,
   hasRole,
   pagePath,
+  personPath,
   RELATIONSHIP_OPTIONS,
   rolesLabel,
   showDate,
@@ -26,6 +27,7 @@ import {
   type SyncData,
 } from './api';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
+import { useOpenPage } from './routes';
 import { DEFAULT_ZONE, zoneName } from './timezones';
 import { Button, Card, Checkbox, confirm, Dropdown, Field, Message, RoleCheckboxes, SportCheckboxes, TimeZoneField } from './ui';
 
@@ -87,6 +89,7 @@ function Badge({ ok, text }: { ok: boolean; text: string }) {
 
 function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
   const { t } = useTheme();
+  const openPage = useOpenPage();
   const [editing, setEditing] = useState(false);
   const [firstName, setFirstName] = useState(user.firstName);
   const [lastName, setLastName] = useState(user.lastName);
@@ -253,18 +256,12 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
               <>
                 <Text style={text}>{user.username}</Text>
                 {pageRoles(user).map((role) => {
-                  const url = pagePath(role, user.username!);
                   return (
                     <Text key={role} style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
                       Your {role} page:{' '}
-                      {/* On the website, a link that opens in a new tab. The app only knows the path, so it's plain text there. */}
-                      {Platform.OS === 'web' ? (
-                        <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => Linking.openURL(url)}>
-                          {url}
-                        </Text>
-                      ) : (
-                        <Text selectable>{url}</Text>
-                      )}
+                      <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => openPage(personPath(role, user.username!))}>
+                        {pagePath(role, user.username!)}
+                      </Text>
                     </Text>
                   );
                 })}

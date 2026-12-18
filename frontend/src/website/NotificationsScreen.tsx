@@ -1,7 +1,7 @@
 // Your notifications: things to answer, like a parent asking you to coach their child, a player asking you to be
 // their parent or guardian, an invite to follow a youth you were listed as the parent of, or a tag in a photo, and news about what you asked or about your child, like another parent removing them, or a coach canceling an event they signed up for. A youth's parent gets and answers the youth's.
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Linking, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import {
@@ -25,6 +25,7 @@ import {
 import { howEarly, timeLabel, timeRange } from './CoachScheduleScreen';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
+import { useOpenPage } from './routes';
 import { zoneNote } from './timezones';
 import { Button, Card, confirm, Message, NameLink } from './ui';
 
@@ -189,6 +190,7 @@ function Item({
   act: (action: () => Promise<unknown>) => void;
 }) {
   const { t } = useTheme();
+  const openPage = useOpenPage();
   const body = { color: t.text, fontSize: 16, lineHeight: 22 };
   const done = (ok: boolean, text: string) => <Text style={{ color: ok ? '#2b8a3e' : t.muted, fontWeight: '600' }}>{text}</Text>;
   const buttons = (yes: string, no: string, onYes: () => Promise<unknown>, onNo: () => Promise<unknown>) => (
@@ -391,7 +393,7 @@ function Item({
       <Text
         style={{ color: t.accent, fontWeight: '600' }}
         accessibilityRole="link"
-        onPress={() => Linking.openURL(te ? teamEventPath(te.id) : ce!.path)}
+        onPress={() => openPage(te ? teamEventPath(te.id) : ce!.path)}
       >
         See the event
       </Text>
@@ -456,7 +458,7 @@ function Item({
         <Text style={body}>
           <NameLink person={inv.invitedBy} /> asked {who} to join <Bold>{inv.team.name}</Bold>.
         </Text>
-        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(inv.team.id))}>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => openPage(teamPath(inv.team.id))}>
           See the team
         </Text>
         {inv.status === 'pending'
@@ -489,7 +491,7 @@ function Item({
         <Text style={body}>
           <Bold>{app.team.name}</Bold> applied to play in <Bold>{app.division}</Bold> in {app.league.name} {app.season}.
         </Text>
-        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(`${leaguePath(app.league.slug)}/manage`)}>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => openPage(`${leaguePath(app.league.slug)}/manage`)}>
           See its roster on the league's manage page
         </Text>
         {app.status === 'pending'
@@ -552,7 +554,7 @@ function Item({
             </>
           )}
         </Text>
-        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(tm.team.id))}>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => openPage(teamPath(tm.team.id))}>
           See the team
         </Text>
       </>
@@ -601,11 +603,11 @@ function Item({
         <Text style={body}>{texts[n.kind]}</Text>
         {/* Several events of a series are best seen on the team's schedule. */}
         {n.series || (n.kind === 'team_event_added' && ev.series) ? (
-          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(ev.team.id))}>
+          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => openPage(teamPath(ev.team.id))}>
             See the schedule
           </Text>
         ) : (
-          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamEventPath(ev.id))}>
+          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => openPage(teamEventPath(ev.id))}>
             See the event
           </Text>
         )}
@@ -658,7 +660,7 @@ function Item({
       <>
         <Text style={body}>{texts[n.kind]}</Text>
         {team && (
-          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(team.id))}>
+          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => openPage(teamPath(team.id))}>
             See the team
           </Text>
         )}
@@ -714,7 +716,7 @@ function Item({
             </>
           )}
         </Text>
-        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => Linking.openURL(ce.path)}>
+        <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => openPage(ce.path)}>
           See the event
         </Text>
       </>
@@ -736,7 +738,7 @@ function Item({
           <Text
             style={{ color: t.accent, fontWeight: '600' }}
             accessibilityRole="link"
-            onPress={() => Linking.openURL(os.role === 'admin' ? `${organizationPath(org)}/manage` : organizationPath(org))}
+            onPress={() => openPage(os.role === 'admin' ? `${organizationPath(org)}/manage` : organizationPath(org))}
           >
             {os.role === 'admin' ? 'Manage it' : 'See its page'}
           </Text>

@@ -1,44 +1,37 @@
-import { useEffect, useState } from 'react';
-import { View, Text, Pressable, Linking, useColorScheme } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+// EveryGameHQ on phones: the website's pages, with tabs for its main parts and NBA Live. Pages opened from links,
+// like a team or an event, go on top of the tab, and Back returns to the one before.
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { BackHandler, Linking, Pressable, ScrollView, Text, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
-import {
-  type ShotResult,
-  type Player,
-  type Shot,
-  type FreeThrow,
-  type ReboundKind,
-  type Rebound,
-  type PracticeLocation,
-  type PracticeSession,
-} from './src/model';
-import { type ThemeMode, LIGHT_THEME, DARK_THEME, ThemeContext } from './src/theme';
-import { type Rotation } from './src/court/geometry';
-import { type CourtColors, DEFAULT_COLORS } from './src/court/colors';
+import { DARK_THEME, LIGHT_THEME, ThemeContext } from './src/theme';
 import { type Tab, TabIcon } from './src/components/TabIcon';
-import { ShotsScreen } from './src/screens/ShotsScreen';
-import { StatsScreen } from './src/screens/StatsScreen';
-import { HeatMapScreen } from './src/screens/HeatMapScreen';
-import { ShotPracticeScreen } from './src/screens/ShotPracticeScreen';
-import { PracticeChartsScreen } from './src/screens/PracticeChartsScreen';
 import { NbaLiveScreen } from './src/screens/NbaLiveScreen';
-import { SettingsScreen } from './src/screens/SettingsScreen';
-import { AccountTabScreen } from './src/screens/AccountTabScreen';
+import { api, ApiError, fullName, restoreSession, saveToken, whenSignedOut, type ApiUser } from './src/website/api';
+import { HELP_PATH } from './src/website/HelpScreen';
+import { LEGAL_PATHS } from './src/website/LegalScreen';
+import { Page } from './src/website/Page';
+import { GoToContext, routeFromPath, type Route } from './src/website/routes';
+import { hasSchedule } from './src/website/ScheduleScreen';
+import { TestAccountBar } from './src/website/TestAccounts';
+import { Button, Message } from './src/website/ui';
 
-const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const TABS: { key: Tab; label: string }[] = [
+  { key: 'home', label: 'Home' },
+  { key: 'teams', label: 'Teams' },
+  { key: 'schedule', label: 'Calendar' },
+  { key: 'notifications', label: 'Notifications' },
+  { key: 'nbaLive', label: 'NBA Live' },
+  { key: 'account', label: 'Account' },
+];
 
-const STORAGE_KEY = 'shot-tracker-v1';
+const isTab = (section: string): section is Tab => TABS.some((tab) => tab.key === section);
 
-const CORRUPT_BACKUP_KEY = 'shot-tracker-v1-corrupt-backup';
-
-// Older saves split misses by who got the rebound.
-const migrateShot = (s: Omit<Shot, 'result'> & { result: string }): Shot => ({
-  ...s,
-  result: s.result === 'missedRebound' || s.result === 'missedNoRebound' ? 'missed' : (s.result as ShotResult),
-});
+// A page opened on top of the tab. The id tells apart two openings of the same page.
+type Opened = { id: number; route: Route };
+let nextId = 1;
 
 // A parent's login link opens the app at .../login?token=..., like everygamehq://login?token=abc, or in Expo Go
 // exp://192.168.1.20:8081/--/login?token=abc.
@@ -47,268 +40,261 @@ function loginTokenFrom(url: string | null | undefined) {
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-const TABS: [Tab, string][] = [
-  ['shots', 'Shot Chart'],
-  ['stats', 'Stats'],
-  ['heat', 'Heat Map'],
-  ['practice', 'Shot Practice'],
-  ['practiceCharts', 'Practice Charts'],
-  ['nbaLive', 'NBA Live'],
-  ['account', 'Account'],
-  ['settings', 'Settings'],
-];
+// The website address a link to the app is for: everygamehq://team/5, exp://192.168.1.20:8081/--/team/5, or
+// https://www.everygamehq.com/team/5 are all /team/5.
+function pathFrom(url: string) {
+  const expo = url.indexOf('/--/');
+  if (expo >= 0) return url.slice(expo + 3);
+  const web = url.match(/^https?:\/\/[^/?#]+(.*)$/i);
+  if (web) return web[1] || '/';
+  const app = url.match(/^[a-z][a-z0-9+.-]*:\/\/(.*)$/i);
+  return app ? `/${app[1]}` : null;
+}
 
 export default function App() {
-  const [players, setPlayers] = useState<Player[]>([]);
-  const [shots, setShots] = useState<Shot[]>([]);
-  const [freeThrows, setFreeThrows] = useState<FreeThrow[]>([]);
-  const [rebounds, setRebounds] = useState<Rebound[]>([]);
-  const [practiceLocations, setPracticeLocations] = useState<PracticeLocation[]>([]);
-  const [practiceSessions, setPracticeSessions] = useState<PracticeSession[]>([]);
-  const [practiceLocation, setPracticeLocation] = useState<string | null>(null);
-  // Starts with the basket at the top, so the shooter's left is on the left of the screen.
-  const [practiceRotation, setPracticeRotation] = useState<Rotation>(180);
-  const [rotation, setRotation] = useState<Rotation>(0);
-  const [colors, setColors] = useState<CourtColors>(DEFAULT_COLORS);
-  const [themeMode, setThemeMode] = useState<ThemeMode>('light');
-  const phoneScheme = useColorScheme();
-  const darkMode = themeMode === 'dark' || (themeMode === 'phone' && phoneScheme === 'dark');
-  const theme = darkMode ? DARK_THEME : LIGHT_THEME;
-  const { t, styles } = theme;
-  const [selected, setSelected] = useState<string | null>(null);
-  const [tab, setTab] = useState<Tab>('shots');
-  const [loaded, setLoaded] = useState(false);
-  const [savingBlocked, setSavingBlocked] = useState(false);
-  // A login link waiting to be used, and a count that starts the Account tab over for each new one.
-  const [loginLink, setLoginLink] = useState<{ token: string | null; count: number }>({ token: null, count: 0 });
+  const theme = useColorScheme() === 'dark' ? DARK_THEME : LIGHT_THEME;
+  const { t } = theme;
+  const [user, setUser] = useState<ApiUser | null>(null);
+  const [ready, setReady] = useState(false);
+  const [tab, setTab] = useState<Tab>('home');
+  const [stack, setStack] = useState<Opened[]>([]);
+  const [unread, setUnread] = useState(0);
+  // How using a login link went, until you move on.
+  const [linkNote, setLinkNote] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
+
+  const goTo = useCallback((path: string) => {
+    const route = routeFromPath(path);
+    setLinkNote(null);
+    if (route.page === 'section' && isTab(route.section)) {
+      setTab(route.section);
+      setStack([]);
+    } else {
+      setStack((prev) => [...prev, { id: nextId++, route }]);
+    }
+  }, []);
+
+  const redirect = (path: string) => {
+    setStack((prev) => prev.slice(0, -1));
+    goTo(path);
+  };
+
+  // A tab opens as it was left, without the pages that were on top of it.
+  const selectTab = (next: Tab) => {
+    setLinkNote(null);
+    setTab(next);
+    setStack([]);
+  };
+
+  const back = () => setStack((prev) => prev.slice(0, -1));
+
+  // Logs in as the youth a parent's login link is for. Says whether it worked.
+  const logInWithLink = async (token: string) => {
+    try {
+      const session = await api.redeemLoginLink(token);
+      await saveToken(session.token);
+      setUser(session.user);
+      setLinkNote({ text: `You're logged in as ${fullName(session.user)}.`, kind: 'success' });
+      return true;
+    } catch (e) {
+      setLinkNote({ text: e instanceof ApiError ? e.message : 'Something went wrong.', kind: 'error' });
+      return false;
+    }
+  };
+
+  // Links to the app, whether one started it or arrived while it was open.
+  const openLink = (url: string | null | undefined) => {
+    const path = url && pathFrom(url);
+    if (!path) return;
+    const route = routeFromPath(path);
+    // Expo Go starts the app with a link of its own, which is for Home.
+    if (route.page === 'section' && route.section === 'home') return;
+    goTo(path);
+  };
 
   useEffect(() => {
-    const open = (url: string | null | undefined) => {
+    whenSignedOut(() => setUser(null));
+    (async () => {
+      const url = await Linking.getInitialURL().catch(() => null);
       const token = loginTokenFrom(url);
-      if (!token) return;
-      setLoginLink((prev) => ({ token, count: prev.count + 1 }));
-      setTab('account');
-    };
-    // Whether the link started the app or arrived while it was open.
-    Linking.getInitialURL().then(open, () => {});
-    const subscription = Linking.addEventListener('url', (e) => open(e.url));
+      if (!token || !(await logInWithLink(token))) setUser(await restoreSession());
+      setReady(true);
+      if (!token) openLink(url);
+    })();
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      const token = loginTokenFrom(url);
+      if (token) {
+        logInWithLink(token);
+        setStack([]);
+        setTab('home');
+      } else {
+        openLink(url);
+      }
+    });
     return () => subscription.remove();
   }, []);
 
+  // Android's back button goes back a page, then to Home, then leaves the app.
   useEffect(() => {
-    (async () => {
-      let raw: string | null = null;
-      try {
-        raw = await AsyncStorage.getItem(STORAGE_KEY);
-      } catch {
-        // The saved data may still be fine, so don't overwrite it this session.
-        setSavingBlocked(true);
-        setLoaded(true);
-        return;
-      }
-      if (raw) {
-        try {
-          const d = JSON.parse(raw);
-          setPlayers(d.players ?? []);
-          setShots((d.shots ?? []).map(migrateShot));
-          setFreeThrows(d.freeThrows ?? []);
-          setRebounds(d.rebounds ?? []);
-          setPracticeLocations(d.practiceLocations ?? []);
-          setPracticeSessions(d.practiceSessions ?? []);
-          setPracticeRotation(d.practiceRotation ?? 180);
-          setRotation(d.rotation ?? 0);
-          setColors({ ...DEFAULT_COLORS, ...d.colors });
-          // Saves from before Match device stored a plain on/off.
-          setThemeMode(d.themeMode ?? (d.darkMode ? 'dark' : 'light'));
-        } catch {
-          // Unreadable data: keep a copy before normal saves replace it.
-          await AsyncStorage.setItem(CORRUPT_BACKUP_KEY, raw).catch(() => setSavingBlocked(true));
-        }
-      }
-      setLoaded(true);
-    })();
-  }, []);
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (stack.length) back();
+      else if (user && tab !== 'home') setTab('home');
+      else return false;
+      return true;
+    });
+    return () => subscription.remove();
+  }, [stack.length, tab, user]);
 
+  // The calendar is only for coaches and people with their own calendar.
   useEffect(() => {
-    if (!loaded || savingBlocked) return;
-    AsyncStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({
-        players,
-        shots,
-        freeThrows,
-        rebounds,
-        practiceLocations,
-        practiceSessions,
-        rotation,
-        practiceRotation,
-        colors,
-        themeMode,
-      }),
-    ).catch(() => {});
-  }, [players, shots, freeThrows, rebounds, practiceLocations, practiceSessions, rotation, practiceRotation, colors, themeMode, loaded, savingBlocked]);
+    if (user && tab === 'schedule' && !hasSchedule(user)) setTab('home');
+  }, [user, tab]);
 
-  const addPlayer = (name: string) => {
-    const p = { id: uid(), name };
-    setPlayers((prev) => [...prev, p]);
-    setSelected(p.id);
-  };
-  const addShot = (s: Omit<Shot, 'id' | 'date'>) => setShots((prev) => [...prev, { ...s, id: uid(), date: Date.now() }]);
-  const undoShot = (playerId: string | null) =>
-    setShots((prev) => {
-      const i = playerId === null ? prev.length - 1 : prev.map((s) => s.playerId).lastIndexOf(playerId);
-      return i < 0 ? prev : prev.filter((_, idx) => idx !== i);
-    });
-  const addFT = (playerId: string, made: boolean) =>
-    setFreeThrows((prev) => [...prev, { id: uid(), playerId, made, date: Date.now() }]);
-  const undoFT = (playerId: string) =>
-    setFreeThrows((prev) => {
-      const i = prev.map((f) => f.playerId).lastIndexOf(playerId);
-      return i < 0 ? prev : prev.filter((_, idx) => idx !== i);
-    });
-  const addRebound = (playerId: string, kind: ReboundKind) =>
-    setRebounds((prev) => [...prev, { id: uid(), playerId, kind, date: Date.now() }]);
-  const undoRebound = (playerId: string, kind: ReboundKind) =>
-    setRebounds((prev) => {
-      const i = prev.map((r) => r.playerId === playerId && r.kind === kind).lastIndexOf(true);
-      return i < 0 ? prev : prev.filter((_, idx) => idx !== i);
-    });
-  const addLocation = (name: string) => {
-    const l = { id: uid(), name, customShots: [] };
-    setPracticeLocations((prev) => [...prev, l]);
-    setPracticeLocation(l.id);
-  };
-  const deleteLocation = (id: string) => {
-    setPracticeLocations((prev) => prev.filter((l) => l.id !== id));
-    setPracticeSessions((prev) => prev.filter((s) => s.locationId !== id));
-  };
-  const addCustomShot = (locationId: string, name: string) => {
-    const id = uid();
-    setPracticeLocations((prev) =>
-      prev.map((l) => (l.id === locationId ? { ...l, customShots: [...l.customShots, { id, name }] } : l)),
-    );
-    return id;
-  };
-  const deleteCustomShot = (locationId: string, shotId: string) => {
-    setPracticeLocations((prev) =>
-      prev.map((l) => (l.id === locationId ? { ...l, customShots: l.customShots.filter((c) => c.id !== shotId) } : l)),
-    );
-    setPracticeSessions((prev) => prev.filter((s) => s.locationId !== locationId || s.shot !== shotId));
-  };
-  const addPracticeSession = (s: Omit<PracticeSession, 'id'>) => setPracticeSessions((prev) => [...prev, { ...s, id: uid() }]);
-  const deletePracticeSession = (id: string) => setPracticeSessions((prev) => prev.filter((s) => s.id !== id));
-  const rotateCourt = () => setRotation((prev) => ((prev + 90) % 360) as Rotation);
+  // The count on the Notifications tab, checked again as you move around.
+  const onUnreadChanged = useCallback((count: number) => setUnread(count), []);
+  useEffect(() => {
+    if (!user) return;
+    api.notifications().then((res) => setUnread(res.unread), () => {});
+  }, [user?.id, tab, stack.length]);
 
-  if (!loaded) return null;
+  const logOut = async () => {
+    await api.logout().catch(() => {});
+    await saveToken(null);
+    setUser(null);
+    setStack([]);
+    setTab('home');
+  };
+
+  const pageProps = { user, ready, setUser, goTo, redirect, unread, onUnreadChanged };
+  const tabs = TABS.filter((s) => s.key !== 'schedule' || (user && hasSchedule(user)));
+  const top = stack[stack.length - 1];
+
+  // Help and the legal pages, from Account or from logging in.
+  const footer = (
+    <View style={{ alignItems: 'center', gap: 16, marginTop: 32 }}>
+      {user && <Button label="Log out" kind="secondary" onPress={logOut} />}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 16 }}>
+        {[
+          { label: 'Help', path: HELP_PATH },
+          { label: 'Privacy Policy', path: LEGAL_PATHS.privacy },
+          { label: 'Terms of Service', path: LEGAL_PATHS.terms },
+        ].map((link) => (
+          <Pressable key={link.path} onPress={() => goTo(link.path)} accessibilityRole="link">
+            <Text style={{ color: t.accent }}>{link.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+
+  const scroll = (key: string | number, shown: boolean, content: ReactNode) => (
+    <ScrollView
+      key={key}
+      style={{ display: shown ? 'flex' : 'none' }}
+      contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets
+    >
+      {linkNote && shown && (
+        <View style={{ marginBottom: 16 }}>
+          <Message text={linkNote.text} kind={linkNote.kind} />
+        </View>
+      )}
+      {content}
+    </ScrollView>
+  );
+
+  // The tab itself, kept underneath the pages opened on top of it so going back finds it as it was.
+  let root;
+  if (user && tab === 'nbaLive')
+    root = (
+      <View key="nbaLive" style={{ flex: 1, display: top ? 'none' : 'flex' }}>
+        <NbaLiveScreen />
+      </View>
+    );
+  else
+    root = scroll(
+      user ? tab : 'login',
+      !top,
+      <>
+        <Page route={{ page: 'section', section: user && tab !== 'nbaLive' ? tab : 'home' }} {...pageProps} />
+        {ready && (!user || tab === 'account') && footer}
+      </>,
+    );
 
   return (
     <ThemeContext.Provider value={theme}>
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <SafeAreaProvider>
-          <SafeAreaView style={styles.root}>
-            <StatusBar style={darkMode ? 'light' : 'dark'} />
-            <Text style={styles.title}>{TABS.find(([key]) => key === tab)?.[1]}</Text>
-            {savingBlocked && (
-              <Text style={styles.warning}>Couldn't access saved data. Changes won't be saved. Restart the app to try again.</Text>
-            )}
-            <View style={{ flex: 1 }}>
-              {tab === 'shots' && (
-                <ShotsScreen
-                  players={players}
-                  shots={shots}
-                  freeThrows={freeThrows}
-                  rebounds={rebounds}
-                  selected={selected}
-                  setSelected={setSelected}
-                  addPlayer={addPlayer}
-                  addShot={addShot}
-                  undo={undoShot}
-                  addFT={addFT}
-                  undoFT={undoFT}
-                  addRebound={addRebound}
-                  undoRebound={undoRebound}
-                  rotation={rotation}
-                  rotateCourt={rotateCourt}
-                  colors={colors}
-                />
-              )}
-              {tab === 'stats' && <StatsScreen players={players} shots={shots} freeThrows={freeThrows} rebounds={rebounds} />}
-              {tab === 'heat' && (
-                <HeatMapScreen
-                  players={players}
-                  shots={shots}
-                  selected={selected}
-                  setSelected={setSelected}
-                  addPlayer={addPlayer}
-                  rotation={rotation}
-                  rotateCourt={rotateCourt}
-                />
-              )}
-              {tab === 'practice' && (
-                <ShotPracticeScreen
-                  locations={practiceLocations}
-                  sessions={practiceSessions}
-                  selected={practiceLocation}
-                  setSelected={setPracticeLocation}
-                  addLocation={addLocation}
-                  deleteLocation={deleteLocation}
-                  addCustomShot={addCustomShot}
-                  deleteCustomShot={deleteCustomShot}
-                  addSession={addPracticeSession}
-                  deleteSession={deletePracticeSession}
-                  colors={colors}
-                  rotation={practiceRotation}
-                  rotateCourt={() => setPracticeRotation((prev) => ((prev + 90) % 360) as Rotation)}
-                />
-              )}
-              {tab === 'practiceCharts' && (
-                <PracticeChartsScreen
-                  locations={practiceLocations}
-                  sessions={practiceSessions}
-                  selected={practiceLocation}
-                  setSelected={setPracticeLocation}
-                />
-              )}
-              {tab === 'nbaLive' && <NbaLiveScreen />}
-              {tab === 'account' && (
-                <AccountTabScreen
-                  key={loginLink.count}
-                  loginToken={loginLink.token}
-                  onLoginTokenUsed={() => setLoginLink((prev) => ({ ...prev, token: null }))}
-                />
-              )}
-              {tab === 'settings' && (
-                <SettingsScreen
-                  players={players}
-                  shots={shots}
-                  freeThrows={freeThrows}
-                  rebounds={rebounds}
-                  practiceLocations={practiceLocations}
-                  practiceSessions={practiceSessions}
-                  colors={colors}
-                  setColors={setColors}
-                  themeMode={themeMode}
-                  setThemeMode={setThemeMode}
-                />
-              )}
-            </View>
-            <View style={styles.tabBar}>
-              {TABS.map(([key, label]) => (
+      <GoToContext.Provider value={goTo}>
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <SafeAreaProvider>
+            <SafeAreaView style={{ flex: 1, backgroundColor: t.background }} edges={['top', 'left', 'right']}>
+              <StatusBar style={theme === DARK_THEME ? 'light' : 'dark'} />
+              {ready && <TestAccountBar user={user} onSignedIn={setUser} />}
+              {/* Pages have their own headings, so there's no title bar: just a way back from pages opened on top of a tab. */}
+              {top && (
                 <Pressable
-                  key={key}
-                  style={[styles.tab, tab === key && styles.tabOn]}
-                  onPress={() => setTab(key)}
-                  accessibilityRole="tab"
-                  accessibilityLabel={label}
-                  accessibilityState={{ selected: tab === key }}
+                  onPress={back}
+                  accessibilityRole="button"
+                  accessibilityLabel="Back"
+                  hitSlop={8}
+                  style={{ alignSelf: 'flex-start', paddingHorizontal: 16, paddingVertical: 10 }}
                 >
-                  <TabIcon tab={key} color={tab === key ? t.accent : t.muted} />
+                  <Text style={{ color: t.accent, fontSize: 17 }}>‹ Back</Text>
                 </Pressable>
-              ))}
-            </View>
-          </SafeAreaView>
-        </SafeAreaProvider>
-      </GestureHandlerRootView>
+              )}
+              <View style={{ flex: 1 }}>
+                {root}
+                {stack.map((opened) => scroll(opened.id, opened === top, <Page route={opened.route} {...pageProps} />))}
+              </View>
+            </SafeAreaView>
+            {user && (
+              <SafeAreaView edges={['bottom', 'left', 'right']} style={{ backgroundColor: t.surface, borderTopWidth: 1, borderTopColor: t.grid }}>
+                <View style={{ flexDirection: 'row' }}>
+                  {tabs.map(({ key, label }) => {
+                    const on = tab === key && !top;
+                    const color = on ? t.accent : t.muted;
+                    const badge = key === 'notifications' && unread > 0;
+                    return (
+                      <Pressable
+                        key={key}
+                        onPress={() => selectTab(key)}
+                        style={{ flex: 1, alignItems: 'center', paddingTop: 8, paddingBottom: 6, gap: 2 }}
+                        accessibilityRole="tab"
+                        accessibilityLabel={badge ? `${label}, ${unread} new` : label}
+                        accessibilityState={{ selected: on }}
+                      >
+                        <View>
+                          <TabIcon tab={key} color={color} />
+                          {badge && (
+                            <View
+                              style={{
+                                position: 'absolute',
+                                top: -4,
+                                right: -10,
+                                minWidth: 18,
+                                height: 18,
+                                borderRadius: 9,
+                                paddingHorizontal: 4,
+                                backgroundColor: '#e03131',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{unread > 99 ? '99+' : unread}</Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text numberOfLines={1} adjustsFontSizeToFit style={{ fontSize: 10, color, fontWeight: on ? '700' : '500' }}>
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </SafeAreaView>
+            )}
+          </SafeAreaProvider>
+        </GestureHandlerRootView>
+      </GoToContext.Provider>
     </ThemeContext.Provider>
   );
 }

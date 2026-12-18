@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Text, View } from 'react-native';
+import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { formatDate } from '../dates';
 import { type Sport } from '../sports';
@@ -10,6 +10,7 @@ import {
   ApiError,
   fullName,
   pagePath,
+  personPath,
   RELATIONSHIP_OPTIONS,
   RELATIONSHIPS,
   hasBeta,
@@ -28,6 +29,7 @@ import {
 } from './api';
 import { CalendarFeedLinks } from './CalendarFeed';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
+import { useOpenPage } from './routes';
 import { Button, Card, Checkbox, confirm, copy, Dropdown, Field, Message, NameLink, SportCheckboxes } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -430,6 +432,7 @@ export function ManageYouth({
   onChanged: (data: SyncData, note?: string | null) => void;
 }) {
   const { t } = useTheme();
+  const openPage = useOpenPage();
   const kid = youth.firstName || 'this player';
   const [editing, setEditing] = useState(false);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
@@ -514,14 +517,9 @@ export function ManageYouth({
           {youth.username && youth.hasPage && (
             <Text style={body}>
               Player page:{' '}
-              {/* On the website, a link that opens in a new tab. The app only knows the path, so it's plain text there. */}
-              {Platform.OS === 'web' ? (
-                <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => Linking.openURL(pagePath('player', youth.username!))}>
-                  {pagePath('player', youth.username)}
-                </Text>
-              ) : (
-                <Text selectable>{pagePath('player', youth.username)}</Text>
-              )}
+              <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => openPage(personPath('player', youth.username!))}>
+                {pagePath('player', youth.username)}
+              </Text>
             </Text>
           )}
           <Text style={body}>

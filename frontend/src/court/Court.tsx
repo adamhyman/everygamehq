@@ -1,9 +1,7 @@
-import { Circle, Line, Path } from 'react-native-svg';
+import { Path } from 'react-native-svg';
 
-import { type ShotResult, isMade, hasFoul, type Shot } from '../model';
-import { COURT_W, COURT_H, type Rotation, fy } from './geometry';
+import { COURT_W, COURT_H } from './geometry';
 import { type CourtTexture, type CourtColors } from './colors';
-import { CourtFrame } from './CourtFrame';
 
 const rectPath = (x: number, y: number, w: number, h: number) => `M${x} ${y}h${w}v${h}h${-w}z`;
 
@@ -41,52 +39,4 @@ const TEXTURE_PATHS: Record<Exclude<CourtTexture, 'solid'>, string> = {
 
 export function CourtTextureLayer({ colors }: { colors: CourtColors }) {
   return colors.texture === 'solid' ? null : <Path d={TEXTURE_PATHS[colors.texture]} fill={colors.secondary} />;
-}
-
-// m scales the marker, e.g. to keep it the same size on screen while zoomed.
-export function ShotMarker({ cx, cy, result, m, colors }: { cx: number; cy: number; result: ShotResult; m: number; colors: CourtColors }) {
-  return (
-    <>
-      {isMade(result) ? (
-        <Circle cx={cx} cy={cy} r={m} fill={colors.make} stroke={colors.makeBorder} strokeWidth={0.15 * m} />
-      ) : (
-        <>
-          <Line x1={cx - 0.9 * m} y1={cy - 0.9 * m} x2={cx + 0.9 * m} y2={cy + 0.9 * m} stroke={colors.miss} strokeWidth={0.45 * m} strokeLinecap="round" />
-          <Line x1={cx - 0.9 * m} y1={cy + 0.9 * m} x2={cx + 0.9 * m} y2={cy - 0.9 * m} stroke={colors.miss} strokeWidth={0.45 * m} strokeLinecap="round" />
-        </>
-      )}
-      {hasFoul(result) && <Circle cx={cx} cy={cy} r={1.7 * m} fill="none" stroke={colors.foul} strokeWidth={0.3 * m} />}
-    </>
-  );
-}
-
-export function Court({
-  shots,
-  rotation,
-  colors,
-  onTapCourt,
-  onTouchingChange,
-  fill,
-}: {
-  shots: Shot[];
-  rotation: Rotation;
-  colors: CourtColors;
-  onTapCourt: (x: number, y: number) => void;
-  onTouchingChange: (touching: boolean) => void;
-  fill?: boolean;
-}) {
-  return (
-    <CourtFrame
-      rotation={rotation}
-      background={colors.court}
-      line={colors.line}
-      hoop={colors.hoop}
-      onTap={onTapCourt}
-      onTouchingChange={onTouchingChange}
-      underLines={<CourtTextureLayer colors={colors} />}
-      fill={fill}
-    >
-      {(zoom) => shots.map((s) => <ShotMarker key={s.id} cx={s.x} cy={fy(s.y)} result={s.result} m={1 / zoom} colors={colors} />)}
-    </CourtFrame>
-  );
 }

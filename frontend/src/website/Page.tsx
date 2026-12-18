@@ -1,0 +1,109 @@
+// The page for an address, the same on the website and in the app. Each shows it inside its own header and navigation.
+import { ActivityIndicator } from 'react-native';
+
+import { type ApiUser } from './api';
+import { AccountScreen } from './AccountScreen';
+import { AddBirthDate, needsBirthDate } from './AddBirthDate';
+import { AuthScreen } from './AuthScreen';
+import { EventScreen } from './EventScreen';
+import { HelpScreen } from './HelpScreen';
+import { HomeScreen } from './HomeScreen';
+import { InviteScreen } from './InviteScreen';
+import { LeagueManageScreen } from './LeagueManageScreen';
+import { LeagueScreen } from './LeagueScreen';
+import { LegalScreen } from './LegalScreen';
+import { NotificationsScreen } from './NotificationsScreen';
+import { OrganizationManageScreen } from './OrganizationManageScreen';
+import { OrganizationScreen } from './OrganizationScreen';
+import { PersonScreen } from './PersonScreen';
+import { PhotosScreen } from './PhotosScreen';
+import { PracticeScreen } from './PracticeScreen';
+import { SECTION_PATHS, type Route } from './routes';
+import { hasSchedule, ScheduleScreen } from './ScheduleScreen';
+import { TeamEventScreen } from './TeamSchedule';
+import { TeamScreen, TeamsScreen } from './TeamScreen';
+
+export function Page({
+  route,
+  user,
+  ready,
+  setUser,
+  goTo,
+  redirect,
+  unread,
+  onUnreadChanged,
+}: {
+  route: Route;
+  user: ApiUser | null;
+  // Whether the saved login has been checked yet.
+  ready: boolean;
+  setUser: (user: ApiUser) => void;
+  goTo: (path: string) => void;
+  // Shows another page in place of this one, as when an invitation is done with.
+  redirect: (path: string) => void;
+  unread: number;
+  onUnreadChanged: (count: number) => void;
+}) {
+  if (route.page === 'legal') return <LegalScreen page={route.legal} />;
+  if (route.page === 'help') return <HelpScreen slug={route.slug} goTo={goTo} />;
+  if (!ready) return <ActivityIndicator size="large" style={{ marginTop: 48 }} />;
+  if (route.page === 'person')
+    return (
+      <PersonScreen
+        key={`${route.role}/${route.username}`}
+        role={route.role}
+        username={route.username}
+        user={user}
+        onSignedIn={setUser}
+        goTo={goTo}
+        onOpenAccount={() => goTo(SECTION_PATHS.account)}
+      />
+    );
+  if (route.page === 'org') {
+    if (!route.manage) return <OrganizationScreen key={route.key} orgKey={route.key} user={user} goTo={goTo} />;
+    if (user) return <OrganizationManageScreen key={route.key} orgKey={route.key} user={user} goTo={goTo} />;
+    return <AuthScreen onSignedIn={setUser} intro="Log in to manage your organization." />;
+  }
+  if (route.page === 'league') {
+    if (!route.manage) return <LeagueScreen key={route.slug} slug={route.slug} user={user} onSignedIn={setUser} goTo={goTo} />;
+    if (user) return <LeagueManageScreen key={route.slug} slug={route.slug} goTo={goTo} />;
+    return <AuthScreen onSignedIn={setUser} intro="Log in to manage your league." />;
+  }
+  // A team's page, or its public page for anyone not on it, logged in or not. Logging in loads it again.
+  if (route.page === 'team') return <TeamScreen key={`${route.id}-${user?.id}`} id={route.id} user={user} onSignedIn={setUser} goTo={goTo} />;
+  if (route.page === 'event') return <EventScreen key={route.key} eventKey={route.key} user={user} onSignedIn={setUser} goTo={goTo} />;
+  if (route.page === 'invite') return <InviteScreen token={route.token} user={user} onSignedIn={setUser} onDone={() => redirect('/')} />;
+  if (!user) {
+    const signUp = route.page === 'signup';
+    return (
+      <AuthScreen
+        onSignedIn={(u) => {
+          if (signUp) redirect('/');
+          setUser(u);
+        }}
+        startWith={signUp ? 'register' : 'login'}
+        role={signUp ? route.role : null}
+      />
+    );
+  }
+  // Everyone needs a date of birth: adult accounts made before it was asked for add theirs first.
+  if (needsBirthDate(user)) return <AddBirthDate onSaved={setUser} />;
+  if (route.page === 'teamEvent') return <TeamEventScreen key={route.id} id={route.id} goTo={goTo} />;
+  const section = route.page === 'section' ? route.section : 'home';
+  if (section === 'account') return <AccountScreen key={user.id} user={user} onUserChanged={setUser} />;
+  if (section === 'notifications') return <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;
+  if (section === 'photos') return <PhotosScreen key={user.id} user={user} />;
+  if (section === 'practice') return <PracticeScreen key={user.id} user={user} />;
+  if (section === 'schedule' && hasSchedule(user)) return <ScheduleScreen key={user.id} user={user} onUserChanged={setUser} goTo={goTo} />;
+  if (section === 'teams') return <TeamsScreen key={user.id} user={user} goTo={goTo} />;
+  return (
+    <HomeScreen
+      key={user.id}
+      user={user}
+      unread={unread}
+      onUnreadChanged={onUnreadChanged}
+      open={(s) => goTo(SECTION_PATHS[s])}
+      goTo={goTo}
+    />
+  );
+}

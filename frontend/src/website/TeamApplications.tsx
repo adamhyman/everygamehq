@@ -2,10 +2,11 @@
 // and the teams approved. Each shows the team's coaches, how to reach them, and its roster. Admins approve or
 // decline, and can take an approved team out; the team's coaches are told.
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import { api, ApiError, fullName, teamPath, teamRoleLabel, type TeamApplication } from './api';
+import { useOpenPage } from './routes';
 import { Button, confirm, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -25,6 +26,7 @@ export function TeamApplications({
   onClose: () => void;
 }) {
   const { t } = useTheme();
+  const openPage = useOpenPage();
   const [list, setList] = useState<TeamApplication[] | null>(null);
   const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export function TeamApplications({
       <View key={a.id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid, gap: 4 }}>
         <Text style={{ color: t.heading, fontWeight: '700', fontSize: 16 }}>
           {place !== undefined && <Text style={{ color: '#8a5a00' }}>#{place} </Text>}
-          <Text style={{ color: t.accent }} accessibilityRole="link" onPress={() => Linking.openURL(teamPath(team.id))}>
+          <Text style={{ color: t.accent }} accessibilityRole="link" onPress={() => openPage(teamPath(team.id))}>
             {team.name}
           </Text>
         </Text>

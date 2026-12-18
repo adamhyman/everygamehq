@@ -1,7 +1,7 @@
 // Help, at /help: a list of articles to search or narrow to parents, coaches, or players, and each article at
 // /help/<slug>. Anyone can read them without logging in.
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import { HELP_ARTICLES, HELP_AUDIENCES, helpArticle, helpText, type HelpAudience, type HelpBlock } from './helpArticles';
@@ -9,13 +9,6 @@ import { CONTACT_EMAIL } from './LegalScreen';
 import { Choice } from './ui';
 
 export const HELP_PATH = '/help';
-
-// The article this address is for: '' for the list of articles, or null when it isn't a Help address.
-export function helpSlugFromUrl(): string | null {
-  if (typeof window === 'undefined') return null;
-  const m = window.location.pathname.match(/^\/help(?:\/([^/]+))?\/?$/);
-  return m ? decodeURIComponent(m[1] ?? '') : null;
-}
 
 // A heading's anchor, so /help/<slug>#<anchor> opens the article at that heading: "Android phones" is android-phones.
 export const headingAnchor = (heading: string) =>
@@ -104,7 +97,7 @@ function Article({ slug, goTo }: { slug: string; goTo: (path: string) => void })
   const article = helpArticle(slug);
   // Opened at a heading, like #android-phones: scroll down to it.
   useEffect(() => {
-    const anchor = typeof window === 'undefined' ? '' : decodeURIComponent(window.location.hash.slice(1));
+    const anchor = Platform.OS === 'web' ? decodeURIComponent(window.location.hash.slice(1)) : '';
     if (anchor) document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
   }, [slug]);
   const back = (

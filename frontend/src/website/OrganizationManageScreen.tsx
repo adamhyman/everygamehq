@@ -27,6 +27,7 @@ import {
 import { cancelOrDelete, EventForm, longDate } from './CoachScheduleScreen';
 import { RunEventDetails } from './EventList';
 import { GroupPhoto } from './ProfilePhoto';
+import { showAddress } from './routes';
 import { AddressField, Button, Card, Choice, confirm, Field, Message, NameLink, TimeZoneField } from './ui';
 
 const SPORT_OPTIONS = (Object.keys(SPORTS) as Sport[]).map((key) => ({ key, label: SPORTS[key].name }));
@@ -450,11 +451,10 @@ export function OrganizationManageScreen({ orgKey, user, goTo }: { orgKey: numbe
   useEffect(loadLocations, [loadLocations]);
 
   useEffect(() => {
-    if (!org || typeof window === 'undefined') return;
+    if (!org) return;
     if (typeof document !== 'undefined') document.title = `Manage ${org.name}`;
     // Opened by its id or an old link name, or just renamed: show its current address instead.
-    const current = `${organizationPath(org)}/manage`;
-    if (window.location.pathname.replace(/\/+$/, '') !== current) window.history.replaceState(null, '', current);
+    showAddress(`${organizationPath(org)}/manage`);
   }, [org]);
 
   if (!org || !org.youRun) {

@@ -6,7 +6,7 @@ import { Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import { GroupPhoto } from './ProfilePhoto';
-import { api, ApiError, teamPath, type PublicSchedule, type TeamPage } from './api';
+import { api, ApiError, teamPath, WEB_URL, type PublicSchedule, type TeamPage } from './api';
 import { Button, Card, Choice, confirm, Field, Message, TimeZoneField } from './ui';
 
 const SCHEDULE_OPTIONS: { key: PublicSchedule; label: string }[] = [
@@ -23,7 +23,7 @@ function PublicPage({ team, onChanged }: { team: TeamPage; onChanged: (team: Tea
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
   const changed = on !== team.publicPage || schedule !== team.publicSchedule;
-  const link = `${typeof window === 'undefined' ? '' : window.location.origin}${teamPath(team.id)}`;
+  const link = WEB_URL + teamPath(team.id);
 
   const save = async () => {
     setBusy(true);

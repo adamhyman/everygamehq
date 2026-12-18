@@ -1,13 +1,14 @@
 // Small building blocks for the website's forms and cards.
 import { createElement, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, Text, TextInput, View, type TextInputProps } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 
 import { CalendarPicker } from '../components/CalendarPicker';
 import { formatDate, startOfDay } from '../dates';
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { api, fullName, pagePath, pageRoleOf, parsePrice, ROLES, type ApiUser, type MapPoint, type PlaceSuggestion, type Role } from './api';
+import { api, fullName, pageRoleOf, personPath, parsePrice, ROLES, type ApiUser, type MapPoint, type PlaceSuggestion, type Role } from './api';
+import { useOpenPage } from './routes';
 import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
 
 // grow fills the space it's given, like when cards side by side should be the same height.
@@ -21,16 +22,17 @@ export function Card({ children, title, grow }: { children: ReactNode; title?: s
   );
 }
 
-// Their name, as a link to their player or coach page in a new tab when they have one.
+// Their name, as a link to their player or coach page when they have one.
 export function NameLink({ person }: { person: ApiUser }) {
   const { t } = useTheme();
+  const openPage = useOpenPage();
   const role = pageRoleOf(person);
   if (!role) return <Text style={{ fontWeight: '700' }}>{fullName(person)}</Text>;
   return (
     <Text
       accessibilityRole="link"
       style={{ fontWeight: '700', color: t.accent }}
-      onPress={() => Linking.openURL(pagePath(role, person.username!))}
+      onPress={() => openPage(personPath(role, person.username!))}
     >
       {fullName(person)}
     </Text>

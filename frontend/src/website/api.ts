@@ -457,11 +457,10 @@ export function pageRoleOf(user: ApiUser): PageRole | null {
   return hasRole(user, 'coach') ? 'coach' : null;
 }
 
-// The address of someone's page. On the website it's a full link; in the app, just the path.
-export function pagePath(role: PageRole, username: string) {
-  const path = `/${role}/${username}`;
-  return Platform.OS === 'web' && typeof window !== 'undefined' ? window.location.origin + path : path;
-}
+export const personPath = (role: PageRole, username: string) => `/${role}/${username}`;
+
+// The full link to someone's page, to share.
+export const pagePath = (role: PageRole, username: string) => WEB_URL + personPath(role, username);
 
 export class ApiError extends Error {
   constructor(message: string, public status: number) {
@@ -1021,7 +1020,7 @@ export const leaguePath = (slug: string) => `/league/${slug}`;
 
 // After opening a league by a link name it had before being renamed, shows its current address instead.
 export function showCurrentLeagueAddress(opened: string, league: { slug: string }, suffix = '') {
-  if (opened.toLowerCase() !== league.slug && typeof window !== 'undefined') {
+  if (opened.toLowerCase() !== league.slug && Platform.OS === 'web') {
     window.history.replaceState(null, '', leaguePath(league.slug) + suffix);
   }
 }
