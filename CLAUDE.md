@@ -59,6 +59,10 @@ Any code that saves a `SyncedModel` (like `Link`) outside sync must set `version
 
 The website always syncs from cursor 0 (`api.load()` / `api.save()` in `frontend/src/website/api.ts`) and keeps nothing between visits. The phone app does the same, with the website's screens and API client.
 
+### Notification settings (`backend/accounts/notify.py`)
+
+Everything is on the Notifications page; beyond that, every `Notification.Kind` is in one of `CATEGORIES` (a new kind must be added to one, or a test fails), and for each category people choose email right away, in a daily summary at 6 PM where they live, or off, and for event changes, texts. Texts wait for the end of their silent hours (9 PM to 7 AM at first), unless the event starts before then. A youth's parents choose for them. `Notification.objects.create` and `bulk_create` email new notifications once they're saved (`send_notifications`, which also writes what each kind says); event changes go out from `scheduling/news.py` and parent invites from their own email. Held texts and summaries are `PendingDelivery` rows, sent by `manage.py send_pending`: a Render cron job every 5 minutes in production, and locally only when you run it (`--every 60` keeps it running). The website's page is `/account/notifications`.
+
 ### Photos and videos (`backend/gallery`)
 
 Uploads, tags, and abuse reports. There are no friends: people can tag only themselves, their children, youth they coach, and their children's coaches. A youth's parents answer for them (`answerers()` in `gallery/views.py`): tags of a youth notify the parents. Uploads are public, but files are only served through `/api/media/<id>/file/`, which refuses deleted or reported (`hidden`) ones; deleting only sets `deleted`. Files go to `backend/media/` locally, or an S3-compatible bucket when `MEDIA_BUCKET` is set.
@@ -71,7 +75,7 @@ Event times are minutes after midnight on the event's `date` where it happens, i
 
 Repeating events (`scheduling/series.py`): each date is an event of its own, pointing to the `EventSeries` it was added in (every day, or every week on some weekdays, through a date). Coach and organization events repeat too, and their series say whether people sign up for each date or for all of them at once (`signup`; see `sign_up` in `scheduling/views.py`).
 
-Event news (`scheduling/news.py`): when an event someone's going to is canceled, put back on, or changes when or where it is, they're told on Notifications (`tell_team` in `teams/events.py`, `tell_signed_up` in `scheduling/views.py`), and also emailed, and texted if it starts within 48 hours, unless they turned either off on the Account page. These go out once the change is saved, in a background thread.
+Event news (`scheduling/news.py`): when an event someone's going to is canceled, put back on, or changes when or where it is, they're told on Notifications (`tell_team` in `teams/events.py`, `tell_signed_up` in `scheduling/views.py`), and also emailed, and texted if it starts within 48 hours, as they chose on their notification settings (the "Event changes" category, below). These go out once the change is saved, in a background thread.
 
 Calendar feeds (`scheduling/feeds.py`): each person's secret `CalendarFeed` link serves `/api/calendar/<token>.ics` with no login, for Google, Apple, and Outlook Calendar to subscribe to. It's built from the same data as `/api/schedule/` plus a coach's own events. `CalendarFeed.reset(user)` stops a link working; it's called when a youth switches to an adult account or a parent link is removed, since the parent may have the youth's link.
 

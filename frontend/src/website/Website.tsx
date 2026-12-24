@@ -76,7 +76,9 @@ export default function Website() {
           : 'Terms of Service'
         : route.page === 'help'
           ? helpTitle(route.slug)
-          : view
+          : route.page === 'notificationSettings'
+            ? 'Notification settings'
+            : view
             ? SECTION_TITLES[view]
             : null;
     document.title = title ? `${title} · ${APP_NAME}` : APP_NAME;

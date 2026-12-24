@@ -63,10 +63,6 @@ export type ApiUser = {
   // Your own account, as a coach: whether your coach page shows your email and phone number to people logged in.
   coachPageEmail?: boolean;
   coachPagePhone?: boolean;
-  // Your own account: whether you're emailed, and texted when it's soon, when an event you or your children are going
-  // to is canceled or changes when or where it is.
-  eventNewsEmail?: boolean;
-  eventNewsText?: boolean;
   // Only on your own account: the leagues you run, as one of their admins or their organization's.
   leaguesRun?: { slug: string; name: string }[];
   // Only on your own account: the organizations you're an admin of.
@@ -1249,6 +1245,42 @@ const photoPath = (userId?: number) => `/api/auth/photo/${userId === undefined ?
 
 type SyncResponse ={ cursor: number; changes: SyncData; rejected: Rejected[] };
 
+// How someone is told about notifications outside EveryGameHQ (backend/accounts/notify.py). Everything is on the
+// Notifications page either way.
+export type EmailChoice = 'now' | 'digest' | 'off';
+export type NotificationCategory = {
+  key: string;
+  label: string;
+  about: string;
+  email: EmailChoice;
+  // Null for categories that are never texted.
+  text: boolean | null;
+};
+// When texts wait until morning, in minutes after midnight where they live. One that ends before it starts runs
+// overnight. weekend: other times for Friday and Saturday nights. urgent: news about an event starting before they
+// end, or within 2 hours after, is texted anyway.
+export type SilentHours = { start: number; end: number; weekend: { start: number; end: number } | null; urgent: boolean };
+export type NotificationSettings = {
+  firstName: string;
+  categories: NotificationCategory[];
+  silentHours: SilentHours | null;
+  // When the daily summary goes out, in minutes after midnight.
+  digestAt: number;
+  timezone: string;
+  // False for a youth looking at their own: their parents choose.
+  canChange: boolean;
+  email: string | null;
+  emailVerified: boolean;
+  phone: string | null;
+  phoneVerified: boolean;
+};
+export type NotificationSettingsChange = {
+  notifications?: { email?: Record<string, EmailChoice>; text?: Record<string, boolean> };
+  silentHours?: SilentHours | null;
+};
+const notificationSettingsPath = (youthId?: number) =>
+  youthId ? `/api/auth/youth/${youthId}/notification-settings/` : '/api/auth/notification-settings/';
+
 export const api = {
   // Signing up texts a login code to the phone; verifyCode with it finishes signing up.
   register: (account: NewAccount) => call<{ detail: string; identifier: string }>('/api/auth/register/', account),
@@ -1262,7 +1294,10 @@ export const api = {
   setTimezone: (timezone: string) => call<ApiUser>('/api/auth/me/', { timezone }, 'PUT'),
   setCalendarColors: (calendarColors: CalendarColors) => call<ApiUser>('/api/auth/me/', { calendarColors }, 'PUT'),
   setCoachPageContact: (shown: { coachPageEmail: boolean; coachPagePhone: boolean }) => call<ApiUser>('/api/auth/me/', shown, 'PUT'),
-  setEventNews: (news: { eventNewsEmail: boolean; eventNewsText: boolean }) => call<ApiUser>('/api/auth/me/', news, 'PUT'),
+  // Yours, or with a youth's id, your child's.
+  notificationSettings: (youthId?: number) => call<NotificationSettings>(notificationSettingsPath(youthId)),
+  saveNotificationSettings: (changes: NotificationSettingsChange, youthId?: number) =>
+    call<NotificationSettings>(notificationSettingsPath(youthId), changes, 'PUT'),
   // Once, on an adult account made before everyone was asked for a date of birth.
   setBirthDate: (birthDate: string) => call<ApiUser>('/api/auth/me/', { birthDate }, 'PUT'),
   // Your profile picture as a data URI, or null. With a userId, a youth player's you coach or parent.

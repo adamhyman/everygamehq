@@ -1,25 +1,20 @@
 """Emails and texts about events people are going to: canceled, put back on, or changed when or where it is.
 
-They're told on their Notifications page too; these reach the people who aren't looking. Everyone is emailed at a
-verified email, and also texted at a verified phone when the event starts within TEXT_WITHIN, since a change that
-close is the kind that sends someone to the wrong place. Either can be turned off on the Account page. They go out
-once the change is saved, in the background, so telling a big team doesn't keep the coach waiting."""
+They're told on their Notifications page too; these reach the people who aren't looking. People are emailed, and
+also texted when the event starts within TEXT_WITHIN, since a change that close is the kind that sends someone to the
+wrong place. They choose how on their notification settings (the "Event changes" category in accounts/notify.py),
+which also holds texts until their silent hours end. They go out once the change is saved, in the background, so
+telling a big team doesn't keep the coach waiting."""
 
-import logging
-import threading
 from datetime import timedelta
 
-from django.conf import settings
-from django.db import close_old_connections, transaction
+from django.db import transaction
 from django.utils import timezone
 
-from accounts import sms
-from accounts.mail import send
-from accounts.models import Notification, SentEmail, SentText
+from accounts import notify, sms
+from accounts.models import Notification, SentEmail
 
 from .times import clock, moment
-
-logger = logging.getLogger(__name__)
 
 # How soon an event has to start for news about it to be texted as well as emailed.
 TEXT_WITHIN = timedelta(hours=48)
@@ -45,56 +40,32 @@ def when_where(event):
 
 
 def tell(users, kind, event, series=None, before=None):
-    """Emails, and texts if it's soon, these people about a team's or coach's event, once the change is saved. kind is
-    the Notification.Kind they're told on Notifications; only NEWS goes out. series: the change was to more than one
-    event in it, from event on. before: for a change, when_where(event) from before it."""
+    """Emails, and texts if it's soon, these people about a team's or coach's event, once the change is saved, as each
+    of them chose. kind is the Notification.Kind they're told on Notifications; only NEWS goes out. series: the change
+    was to more than one event in it, from event on. before: for a change, when_where(event) from before it."""
     # A change to something else, like a game's opponent, is only on Notifications.
     if kind not in NEWS or (before is not None and before == when_where(event)):
         return
     users = list(users)
-    transaction.on_commit(lambda: in_background(lambda: deliver(messages(users, kind, event, series, before))))
+    transaction.on_commit(lambda: notify.in_background(lambda: send_news(users, kind, event, series, before)))
 
 
-def in_background(work):
-    def run():
-        try:
-            work()
-        finally:
-            close_old_connections()
-
-    threading.Thread(target=run, daemon=True).start()
-
-
-def deliver(outgoing):
-    """Sends each email and text, carrying on past any that fail. Failures are saved with the sent emails and texts."""
-    for channel, to, subject, body in outgoing:
-        try:
-            if channel == 'email':
-                send(subject, body, to, SentEmail.Type.EVENT_NEWS)
-            else:
-                sms.send_text(to, body, SentText.Type.EVENT_NEWS)
-        except Exception:
-            logger.exception('Event news to %s failed', to)
-
-
-def messages(users, kind, event, series, before):
-    """[(channel, to, subject, body)]: an email to each of these people who wants them, and a text to each who wants
-    them if the event starts soon."""
+def send_news(users, kind, event, series, before):
+    """Sends each of these people the email, and the text if the event starts soon, as they chose."""
     now = timezone.now()
     starts = [moment(event.date, event.start, event.zone())]
     if before:
         starts.append(moment(before['date'], before['start'], before['zone']))
     soon = not event.over() and any(s <= now + TEXT_WITHIN for s in starts) and sms.available()
-    outgoing = []
+    path = about(event)[2]
     for user in users:
-        if not user.is_active:
-            continue
-        if user.email and user.email_verified and user.event_news_email:
-            subject, body = email(user, kind, event, series, before)
-            outgoing.append(('email', user.email, subject, body))
-        if soon and user.phone and user.phone_verified and user.event_news_text:
-            outgoing.append(('text', user.phone, None, text(user, kind, event, series)))
-    return outgoing
+        subject, body = email(user, kind, event, series, before)
+        notify.deliver(
+            user, notify.EVENT_CHANGES, subject=subject, body=body, line=subject, link=notify.page(path),
+            text=text(user, kind, event, series) if soon else None,
+            # Whichever time someone might turn up for.
+            starts_at=min(starts), email_type=SentEmail.Type.EVENT_NEWS,
+        )
 
 
 def about(event):
@@ -103,10 +74,6 @@ def about(event):
         return event.team.name, event.name(), f'/team-event/{event.id}'
     runner = event.organization.name if event.organization_id else (event.coach.full_name or 'Your coach')
     return runner, event.title, event.page_path()
-
-
-def page(path):
-    return f'{settings.WEB_APP_URL}{path}' if settings.WEB_APP_URL else None
 
 
 def day(date):
@@ -158,13 +125,9 @@ def email(user, kind, event, series, before):
         if before:
             news += f'\n\nIt was {times(before, user)}{place(before)}.'
     lines = [news]
-    if link := page(path):
+    if link := notify.page(path):
         lines.append(f'See it on EveryGameHQ: {link}')
-    account = page('/account')
-    lines.append(
-        'You get these emails when an event you or your children are going to is canceled or changed. '
-        + (f'To stop them, turn them off on your Account page: {account}' if account else 'To stop them, turn them off on your Account page.')
-    )
+    lines.append(notify.settings_note(notify.EVENT_CHANGES))
     return subject, '\n\n'.join(lines)
 
 
@@ -190,5 +153,5 @@ def text(user, kind, event, series):
     else:
         where = f' at {now["place"]}' if now['place'] else ''
         news = f'{runner} changed {name}' + (' and the times after it' if series else '') + f'. Now {on}{where}.'
-    link = page(path)
+    link = notify.page(path)
     return f'EveryGameHQ: {news}' + (f' {link}' if link else '') + ' Reply STOP to opt out.'

@@ -12,6 +12,7 @@ import { InviteScreen } from './InviteScreen';
 import { LeagueManageScreen } from './LeagueManageScreen';
 import { LeagueScreen } from './LeagueScreen';
 import { LegalScreen } from './LegalScreen';
+import { NotificationSettingsScreen } from './NotificationSettingsScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { OrganizationManageScreen } from './OrganizationManageScreen';
 import { OrganizationScreen } from './OrganizationScreen';
@@ -89,6 +90,8 @@ export function Page({
   // Everyone needs a date of birth: adult accounts made before it was asked for add theirs first.
   if (needsBirthDate(user)) return <AddBirthDate onSaved={setUser} />;
   if (route.page === 'teamEvent') return <TeamEventScreen key={route.id} id={route.id} goTo={goTo} />;
+  if (route.page === 'notificationSettings')
+    return <NotificationSettingsScreen key={`${user.id}-${route.youthId}`} user={user} youthId={route.youthId} goTo={goTo} />;
   const section = route.page === 'section' ? route.section : 'home';
   if (section === 'account') return <AccountScreen key={user.id} user={user} onUserChanged={setUser} />;
   if (section === 'notifications') return <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;

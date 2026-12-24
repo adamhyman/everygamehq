@@ -29,7 +29,7 @@ import {
 } from './api';
 import { CalendarFeedLinks } from './CalendarFeed';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
-import { useOpenPage } from './routes';
+import { useGoTo, useOpenPage } from './routes';
 import { Button, Card, Checkbox, confirm, copy, Dropdown, Field, Message, NameLink, SportCheckboxes } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -433,6 +433,7 @@ export function ManageYouth({
 }) {
   const { t } = useTheme();
   const openPage = useOpenPage();
+  const goTo = useGoTo();
   const kid = youth.firstName || 'this player';
   const [editing, setEditing] = useState(false);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
@@ -540,6 +541,18 @@ export function ManageYouth({
           ) : (
             people && <Text style={body}>{kid} has a parent or guardian, so only their family can change their profile.</Text>
           )}
+        </>
+      )}
+
+      {link.role === 'parent' && (
+        <>
+          <Text style={sectionTitle}>Notifications</Text>
+          <Text style={body}>
+            Choose which notifications {kid} is also emailed and texted, and the silent hours when texts wait until morning.
+          </Text>
+          <View style={{ flexDirection: 'row' }}>
+            <Button label="Notification settings" kind="secondary" onPress={() => goTo(`/account/notifications/${youth.id}`)} />
+          </View>
         </>
       )}
 

@@ -1,5 +1,6 @@
 from datetime import date, timedelta
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.core import mail
 from django.test import TestCase, override_settings
@@ -20,7 +21,6 @@ def client_for(user):
 
 
 @override_settings(WEB_APP_URL='https://web.example.com', TWILIO_ACCOUNT_SID='AC1', TWILIO_FROM='+15550000000')
-@patch('scheduling.news.in_background', lambda work: work())
 @patch('accounts.sms.send_through_twilio')
 class EventNewsTests(TestCase):
     def setUp(self):
@@ -28,6 +28,8 @@ class EventNewsTests(TestCase):
         self.parent = User.objects.create_user(
             'sam@example.com', None, first_name='Sam', is_parent=True, email_verified=True,
             phone='+15551234567', phone_verified=True, timezone='America/Denver',
+            # Texts aren't held for the night here; accounts/test_notify.py tests silent hours.
+            silent_hours=None,
         )
         # Hasn't verified their email, so isn't sent anything there.
         self.unverified = User.objects.create_user('lee@example.com', None, first_name='Lee', is_player=True)
@@ -63,7 +65,7 @@ class EventNewsTests(TestCase):
         self.assertIn('It was', email.body)
         self.assertIn('5:00 PM to 6:30 PM at Lincoln Gym', email.body)
         self.assertIn(f'https://web.example.com/team-event/{event["id"]}', email.body)
-        self.assertIn('https://web.example.com/account', email.body)
+        self.assertIn('https://web.example.com/account/notifications', email.body)
         # Five days off isn't soon enough to text.
         twilio.assert_not_called()
         # Changing the opponent or notes isn't news by email, though changing what it's called is on Notifications.
@@ -72,7 +74,9 @@ class EventNewsTests(TestCase):
         self.assertEqual(Notification.objects.filter(user=self.parent, kind='team_event_changed').count(), 2)
 
     def test_canceling_soon_is_texted_too(self, twilio):
-        event = self.add(timezone.localdate() + timedelta(days=1), start=23 * 60, end=23 * 60 + 30)
+        # Tomorrow where the team plays, so it's within 2 days whatever time the test runs.
+        tomorrow = timezone.now().astimezone(ZoneInfo('America/Denver')).date() + timedelta(days=1)
+        event = self.add(tomorrow, start=23 * 60, end=23 * 60 + 30)
         with self.captureOnCommitCallbacks(execute=True):
             client_for(self.coach).delete(f'/api/team-events/{event["id"]}/')
         [email] = mail.outbox
@@ -86,9 +90,13 @@ class EventNewsTests(TestCase):
         self.assertEqual(SentText.objects.get().text_type, 'event_news')
 
     def test_turning_them_off(self, twilio):
-        res = client_for(self.parent).put('/api/auth/me/', {'eventNewsEmail': False, 'eventNewsText': False}, format='json')
-        self.assertEqual((res.data['eventNewsEmail'], res.data['eventNewsText']), (False, False))
-        self.assertIn('true or false', client_for(self.parent).put('/api/auth/me/', {'eventNewsText': 'no'}, format='json').data['error'])
+        off = {'email': {'event_changes': 'off'}, 'text': {'event_changes': False}}
+        res = client_for(self.parent).put('/api/auth/notification-settings/', {'notifications': off}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertIn(
+            'Choose whether',
+            client_for(self.parent).put('/api/auth/notification-settings/', {'notifications': {'text': {'event_changes': 'no'}}}, format='json').data['error'],
+        )
         event = self.add(timezone.localdate() + timedelta(days=1))
         with self.captureOnCommitCallbacks(execute=True):
             client_for(self.coach).delete(f'/api/team-events/{event["id"]}/')

@@ -27,7 +27,7 @@ import {
   type SyncData,
 } from './api';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
-import { useOpenPage } from './routes';
+import { useGoTo, useOpenPage } from './routes';
 import { DEFAULT_ZONE, zoneName } from './timezones';
 import { Button, Card, Checkbox, confirm, Dropdown, Field, Message, RoleCheckboxes, SportCheckboxes, TimeZoneField } from './ui';
 
@@ -621,51 +621,19 @@ function CoachPageContact({ user, onSaved }: { user: ApiUser; onSaved: (user: Ap
   );
 }
 
-// Whether they're emailed, and texted when it's soon, about canceled and changed events. Each box saves when it's
-// changed.
-function EventNews({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
+// Where to choose which notifications are also emailed and texted, and silent hours.
+function NotificationsLink() {
   const { t } = useTheme();
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState(false);
-
-  const change = async (news: { eventNewsEmail: boolean; eventNewsText: boolean }) => {
-    if (busy) return;
-    setBusy(true);
-    setNote(null);
-    try {
-      onSaved(await api.setEventNews(news));
-      setNote({ text: 'Saved.', kind: 'success' });
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const email = user.eventNewsEmail !== false;
-  const text = user.eventNewsText !== false;
+  const goTo = useGoTo();
   return (
-    <Card title="Canceled and changed events">
-      <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
-        When an event you or your children are going to is canceled, or its time or place changes, you're told on
-        Notifications. You can be told by email and text too, so you don't miss it.
+    <Card title="Notification settings">
+      <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
+        Choose which notifications are also emailed to you, right away or in a daily summary, whether you're texted when an
+        event is canceled or changed, and silent hours when texts wait until morning.
       </Text>
-      {note && <Message text={note.text} kind={note.kind} />}
-      {user.email && user.emailVerified ? (
-        <Checkbox checked={email} label="Email me" detail={user.email} onPress={() => change({ eventNewsEmail: !email, eventNewsText: text })} />
-      ) : (
-        <Text style={{ color: t.muted, paddingVertical: 6 }}>Add and verify an email under Profile to get emails.</Text>
-      )}
-      {user.phone && user.phoneVerified ? (
-        <Checkbox
-          checked={text}
-          label="Text me when it's within 2 days"
-          detail={user.phone}
-          onPress={() => change({ eventNewsEmail: email, eventNewsText: !text })}
-        />
-      ) : (
-        <Text style={{ color: t.muted, paddingVertical: 6 }}>Add a phone number and log in with it once to get texts.</Text>
-      )}
+      <View style={{ flexDirection: 'row' }}>
+        <Button label="Notification settings" kind="secondary" onPress={() => goTo('/account/notifications')} />
+      </View>
     </Card>
   );
 }
@@ -732,7 +700,7 @@ export function YourAccount({ user, onUserChanged }: { user: ApiUser; onUserChan
       <Profile user={user} onSaved={onUserChanged} />
       {user.hasPage && hasRole(user, 'coach') && <CoachPageContact user={user} onSaved={onUserChanged} />}
       <TimeZone user={user} onSaved={onUserChanged} />
-      <EventNews user={user} onSaved={onUserChanged} />
+      <NotificationsLink />
       {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
       {canAddGuardian(user) && <Guardians user={user} />}
       <Followers user={user} />

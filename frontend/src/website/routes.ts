@@ -43,6 +43,8 @@ export type Route =
   | { page: 'team'; id: number }
   | { page: 'teamEvent'; id: number }
   | { page: 'invite'; token: string }
+  // How you're told about notifications, or with youthId, one of your children.
+  | { page: 'notificationSettings'; youthId: number | null }
   // Sign-up, maybe with the account type picked.
   | { page: 'signup'; role: Role | null };
 
@@ -71,6 +73,7 @@ export function routeFromPath(address: string): Route {
   if ((m = path.match(/^\/org\/([^/]+)(\/manage)?$/))) return { page: 'org', key: decodeURIComponent(m[1]), manage: !!m[2] };
   if ((m = path.match(/^\/team\/(\d+)$/))) return { page: 'team', id: Number(m[1]) };
   if ((m = path.match(/^\/team-event\/(\d+)$/))) return { page: 'teamEvent', id: Number(m[1]) };
+  if ((m = path.match(/^\/account\/notifications(?:\/(\d+))?$/))) return { page: 'notificationSettings', youthId: m[1] ? Number(m[1]) : null };
   const token = path === '/invite' ? queryValue(query, 'token') : null;
   if (token) return { page: 'invite', token };
   if (path === '/signup') {

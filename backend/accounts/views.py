@@ -14,7 +14,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.response import Response
 
-from . import sms
+from . import notify, sms
 from .backends import TEST_LOGIN_CODE, is_test_account
 from . import invites
 from .approvals import ask_for_photo
@@ -212,9 +212,8 @@ def me(request):
     the device when it isn't set yet. PUT {calendarColors} sets the colors you picked for your calendar. PUT
     {birthDate} adds your date of birth, once, to an adult account made before everyone was asked for one. PUT
     {coachPageEmail, coachPagePhone}, for coaches, says whether your coach page shows your email and phone number to
-    people who are logged in. PUT {eventNewsEmail, eventNewsText} says whether you're emailed, and texted when it's
-    soon, when an event you or your children are going to is canceled or changes when or where it is. Only what's sent
-    changes."""
+    people who are logged in. Only what's sent changes. How you're told about notifications is set with
+    /api/auth/notification-settings/."""
     if request.method == 'PUT':
         fields = []
         if 'birthDate' in request.data:
@@ -253,15 +252,41 @@ def me(request):
                     return error('Only coaches have a coach page.', status.HTTP_403_FORBIDDEN)
                 setattr(request.user, field, request.data[key])
                 fields.append(field)
-        for key, field in (('eventNewsEmail', 'event_news_email'), ('eventNewsText', 'event_news_text')):
-            if key in request.data:
-                if not isinstance(request.data[key], bool):
-                    return error(f'{key} must be true or false.')
-                setattr(request.user, field, request.data[key])
-                fields.append(field)
         if fields:
             request.user.save(update_fields=fields)
     return Response(request.user.own_json())
+
+
+@api_view(['GET', 'PUT'])
+def notification_settings(request, youth_id=None):
+    """GET how you're told about notifications outside EveryGameHQ, or with a youth's id, how your child is: each
+    category with how it's emailed ("now", "digest" for the daily summary, or "off") and, for those that can be,
+    whether it's texted; and the silent hours when texts wait. PUT {notifications: {email: {category: choice}, text:
+    {category: true or false}}, silentHours: {start, end, weekend, urgent} or null} changes them; only what's sent
+    changes. A youth sees theirs, but only their parents and guardians change them."""
+    person = request.user
+    if youth_id is not None:
+        person = User.objects.filter(pk=youth_id, type=User.Type.YOUTH).first()
+        parent = person and Link.objects.filter(manager=request.user, member=person, role=Link.Role.PARENT, deleted=False).exists()
+        if not parent:
+            return error('Only their parents and guardians can see how they get notifications.', status.HTTP_404_NOT_FOUND)
+    can_change = person.type != User.Type.YOUTH or person.pk != request.user.pk
+    if request.method == 'PUT':
+        if not can_change:
+            return error('Ask a parent to change how you get notifications.', status.HTTP_403_FORBIDDEN)
+        fields = []
+        try:
+            if 'notifications' in request.data:
+                person.notification_settings = notify.parse_settings(request.data['notifications'], person.notification_settings)
+                fields.append('notification_settings')
+            if 'silentHours' in request.data:
+                person.silent_hours = notify.parse_silent_hours(request.data['silentHours'])
+                fields.append('silent_hours')
+        except ValidationError as e:
+            return error(e.messages[0])
+        if fields:
+            person.save(update_fields=fields)
+    return Response(notify.settings_json(person, can_change))
 
 
 def roles_from(data):

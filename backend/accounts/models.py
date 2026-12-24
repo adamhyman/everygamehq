@@ -17,6 +17,11 @@ from .photos import Photo
 DEFAULT_TIMEZONE = 'America/Los_Angeles'
 
 
+def default_silent_hours():
+    """9 PM to 7 AM every night, with news about an event that's starting soon let through."""
+    return {'start': 21 * 60, 'end': 7 * 60, 'weekend': None, 'urgent': True}
+
+
 def check_timezone(value):
     """The time zone's name, like America/Denver. Raises ValueError with a message for people."""
     try:
@@ -175,10 +180,12 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Nobody who isn't logged in sees them.
     coach_page_email = models.BooleanField(default=False)
     coach_page_phone = models.BooleanField(default=False)
-    # Whether they're emailed, and texted when it's soon, when an event they or their children are going to is
-    # canceled, put back on, or changes when or where it is (scheduling/news.py). They're told on Notifications either way.
-    event_news_email = models.BooleanField(default=True)
-    event_news_text = models.BooleanField(default=True)
+    # Which notifications they're also emailed and texted, by category, like {"email": {"answers": "digest"}, "text":
+    # {"event_changes": false}}. Anything left out uses the category's default. See accounts/notify.py.
+    notification_settings = models.JSONField(default=dict, blank=True)
+    # When texts wait until morning, like {"start": 1260, "end": 420, "weekend": null, "urgent": true}, in minutes after
+    # midnight where they live, or None for no silent hours. See accounts/notify.py:parse_silent_hours.
+    silent_hours = models.JSONField(null=True, blank=True, default=default_silent_hours)
 
     objects = UserManager()
 
@@ -288,9 +295,6 @@ class User(AbstractBaseUser, PermissionsMixin):
             # Whether their coach page shows their email and phone number to people who are logged in.
             'coachPageEmail': self.coach_page_email,
             'coachPagePhone': self.coach_page_phone,
-            # Whether they're emailed, and texted when it's soon, about canceled and changed events.
-            'eventNewsEmail': self.event_news_email,
-            'eventNewsText': self.event_news_text,
             'betaFeatures': self.beta_features,
             'leaguesRun': [{'slug': l.slug, 'name': l.name} for l in League.objects.filter(League.run_by(self)).distinct()],
             'organizationsRun': [
@@ -460,8 +464,29 @@ class GuardianRequest(models.Model):
         }
 
 
+class NotificationQuerySet(models.QuerySet):
+    """New notifications are also emailed to the people who want them, once they're saved (accounts/notify.py)."""
+
+    def create(self, **fields):
+        made = super().create(**fields)
+        self._send([made])
+        return made
+
+    def bulk_create(self, objs, *args, **kwargs):
+        made = super().bulk_create(objs, *args, **kwargs)
+        self._send(made)
+        return made
+
+    def _send(self, made):
+        from .notify import send_later
+
+        send_later([n.pk for n in made if n.pk])
+
+
 class Notification(models.Model):
     """Something for a user to see on their Notifications page."""
+
+    objects = NotificationQuerySet.as_manager()
 
     class Kind(models.TextChoices):
         # To the coach: a parent asked them to coach their child. They accept or deny it there.
@@ -820,6 +845,10 @@ class SentEmail(models.Model):
         PARENT_INVITE = 'parent_invite', 'Parent invite'
         # An event someone's going to was canceled, put back on, or changed when or where it is.
         EVENT_NEWS = 'event_news', 'Event canceled or changed'
+        # Any other notification, for someone who's emailed about its kind right away.
+        NOTIFICATION = 'notification', 'Notification'
+        # A day's notifications in one email, for someone who chose a daily summary.
+        DIGEST = 'digest', 'Daily summary'
         # Anything sent without saying what it is, like Django's own emails.
         OTHER = 'other', 'Other'
 
@@ -882,3 +911,34 @@ class SentText(models.Model):
 
     def __str__(self):
         return f'{self.get_text_type_display()} to {self.to}'
+
+
+class PendingDelivery(models.Model):
+    """A text or email waiting to go out: a text held until someone's silent hours end, or a notification for their
+    daily summary email. `manage.py send_pending`, run every few minutes, sends them once they're due."""
+
+    class Kind(models.TextChoices):
+        TEXT = 'text', 'Text after silent hours'
+        DIGEST = 'digest', 'In the daily summary'
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    # The accounts/notify.py category it's in, so changing what they get before it's sent still counts.
+    category = models.CharField(max_length=30)
+    # The text, or the summary's line about it.
+    body = models.TextField()
+    # The page it's about on the website, for the summary.
+    link = models.CharField(max_length=500, blank=True)
+    # What it's about, when it's a notification. Deleting the notification, as when a request is taken back, drops it.
+    notification = models.ForeignKey(Notification, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # For news about an event: when it starts. A held text about an event that's started by then isn't sent.
+    starts_at = models.DateTimeField(null=True, blank=True)
+    send_at = models.DateTimeField(db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['send_at', 'id']
+        verbose_name_plural = 'pending deliveries'
+
+    def __str__(self):
+        return f'{self.get_kind_display()} for {self.user}'

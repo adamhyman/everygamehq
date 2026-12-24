@@ -442,10 +442,18 @@ export const HELP_ARTICLES: HelpArticle[] = [
         ],
       },
       { tip: 'Parents get and answer their children\'s notifications.' },
-      { h: 'Emails and texts when an event changes' },
+      { h: 'Emails and texts' },
       {
-        p: 'When an event you or your children are going to is canceled, or its time or place changes, you\'re also emailed. If it\'s within the next 2 days, you\'re texted too, at a phone number you\'ve logged in with. To stop either, go to **Account** and clear **Email me** or **Text me when it\'s within 2 days** under **Canceled and changed events**.',
+        p: 'Everything shows on the Notifications page. To choose what you\'re also emailed and texted, go to **Account** and press **Notification settings**. Notifications are grouped into kinds, like **Event changes**, **Needs your answer**, and **Teams and leagues**. For each kind, choose **Email right away**, **Daily summary**, or **No emails**. The daily summary is one email at 6:00 PM with everything you chose for it.',
       },
+      {
+        p: 'When an event you or your children are going to is canceled, or its time or place changes, you\'re emailed right away at first. If it\'s within the next 2 days, you\'re texted too, at a phone number you\'ve logged in with. To stop texts, clear **Text me too** under **Event changes**.',
+      },
+      { h: 'Silent hours' },
+      {
+        p: 'Texts wait until your silent hours end: 9:00 PM to 7:00 AM at first. Change the times under **Silent hours**, pick other times for Friday and Saturday nights, or turn silent hours off. With **Text urgent event changes anyway** checked, news about an event that starts before silent hours end, or within 2 hours after, is texted right away.',
+      },
+      { tip: 'Parents choose these for their children: on **Account**, pick your child and press **Notification settings**.' },
     ],
   },
   {
