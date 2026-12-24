@@ -5,7 +5,7 @@ end, unless they're about an event that starts before then. A youth's parents ch
 
 New notifications are emailed by send_notifications once they're saved (see NotificationQuerySet). News about events
 is written by scheduling/news.py, which says what changed, and goes out through deliver like the rest. Held texts and
-summaries are sent by send_due, from `manage.py send_pending`, which Render runs every five minutes."""
+summaries are sent by send_due, from `manage.py send_pending`, which Render runs every 10 minutes."""
 
 import logging
 import threading

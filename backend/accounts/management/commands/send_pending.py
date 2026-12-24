@@ -8,7 +8,7 @@ from accounts.notify import send_due
 class Command(BaseCommand):
     help = (
         "Sends the texts held until people's silent hours end, and the daily summary emails, that are due. Render runs "
-        'it every five minutes. Locally, --every 60 keeps it running, sending what is due each minute.'
+        'it every 10 minutes. Locally, --every 60 keeps it running, sending what is due each minute.'
     )
 
     def add_arguments(self, parser):

@@ -65,14 +65,14 @@ services:
       - key: WEB_APP_URL
         value: https://www.everygamehq.com
 
-  # Sends the texts held until people's silent hours end, and the daily summary emails, every 5 minutes
+  # Sends the texts held until people's silent hours end, and the daily summary emails, every 10 minutes
   # (accounts/notify.py). Cron jobs aren't free: the smallest plan costs about $1 a month at this size.
   - type: cron
     name: everygamehq-send-pending
     runtime: python
     rootDir: backend
     plan: starter
-    schedule: "*/5 * * * *"
+    schedule: "*/10 * * * *"
     buildCommand: pip install uv && uv sync --frozen
     startCommand: uv run manage.py send_pending
     envVars:
