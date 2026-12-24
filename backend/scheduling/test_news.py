@@ -74,9 +74,9 @@ class EventNewsTests(TestCase):
         self.assertEqual(Notification.objects.filter(user=self.parent, kind='team_event_changed').count(), 2)
 
     def test_canceling_soon_is_texted_too(self, twilio):
-        # Tomorrow where the team plays, so it's within 2 days whatever time the test runs.
-        tomorrow = timezone.now().astimezone(ZoneInfo('America/Denver')).date() + timedelta(days=1)
-        event = self.add(tomorrow, start=23 * 60, end=23 * 60 + 30)
+        # An hour or two from now where the team plays, so it's within 24 hours whatever time the test runs.
+        starts = (timezone.now().astimezone(ZoneInfo('America/Denver')) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+        event = self.add(starts.date(), start=starts.hour * 60, end=starts.hour * 60 + 30)
         with self.captureOnCommitCallbacks(execute=True):
             client_for(self.coach).delete(f'/api/team-events/{event["id"]}/')
         [email] = mail.outbox
@@ -85,7 +85,7 @@ class EventNewsTests(TestCase):
         to, body = twilio.call_args.args
         self.assertEqual(to, '+15551234567')
         self.assertIn('Westside canceled Practice', body)
-        self.assertIn('11:00 PM', body)
+        self.assertIn(starts.strftime('%-I:%M %p'), body)
         self.assertTrue(body.endswith('Reply STOP to opt out.'))
         self.assertEqual(SentText.objects.get().text_type, 'event_news')
 

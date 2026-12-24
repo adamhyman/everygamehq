@@ -17,7 +17,7 @@ from accounts.models import Notification, SentEmail
 from .times import clock, moment
 
 # How soon an event has to start for news about it to be texted as well as emailed.
-TEXT_WITHIN = timedelta(hours=48)
+TEXT_WITHIN = timedelta(hours=24)
 
 # The notifications that are emailed and texted too. Others, like a new event, are only on Notifications.
 CANCELED = {Notification.Kind.TEAM_EVENT_CANCELED, Notification.Kind.EVENT_CANCELED}
