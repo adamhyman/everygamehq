@@ -134,6 +134,11 @@ services:
       - type: rewrite
         source: /*
         destination: /index.html
+    # The files that let website links open the app (frontend/public/.well-known). Apple wants this one as JSON.
+    headers:
+      - path: /.well-known/apple-app-site-association
+        name: Content-Type
+        value: application/json
     envVars:
       # The API's address, built into the site.
       - key: EXPO_PUBLIC_API_URL

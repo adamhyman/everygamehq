@@ -35,6 +35,8 @@ npm run typecheck         # tsc --noEmit; there is no linter or JS test suite
 npx expo export --platform web --output-dir <dir>   # full web build, to check it compiles
 ```
 
+Store builds use EAS (`eas.json`): `eas build --profile development` makes a build that loads code from `npx expo start` like Expo Go, `preview` an installable test build, and `production` the store build (build numbers go up by themselves). `preview` and `production` call the API at `https://api.everygamehq.com`. The bundle ID and package name are `com.everygamehq.app` and can't change once published. Website links open the app through `frontend/public/.well-known/` (served by the website), which needs the Apple Team ID and the Android signing certificate's SHA-256 fingerprint (`eas credentials`) filled in.
+
 In development the website auto-logs in as the test coach (coach@everygamehq.test) if there's no saved session, and a yellow bar at the top switches between the test accounts. It calls the API at `http://localhost:8000` (`EXPO_PUBLIC_API_URL` overrides it). Don't start Expo with `CI=1`: Metro then stops watching files, so edits never reach the website.
 
 Locally, with no `DATABASE_URL` the backend uses SQLite, and with no `RESEND_API_KEY` emails are printed in the runserver terminal (and saved to `SentEmail`). Likewise, with no `TWILIO_ACCOUNT_SID` texts are printed and saved to `SentText`. With no `GOOGLE_MAPS_API_KEY` there are no suggested travel times between a coach's locations (`scheduling/directions.py`) or address suggestions (`scheduling/places.py`); `uv run --env-file .env manage.py runserver 0.0.0.0:8000` loads one from `backend/.env`. Outside development (`DEBUG` off), the saved copies show login codes as `******`.

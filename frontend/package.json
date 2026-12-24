@@ -17,6 +17,7 @@
     "expo": "~58.1.0",
     "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
+    "expo-dev-client": "~58.0.23",
     "expo-image-manipulator": "~58.0.16",
     "expo-image-picker": "~58.0.10",
     "expo-splash-screen": "~58.0.16",

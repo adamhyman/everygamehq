@@ -2,29 +2,46 @@
   "expo": {
     "name": "EveryGameHQ",
     "slug": "everygamehq",
-    "scheme": [
-      "everygamehq",
-      "shottracker"
-    ],
+    "scheme": "everygamehq",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/app-icons/blue.png",
+    "ios": {
+      "bundleIdentifier": "com.everygamehq.app",
+      "associatedDomains": ["applinks:www.everygamehq.com", "applinks:everygamehq.com"],
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
     "android": {
+      "package": "com.everygamehq.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/app-icons/blue-android.png",
         "backgroundColor": "#0E5AA8"
-      }
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "https", "host": "www.everygamehq.com" },
+            { "scheme": "https", "host": "everygamehq.com" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "web": {
       "favicon": "./assets/app-icons/blue.png"
     },
     "plugins": [
       "expo-status-bar",
+      "expo-dev-client",
       [
         "expo-image-picker",
         {
-          "photosPermission": "EveryGameHQ uses your photos so you can choose a profile picture.",
+          "photosPermission": "EveryGameHQ uses your photos so you can choose a profile picture and share photos and videos from games.",
           "cameraPermission": "EveryGameHQ uses the camera so you can take a profile picture.",
           "microphonePermission": false
         }

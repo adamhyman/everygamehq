@@ -170,7 +170,7 @@ An invite works once, expires after 30 days, and stops working if the Youth's pa
 
 The link opens `/login/<token>/`, a page whose button opens the app at `APP_LOGIN_URL?token=<token>`. The app then calls `login-links/use/`. Opening the page doesn't use up the link, because message apps open links to show previews. A link works once, expires after 7 days, and making a new one stops the old one from working.
 
-`APP_LOGIN_URL` defaults to `everygamehq://login`, the app's scheme. Expo Go ignores that scheme, so while testing in Expo Go set it to the `exp://` address Expo prints plus `/--/login`. Builds of the app also still open links using the old scheme, `shottracker://`, so links sent before the rename keep working.
+`APP_LOGIN_URL` defaults to `everygamehq://login`, the app's scheme. Expo Go ignores that scheme, so while testing in Expo Go set it to the `exp://` address Expo prints plus `/--/login`.
 
 ## How sync works
 
