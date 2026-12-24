@@ -2,10 +2,23 @@
   "expo": {
     "name": "EveryGameHQ",
     "slug": "everygamehq",
-    "scheme": ["everygamehq", "shottracker"],
+    "scheme": [
+      "everygamehq",
+      "shottracker"
+    ],
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
+    "icon": "./assets/app-icons/blue.png",
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/app-icons/blue-android.png",
+        "backgroundColor": "#0E5AA8"
+      }
+    },
+    "web": {
+      "favicon": "./assets/app-icons/blue.png"
+    },
     "plugins": [
       "expo-status-bar",
       [
@@ -14,6 +27,15 @@
           "photosPermission": "EveryGameHQ uses your photos so you can choose a profile picture.",
           "cameraPermission": "EveryGameHQ uses the camera so you can take a profile picture.",
           "microphonePermission": false
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#0E5AA8"
         }
       ]
     ]
