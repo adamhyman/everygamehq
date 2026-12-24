@@ -1,21 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Image, RefreshControl } from 'react-native';
 
-import { type NbaGame, type NbaTeam, fetchTodaysGames } from '../nba';
+import { NBA_LOGOS } from '../nbaLogos';
 import { useTheme } from '../theme';
+import { api, type NbaGame, type NbaTeam } from '../website/api';
 
-// The free API plan allows about 100 requests a day, so refresh slowly and stop when running low.
-const REFRESH_MS = 2 * 60 * 1000;
-const MIN_REQUESTS_FOR_AUTO_REFRESH = 10;
+// The server fetches new scores at most every 3 minutes, so asking more often wouldn't show anything new.
+const REFRESH_MS = 3 * 60 * 1000;
 
-const formatTime = (date: number) => new Date(date).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const formatTime = (date: string | number) => new Date(date).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
 function TeamRow({ team, other, showScore }: { team: NbaTeam; other: NbaTeam; showScore: boolean }) {
   const { styles } = useTheme();
   const leading = team.score !== null && other.score !== null && team.score > other.score;
   return (
     <View style={styles.gameTeam}>
-      <Image source={{ uri: team.logo }} style={styles.gameLogo} />
+      <Image
+        source={(team.id !== null && NBA_LOGOS[team.id]) || { uri: team.logo }}
+        style={styles.gameLogo}
+        resizeMode="contain"
+      />
       <Text style={[styles.gameTeamName, leading && styles.gameLeading]} numberOfLines={1}>
         {team.name}
       </Text>
@@ -48,16 +52,14 @@ export function NbaLiveScreen() {
   const { t, styles } = useTheme();
   const [games, setGames] = useState<NbaGame[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [updated, setUpdated] = useState<number | null>(null);
-  const [requestsLeft, setRequestsLeft] = useState<number | null>(null);
+  const [updated, setUpdated] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetchTodaysGames();
+      const res = await api.nbaGames();
       setGames(res.games);
-      setRequestsLeft(res.requestsLeft);
-      setUpdated(Date.now());
+      setUpdated(res.updated);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load games.");
@@ -69,12 +71,11 @@ export function NbaLiveScreen() {
   }, [load]);
 
   const anyLive = games?.some((g) => g.status === 'live') ?? false;
-  const autoRefresh = anyLive && (requestsLeft === null || requestsLeft > MIN_REQUESTS_FOR_AUTO_REFRESH);
   useEffect(() => {
-    if (!autoRefresh) return;
+    if (!anyLive) return;
     const id = setInterval(load, REFRESH_MS);
     return () => clearInterval(id);
-  }, [autoRefresh, load]);
+  }, [anyLive, load]);
 
   const refresh = async () => {
     setRefreshing(true);
@@ -94,8 +95,7 @@ export function NbaLiveScreen() {
       {updated !== null && (
         <Text style={styles.statSmall}>
           Updated {formatTime(updated)}
-          {autoRefresh ? ' · refreshes every 2 min' : ''} · pull down to refresh
-          {requestsLeft !== null ? ` · ${requestsLeft} requests left today` : ''}
+          {anyLive ? ' · refreshes every 3 min' : ''} · pull down to refresh
         </Text>
       )}
     </ScrollView>

@@ -333,6 +333,20 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // canceled, put back on, or changed when or where it is.
 // organization_staff: an organization's admin added you to its staff.
 // organization_event_coaching: an organization's admin put you on one of its events, to run it or help.
+// Today's NBA games on NBA Live (backend/nba/scores.py): the NBA's day, which starts at 6 AM Eastern.
+export type NbaGameStatus = 'live' | 'upcoming' | 'final' | 'other';
+// id is Highlightly's, which the app's own copies of the logos go by (nbaLogos.ts).
+export type NbaTeam = { id: number | null; name: string; logo: string; score: number | null };
+export type NbaGame = {
+  id: number;
+  start: string;
+  status: NbaGameStatus;
+  // Like "Second quarter" or "Finished".
+  description: string;
+  away: NbaTeam;
+  home: NbaTeam;
+};
+
 export type AppNotification = {
   id: number;
   kind:
@@ -1509,6 +1523,8 @@ export const api = {
   notifications: (waiting = false) =>
     call<{ notifications: AppNotification[]; unread: number }>(`/api/notifications/${waiting ? '?waiting=1' : ''}`),
   markNotificationsRead: () => call<void>('/api/notifications/read/', {}),
+  // Live first, then upcoming, then finished. Everyone shares one copy, fetched at most every 3 minutes.
+  nbaGames: () => call<{ games: NbaGame[]; updated: string }>('/api/nba/games/'),
   media: () => call<{ uploads: Media[]; tagged: Media[] }>('/api/media/'),
   taggable: () => call<Taggable[]>('/api/media/taggable/'),
   // form has file, caption, and tags (user ids, comma-separated).

@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     'organizations',
     'leagues',
     'teams',
+    'nba',
 ]
 
 MIDDLEWARE = [
@@ -226,6 +227,9 @@ TWILIO_FROM = os.environ.get('TWILIO_FROM', '')
 # Suggested travel times between a coach's locations (the Routes API), and addresses suggested as people type one (the
 # Places API, the new one), come from Google Maps. Without a key, there are no suggestions and people type them in.
 GOOGLE_MAPS_API_KEY = os.environ.get('GOOGLE_MAPS_API_KEY', '')
+
+# Today's NBA games on NBA Live come from Highlightly (nba/scores.py). Without a key, there are none.
+HIGHLIGHTLY_API_KEY = os.environ.get('HIGHLIGHTLY_API_KEY', '')
 
 # How many login codes one IP address can ask for (or sign-ups it can start), against abuse. None turns it off,
 # as tests do, since they all come from the same address.

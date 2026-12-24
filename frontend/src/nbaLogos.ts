@@ -1,0 +1,36 @@
+import type { ImageSourcePropType } from 'react-native';
+
+// The 30 NBA teams' logos, kept in the app so they don't have to be downloaded, by Highlightly's team id. Any other
+// team (like an All-Star team) uses the logo Highlightly links to.
+export const NBA_LOGOS: Record<number, ImageSourcePropType> = {
+  113116: require('../assets/nba-logos/atlanta-hawks.png'),
+  113967: require('../assets/nba-logos/boston-celtics.png'),
+  114818: require('../assets/nba-logos/brooklyn-nets.png'),
+  115669: require('../assets/nba-logos/charlotte-hornets.png'),
+  116520: require('../assets/nba-logos/chicago-bulls.png'),
+  117371: require('../assets/nba-logos/cleveland-cavaliers.png'),
+  118222: require('../assets/nba-logos/dallas-mavericks.png'),
+  119073: require('../assets/nba-logos/denver-nuggets.png'),
+  119924: require('../assets/nba-logos/detroit-pistons.png'),
+  120775: require('../assets/nba-logos/golden-state-warriors.png'),
+  121626: require('../assets/nba-logos/houston-rockets.png'),
+  122477: require('../assets/nba-logos/indiana-pacers.png'),
+  123328: require('../assets/nba-logos/los-angeles-clippers.png'),
+  124179: require('../assets/nba-logos/los-angeles-lakers.png'),
+  125030: require('../assets/nba-logos/memphis-grizzlies.png'),
+  125881: require('../assets/nba-logos/miami-heat.png'),
+  126732: require('../assets/nba-logos/milwaukee-bucks.png'),
+  127583: require('../assets/nba-logos/minnesota-timberwolves.png'),
+  128434: require('../assets/nba-logos/new-orleans-pelicans.png'),
+  129285: require('../assets/nba-logos/new-york-knicks.png'),
+  130136: require('../assets/nba-logos/oklahoma-city-thunder.png'),
+  130987: require('../assets/nba-logos/orlando-magic.png'),
+  131838: require('../assets/nba-logos/philadelphia-76ers.png'),
+  132689: require('../assets/nba-logos/phoenix-suns.png'),
+  133540: require('../assets/nba-logos/portland-trail-blazers.png'),
+  134391: require('../assets/nba-logos/sacramento-kings.png'),
+  135242: require('../assets/nba-logos/san-antonio-spurs.png'),
+  136093: require('../assets/nba-logos/toronto-raptors.png'),
+  136944: require('../assets/nba-logos/utah-jazz.png'),
+  137795: require('../assets/nba-logos/washington-wizards.png'),
+};

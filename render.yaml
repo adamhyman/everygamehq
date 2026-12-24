@@ -61,6 +61,9 @@ services:
       # dashboard; without it there are no suggestions.
       - key: GOOGLE_MAPS_API_KEY
         sync: false
+      # Today's NBA games on NBA Live, from Highlightly (basketball.highlightly.net). Entered in the Render dashboard.
+      - key: HIGHLIGHTLY_API_KEY
+        sync: false
       # The parents and coaches website below. Change it if Render gives the site a different address.
       - key: WEB_APP_URL
         value: https://www.everygamehq.com
