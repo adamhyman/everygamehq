@@ -171,6 +171,8 @@ def schedule_json(team, user, past=False, only=None):
     }
     if data['youSchedule']:
         data['places'] = saved_places(team, user)
+        # Whether a new place can be saved to their own locations: only coaches have them.
+        data['savesPlaces'] = user.is_coach
     if only is not None:
         data['team'] = {'id': team.id, 'name': team.name}
     return data
@@ -186,6 +188,27 @@ def saved_places(team, user):
     ]:
         found.setdefault((name.lower(), address.lower()), {'name': name, 'address': address})
     return sorted(found.values(), key=lambda p: p['name'].lower())[:MAX_PLACES]
+
+
+def check_save_location(event, data):
+    """With saveLocation, the event's place is to be added to its coach's own locations, so it needs a name. Raises
+    ValueError."""
+    if data.get('saveLocation') is True and not event.location_name:
+        raise ValueError("Enter the place's name to save it to your locations.")
+
+
+def save_location(user, event, data):
+    """With saveLocation, adds the event's place to a coach's own locations, for the team's sport, so they can use
+    it again on their own events and other teams. Nothing changes if it's already one of them."""
+    if data.get('saveLocation') is not True or not user.is_coach:
+        return
+    mine = CoachLocation.objects.filter(coach=user, archived=False)
+    if mine.filter(name__iexact=event.location_name, address__iexact=event.address).exists():
+        return
+    CoachLocation.objects.create(
+        coach=user, name=event.location_name, address=event.address, sport=event.team.sport,
+        color=CoachLocation.next_color(user),
+    )
 
 
 def find_team(request, team_id):
@@ -236,8 +259,9 @@ def team_events(request, team_id):
     """GET: the team's upcoming events, soonest first (?past=1: its past ones, latest first), for anyone who sees the
     team. POST, for whoever keeps its schedule, adds one: {kind (practice, game, or other), title (needed for other),
     date, start, end (minutes after midnight), arrive, locationName, address, opponent and homeAway (games), notes,
-    repeat}. repeat {every: day or week, weekdays: [0-6, Monday first], until} adds it every day, or every week on
-    those weekdays, through that date, as a series. The team is told once. Anyone else, logged in or not, gets the
+    repeat, saveLocation}. repeat {every: day or week, weekdays: [0-6, Monday first], until} adds it every day, or every
+    week on those weekdays, through that date, as a series. saveLocation true also adds the place to a coach's own
+    locations. The team is told once. Anyone else, logged in or not, gets the
     schedule its public page shows, if it shows one."""
     past = request.query_params.get('past') == '1'
     if request.method == 'GET':
@@ -259,6 +283,7 @@ def team_events(request, team_id):
     event = TeamEvent(team=found, created_by=request.user)
     try:
         apply_event(event, request.data)
+        check_save_location(event, request.data)
         repeat = parse_repeat(request.data.get('repeat'), event.date, event.start, event.end)
     except ValueError as e:
         return error(str(e))
@@ -275,6 +300,7 @@ def team_events(request, team_id):
             copy.date, copy.series = day, series
             copy.save()
             made.append(copy)
+        save_location(request.user, event, request.data)
     if not made[-1].over():
         tell_team(found, Notification.Kind.TEAM_EVENT_ADDED, made[0], request.user)
     return Response(schedule_json(found, request.user), status=status.HTTP_201_CREATED)
@@ -328,6 +354,7 @@ def team_event(request, event_id):
     was = news.when_where(found)
     try:
         apply_event(found, request.data)
+        check_save_location(found, request.data)
     except ValueError as e:
         return error(str(e))
     moved = found.date - before['date']
@@ -343,6 +370,7 @@ def team_event(request, event_id):
         for event in changed:
             event.save()
         change_series(found, changed, apply, moved)
+        save_location(request.user, found, request.data)
     if many:
         if any(getattr(found, f) != v for f, v in before.items()):
             tell_team(team, Notification.Kind.TEAM_EVENT_CHANGED, changed[0], request.user, series=changed[0].series)

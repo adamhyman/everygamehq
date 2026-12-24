@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from accounts.approvals import ask_about_event, end_event_asks
 from accounts.models import EventAsk, Notification, User, check_timezone, link_name_taken, normalize_link_name
 from accounts.profiles import parse_id
+from tracker.sports import BASKETBALL, SPORTS
 
 from . import directions, news
 from .coach_schedule import (
@@ -305,24 +306,45 @@ def event_basics(data, event=None):
                      'price': price, 'show_free': show_free}
 
 
+def event_place(data, event=None, coach=None, organization=None):
+    """Where an event is, from locationId (one of the coach's or organization's locations) or newLocation {name,
+    address, latitude, longitude, sport, save}: a place that isn't one of them yet, saved with the event. It's added to
+    their locations unless save is false; then it's only this event's, kept off their list like a removed location.
+    event is the one being changed, if any: it keeps its place, even one that isn't on their list. None when no
+    location is chosen. Raises ValueError."""
+    new_place = data.get('newLocation')
+    if new_place is not None:
+        if not isinstance(new_place, dict):
+            raise ValueError("Enter the place's name and address.")
+        found = CoachLocation(coach=coach, organization=organization, name=text_field(new_place, 'name', 100))
+        set_address(found, new_place)
+        if not found.name or not found.address:
+            raise ValueError("Enter the place's name and address.")
+        if organization:
+            # Any of the site's sports, as for the organization's other locations.
+            found.sport = new_place.get('sport') or BASKETBALL
+            if found.sport not in SPORTS:
+                raise ValueError('Choose a sport.')
+        else:
+            found.sport = location_sport(new_place, coach)
+        found.color = CoachLocation.next_color(coach, organization)
+        found.archived = new_place.get('save') is False
+        return found
+    location_id = data.get('locationId')
+    owner = {'organization': organization} if organization else {'coach': coach}
+    found = CoachLocation.objects.filter(pk=location_id if is_int(location_id) else 0, archived=False, **owner).first()
+    if found is None and event is not None and location_id == event.location_id:
+        found = event.location
+    return found
+
+
 def event_fields(request, data, event=None):
     """Model fields for a coach's own event from the API's names. event is the one being changed, if any. Raises
     ValueError."""
     fields = event_basics(data, event)
-    new_place = data.get('newLocation')
-    if new_place is not None:
-        # A place that isn't one of their locations yet. It's added to them when the event is saved.
-        if not isinstance(new_place, dict):
-            raise ValueError("Enter the place's name and address.")
-        found = CoachLocation(coach=request.user, name=text_field(new_place, 'name', 100))
-        set_address(found, new_place)
-        if not found.name or not found.address:
-            raise ValueError("Enter the place's name and address.")
-        found.sport = location_sport(new_place, request.user)
-        found.color = CoachLocation.next_color(request.user)
-    else:
-        location_id = data.get('locationId')
-        found = CoachLocation.objects.filter(coach=request.user, pk=location_id if is_int(location_id) else 0, archived=False).first()
+    found = event_place(data, event, coach=request.user)
+    if found is None:
+        raise ValueError('Choose one of your locations, or add a place.')
         if found is None:
             raise ValueError('Choose one of your locations, or add a place.')
     # Left off, it's where the coach coaches.
@@ -332,15 +354,13 @@ def event_fields(request, data, event=None):
 
 def organization_event_fields(organization, data, event=None):
     """Model fields for an organization's event, and the other coaches working it, from the API's names: the event's
-    own, plus locationId (one of the organization's locations), coachId (the coach running it), and otherCoachIds.
-    Coaches are from its staff, with coach accounts. Raises ValueError."""
+    own, plus locationId (one of the organization's locations) or newLocation (a new place, added to them unless save is
+    false; see event_place), coachId (the coach running it), and otherCoachIds. Coaches are from its staff, with coach
+    accounts. Raises ValueError."""
     fields = event_basics(data, event)
-    location_id = data.get('locationId')
-    found = CoachLocation.objects.filter(
-        organization=organization, pk=location_id if is_int(location_id) else 0, archived=False
-    ).first()
+    found = event_place(data, event, organization=organization)
     if found is None:
-        raise ValueError("Choose one of the organization's locations.")
+        raise ValueError("Choose one of the organization's locations, or add a place.")
     # Left off, it's where the organization is.
     zone = check_timezone(data['timezone']) if data.get('timezone') else organization.timezone
     coaches = User.objects.filter(organization_staff__organization=organization, is_coach=True, is_active=True)
@@ -363,6 +383,8 @@ def save_organization_event(request, organization, fields, others, event=None, r
     before = set() if event is None else {event.coach_id, *event.other_coaches.values_list('pk', flat=True)}
     try:
         with transaction.atomic():
+            if fields['location'].pk is None:
+                fields['location'].save()
             if event is None:
                 event = CoachEvent.objects.create(organization=organization, **fields)
                 for copy in add_series(event, repeat):
@@ -473,8 +495,8 @@ def events(request):
     today, newest first, or ?when=canceled for every canceled one, newest first. Canceled events are in the others too,
     marked canceled. POST {title, description, date, start, end, timezone, locationId} adds an event; start and
     end are minutes after midnight, in timezone if it's somewhere else (left off: the coach's own). Instead of
-    locationId, newLocation {name, address, sport} adds a place to the coach's locations for it; sport is one of
-    theirs, defaulting to their first. GET also lists the organizations' events they lead or help with: those have an
+    locationId, newLocation {name, address, sport, save} adds a place to the coach's locations for it; sport is one of
+    theirs, defaulting to their first, and with save false the place is only for this event, not added to their list. GET also lists the organizations' events they lead or help with: those have an
     organization, and only its admins change them."""
     if request.method == 'POST':
         try:

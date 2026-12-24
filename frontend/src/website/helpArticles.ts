@@ -259,7 +259,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         steps: [
           'Go to **Calendar** and the **Events** tab.',
           'Choose **+ Add an event**.',
-          'Give it a title, and under **When**, the date and time it starts and the time and date it ends. Then pick one of your locations or a new place.',
+          'Give it a title, and under **When**, the date and time it starts and the time and date it ends. Then pick one of your locations or a new place. A new place is saved to your locations so you can use it again, unless you uncheck **Save to my locations**.',
           'Optionally, set the number of people, reserved spots, the youngest and oldest ages, a price, and a description.',
           'Save the event.',
         ],
@@ -321,7 +321,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         steps: [
           'In the team\'s **Schedule**, choose **Add an event**.',
-          'Pick **Practice**, **Game**, or **Other**, and fill in when it starts and ends, and the place. For a game, you can add the opponent and whether it\'s home or away.',
+          'Pick **Practice**, **Game**, or **Other**, and fill in when it starts and ends, and the place. For a game, you can add the opponent and whether it\'s home or away. Coaches can check **Save to my locations** on a new place to use it again on their own events and other teams.',
           'To repeat it, under **Repeats**, choose **Every day**, or **Every week** and the days of the week, and the date it repeats until.',
         ],
       },
@@ -374,13 +374,13 @@ export const HELP_ARTICLES: HelpArticle[] = [
       },
       { h: 'Locations' },
       {
-        p: 'Under **Locations**, choose **Add a location** for each place its events happen, like its gym. These are the organization\'s, not any coach\'s.',
+        p: 'Under **Locations**, choose **Add a location** for each place its events happen, like its gym. These are the organization\'s, not any coach\'s. You can also add one while adding an event.',
       },
       { h: 'Events' },
       {
         steps: [
           'Under **Events**, choose **Add an event**.',
-          'Fill in the title, date, and time, and choose the **Coach running it**, any **Other coaches working it**, and one of its locations.',
+          'Fill in the title, date, and time, and choose the **Coach running it**, any **Other coaches working it**, and one of its locations or a new place. A new place is saved to its locations, unless you uncheck **Save to the organization\'s locations**.',
           'Choose **Add event**. Its sign-up page is ready to share.',
         ],
       },

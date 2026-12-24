@@ -31,7 +31,7 @@ import {
 import { addDays, longDate, MapLinks, parseTime, timeLabel, timeRange, todayIso } from './CoachScheduleScreen';
 import { EventTimesField, RepeatField, useEventTimes, useRepeat, type EventTimesValue } from './EventTimes';
 import { momentOf, zoneName, zoneNote } from './timezones';
-import { AddressField, Button, Card, Choice, confirm, Field, Message, TimeZoneField } from './ui';
+import { AddressField, Button, Card, Checkbox, Choice, confirm, Field, Message, TimeZoneField } from './ui';
 
 // How many days ahead a team's upcoming events show at first.
 const SOON_DAYS = 30;
@@ -49,6 +49,7 @@ function EventForm({
   teamZone,
   event,
   places,
+  savesPlaces,
   onSaved,
   onCancel,
 }: {
@@ -57,6 +58,8 @@ function EventForm({
   teamZone: string;
   event?: TeamEvent;
   places: Place[];
+  // Whether a new place can be saved to their own locations: for coaches.
+  savesPlaces: boolean;
   onSaved: (schedule: Schedule, message: string) => void;
   onCancel: () => void;
 }) {
@@ -75,6 +78,8 @@ function EventForm({
       ? 'saved'
       : 'new',
   );
+  // Whether a new place is also added to their own locations, to use again on their events and other teams.
+  const [savePlace, setSavePlace] = useState(false);
   const [opponent, setOpponent] = useState(event?.opponent ?? '');
   const [homeAway, setHomeAway] = useState<'home' | 'away' | ''>(event?.homeAway ?? '');
   const [notes, setNotes] = useState(event?.notes ?? '');
@@ -113,6 +118,7 @@ function EventForm({
       opponent,
       homeAway: homeAway || null,
       notes,
+      saveLocation: savesPlaces && where === 'new' && savePlace,
       ...(repeating && typeof repeating !== 'string' && { repeat: repeating }),
     };
     setBusy(true);
@@ -254,6 +260,16 @@ function EventForm({
             onName={(found) => !locationName.trim() && setLocationName(found)}
             placeholder="123 Main St"
           />
+          {savesPlaces && (
+            <View style={{ width: '100%', marginBottom: 12 }}>
+              <Checkbox label="Save to my locations" checked={savePlace} onPress={() => setSavePlace(!savePlace)} />
+              <Text style={{ color: t.muted, fontSize: 13 }}>
+                {savePlace
+                  ? 'So you can use it again on your own events and other teams, and mark your available times there.'
+                  : "It's still offered for this team's other events."}
+              </Text>
+            </View>
+          )}
         </View>
       )}
       <Field label="Notes (optional)" value={notes} onChangeText={setNotes} multiline numberOfLines={3} maxLength={2000} placeholder="Wear white jerseys." />
@@ -522,6 +538,7 @@ export function TeamSchedule({
             teamZone={schedule!.timezone}
             event={e}
             places={schedule?.places ?? []}
+            savesPlaces={!!schedule?.savesPlaces}
             onSaved={saved}
             onCancel={() => setEditing(null)}
           />
@@ -566,7 +583,7 @@ export function TeamSchedule({
           <TeamZone teamId={teamId!} zone={schedule.timezone} onSaved={(next) => saved(next, `Saved. Events you add are in ${zoneName(next.timezone)}.`)} />
         ))}
       {editing === 'new' && schedule && (
-        <EventForm teamId={teamId!} teamZone={schedule.timezone} places={schedule.places ?? []} onSaved={saved} onCancel={() => setEditing(null)} />
+        <EventForm teamId={teamId!} teamZone={schedule.timezone} places={schedule.places ?? []} savesPlaces={!!schedule.savesPlaces} onSaved={saved} onCancel={() => setEditing(null)} />
       )}
       {!schedule ? (
         <ActivityIndicator />

@@ -286,7 +286,8 @@ def organization_events(request, organization_id):
     """For its admins. GET ?when=past (before today, newest first) or ?when=canceled (newest first); by default, every
     one from today on. Each has who's signed up, like a coach's own events. POST {title, slug, description, date,
     start, end, timezone, locationId, coachId, otherCoachIds, capacity, reserved, minAge, maxAge} adds one: like a
-    coach's own event, at one of its locations, in its time zone unless timezone says otherwise. coachId is the coach
+    coach's own event, at one of its locations (or newLocation, a new place for it, added to them unless save is
+    false), in its time zone unless timezone says otherwise. coachId is the coach
     running it and otherCoachIds the others working it, from its staff with coach accounts. It takes each of their
     time and is on their calendars, and they're told. repeat adds a series, as for a coach's own events. Change,
     cancel, and delete it with /api/events/<id>/."""

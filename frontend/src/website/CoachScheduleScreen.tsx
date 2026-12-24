@@ -1895,14 +1895,21 @@ export function EventForm({
   const times = useEventTimes(event);
   const [zone, setZone] = useState(event?.timezone ?? coachZone);
   const [locationId, setLocationId] = useState<number | null>(event?.locationId ?? (locations.length === 1 ? locations[0].id : null));
-  // Whether the event is at one of their locations or a new place.
-  const [where, setWhere] = useState<'saved' | 'new'>(locations.length || organization ? 'saved' : 'new');
+  // An event being edited at a place that isn't on the list, like one only for it, or a location that was removed. It
+  // can stay there.
+  const ownPlace = event && !locations.some((l) => l.id === event.locationId) ? event : null;
+  // Whether the event is at one of the locations (or the place it's already at) or a new place.
+  const [where, setWhere] = useState<'saved' | 'new'>(locations.length || ownPlace ? 'saved' : 'new');
   const [coachId, setCoachId] = useState<number | null>(event?.coach?.id ?? (organization?.coaches.length === 1 ? organization.coaches[0].id : null));
   const [otherCoachIds, setOtherCoachIds] = useState<number[]>(event?.otherCoaches?.map((c) => c.id) ?? []);
   const [placeName, setPlaceName] = useState('');
   const [placeAddress, setPlaceAddress] = useState('');
   const [placePoint, setPlacePoint] = useState<MapPoint | null>(null);
-  const [placeSport, setPlaceSport] = useState<Sport>(sports[0]);
+  // A new place's sport: one the coach coaches, or for an organization, any sport, as for its other locations.
+  const placeSports = organization ? (Object.keys(SPORTS) as Sport[]) : sports;
+  const [placeSport, setPlaceSport] = useState<Sport>(sports[0] ?? 'basketball');
+  // Whether a new place is added to the coach's (or organization's) locations, or is only for this event.
+  const [savePlace, setSavePlace] = useState(true);
   const [description, setDescription] = useState(event?.description ?? '');
   const [capacity, setCapacity] = useState(event?.capacity?.toString() ?? '');
   const [reserved, setReserved] = useState(event?.reserved ? String(event.reserved) : '');
@@ -1936,9 +1943,7 @@ export function EventForm({
           : when.start % 15 || when.end % 15
           ? 'Times must be on the quarter hour, like 2:15 PM.'
           : where === 'saved' && locationId === null
-            ? organization && !locations.length
-              ? 'Add a location for the organization first.'
-              : 'Choose a location.'
+            ? 'Choose a location.'
             : organization && coachId === null
               ? 'Choose the coach running it.'
               : where === 'new' && (!placeName.trim() || !placeAddress.trim())
@@ -1960,7 +1965,7 @@ export function EventForm({
     }
     setBusy(true);
     setError(null);
-    const place = where === 'saved' ? { locationId: locationId! } : { newLocation: { name: placeName, address: placeAddress, sport: placeSport, ...placePoint } };
+    const place = where === 'saved' ? { locationId: locationId! } : { newLocation: { name: placeName, address: placeAddress, sport: placeSport, save: savePlace, ...placePoint } };
     const fields: EventFields = {
       title,
       slug: slug || null,
@@ -1975,7 +1980,7 @@ export function EventForm({
     };
     const save = (f: EventFields) => {
       if (!organization) return event ? api.editEvent(event.id, f, apply) : api.addEvent(f);
-      const withCoaches = { ...f, locationId: locationId!, coachId: coachId!, otherCoachIds: otherCoachIds.filter((id) => id !== coachId) };
+      const withCoaches = { ...f, coachId: coachId!, otherCoachIds: otherCoachIds.filter((id) => id !== coachId) };
       return event ? api.editEvent(event.id, withCoaches, apply) : api.addOrganizationEvent(organization.id, withCoaches);
     };
     try {
@@ -2123,12 +2128,12 @@ export function EventForm({
         </>
       )}
       <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>Location</Text>
-      {organization && !locations.length && (
-        <Text style={{ color: t.muted, marginBottom: 12 }}>Add a location for the organization first, under Locations.</Text>
-      )}
-      {locations.length > 0 && !organization && (
+      {(locations.length > 0 || ownPlace) && (
         <Choice
-          options={[{ key: 'saved', label: 'One of my locations' }, { key: 'new', label: 'A new place' }]}
+          options={[
+            { key: 'saved', label: ownPlace && !locations.length ? 'Where it is now' : organization ? 'One of its locations' : 'One of my locations' },
+            { key: 'new', label: 'A new place' },
+          ]}
           value={where}
           onChange={setWhere}
         />
@@ -2142,18 +2147,42 @@ export function EventForm({
             onChangeText={setPlaceAddress}
             onName={(found) => !placeName.trim() && setPlaceName(found)}
             onPoint={setPlacePoint}
+            organizationId={organization?.id}
             placeholder="123 Main St"
-            hint="It's added to your locations, so you can use it again."
           />
-          {sports.length > 1 && (
+          {placeSports.length > 1 && (
             <View style={{ width: '100%' }}>
-              <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Sport you coach here</Text>
-              <Choice options={sports.map((key) => ({ key, label: SPORTS[key].name }))} value={placeSport} onChange={setPlaceSport} />
+              <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>{organization ? 'Sport' : 'Sport you coach here'}</Text>
+              <Choice options={placeSports.map((key) => ({ key, label: SPORTS[key].name }))} value={placeSport} onChange={setPlaceSport} />
             </View>
           )}
+          <View style={{ width: '100%', marginBottom: 12 }}>
+            <Checkbox
+              label={organization ? "Save to the organization's locations" : 'Save to my locations'}
+              checked={savePlace}
+              onPress={() => setSavePlace(!savePlace)}
+            />
+            <Text style={{ color: t.muted, fontSize: 13 }}>
+              {!savePlace
+                ? "It's only for this event."
+                : organization
+                  ? 'So it can be used again for its other events.'
+                  : 'So you can use it again, and mark your available times there.'}
+            </Text>
+          </View>
         </View>
       ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+          {ownPlace && (
+            <Pressable
+              onPress={() => setLocationId(ownPlace.locationId)}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: locationId === ownPlace.locationId }}
+              style={[styles.chip, locationId === ownPlace.locationId && styles.chipOn]}
+            >
+              <Text style={[styles.chipText, locationId === ownPlace.locationId && styles.chipTextOn]}>{ownPlace.locationName}</Text>
+            </Pressable>
+          )}
           {locations.map((l) => (
             <Pressable
               key={l.id}

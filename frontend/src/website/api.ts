@@ -878,7 +878,7 @@ export type CoachingDay = {
 };
 export type Place = { name: string; address: string };
 // timezone is where the team plays. places: for whoever keeps the schedule, their own coaching locations and places
-// already on the team's schedule.
+// already on the team's schedule. savesPlaces: whether they can save a new place to their own locations, as coaches can.
 // archived: the team is archived, so its schedule can't change and nobody answers for its events.
 // On a team event's own page, events is just that event, and team says whose it is.
 export type TeamSchedule = {
@@ -887,13 +887,14 @@ export type TeamSchedule = {
   timezone: string;
   events: TeamEvent[];
   places?: Place[];
+  savesPlaces?: boolean;
   team?: { id: number; name: string };
 };
 // timezone is where it happens; null is the team's.
 export type TeamEventFields = Pick<
   TeamEvent,
   'kind' | 'title' | 'date' | 'start' | 'end' | 'arrive' | 'locationName' | 'address' | 'opponent' | 'homeAway' | 'notes'
-> & { timezone: string | null; repeat?: Repeat };
+> & { timezone: string | null; repeat?: Repeat; saveLocation?: boolean };
 
 // Like "Practice", "Game vs. Lincoln (away)", or an event's title.
 export function teamEventName(e: Pick<TeamEvent, 'kind' | 'title' | 'opponent' | 'homeAway'>) {
@@ -1132,11 +1133,12 @@ export type EventFields = Pick<
   CoachEvent,
   'title' | 'slug' | 'description' | 'date' | 'start' | 'end' | 'capacity' | 'reserved' | 'minAge' | 'maxAge' | 'price' | 'showFree'
 > & { timezone: string | null; travelOk?: boolean; repeat?: Repeat & { signup: EventSeries['signup'] } } &
-  // One of the coach's locations, or a new place, which is added to their locations.
-  ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport } & Partial<MapPoint> });
+  // One of the coach's (or organization's) locations, or a new place, which is added to them unless save is false.
+  ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport; save?: boolean } & Partial<MapPoint> });
 
-// An organization's event: at one of its locations, run by one of its coaches, with others helping.
-export type OrganizationEventFields = EventFields & { locationId: number; coachId: number; otherCoachIds: number[] };
+// An organization's event: at one of its locations (or a new place, added to them unless save is false), run by one of
+// its coaches, with others helping.
+export type OrganizationEventFields = EventFields & { coachId: number; otherCoachIds: number[] };
 
 // The event as its sign-up page shows it. people is who the logged-in user can sign up.
 export type EventPage = CoachEvent & {

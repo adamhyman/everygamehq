@@ -72,6 +72,27 @@ class TeamEventTests(TestCase):
         # Only whoever keeps the schedule gets them.
         self.assertNotIn('places', client_for(self.parent).get(f'/api/teams/{self.team.id}/events/').data)
 
+    def test_a_coach_can_save_the_place_to_their_locations(self):
+        mine = lambda: list(CoachLocation.objects.filter(coach=self.coach).values_list('name', 'address', 'sport'))
+        schedule = self.add(address='1 Main St')
+        self.assertTrue(schedule['savesPlaces'])
+        self.assertEqual(mine(), [])
+        self.add(address='1 Main St', saveLocation=True)
+        self.assertEqual(mine(), [('Lincoln Gym', '1 Main St', 'basketball')])
+        # Not twice.
+        self.add(locationName='lincoln gym', address='1 MAIN ST', saveLocation=True)
+        self.assertEqual(len(mine()), 1)
+        self.assertIn("place's name", self.add(expect=400, locationName='', saveLocation=True)['error'])
+        # Changing an event can save its new place too.
+        event = schedule['events'][0]
+        body = {k: event[k] for k in ('kind', 'date', 'start', 'end')} | {'locationName': 'Roxbury Park', 'saveLocation': True}
+        res = client_for(self.coach).put(f'/api/team-events/{event["id"]}/', body, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(len(mine()), 2)
+        # A manager who isn't a coach has no locations to save to.
+        self.assertFalse(self.add(self.manager, saveLocation=True)['savesPlaces'])
+        self.assertFalse(CoachLocation.objects.filter(coach=self.manager).exists())
+
     def test_the_rules(self):
         self.assertIn('end after it starts', self.add(expect=400, end=16 * 60)['error'])
         self.assertIn('at or before the start', self.add(expect=400, arrive=17 * 60 + 15)['error'])

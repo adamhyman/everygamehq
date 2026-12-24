@@ -68,8 +68,26 @@ class OrganizationEventTests(TestCase):
         self.assertEqual(self.add(coachId=self.admin.id).data['error'], "Choose the coach running it from the organization's coaches.")
         self.assertEqual(self.add(otherCoachIds=[self.outsider.id]).data['error'], "Choose the other coaches from the organization's coaches.")
         own = CoachLocation.objects.create(coach=self.lead, name="Lee's Gym")
-        self.assertEqual(self.add(locationId=own.id).data['error'], "Choose one of the organization's locations.")
+        self.assertEqual(self.add(locationId=own.id).data['error'], "Choose one of the organization's locations, or add a place.")
         self.assertEqual(client_for(self.lead).post(f'/api/organizations/{self.club.id}/events/', self.fields, format='json').status_code, 403)
+
+    def test_an_event_can_add_a_place(self):
+        places = lambda: [l['name'] for l in self.client.get(f'/api/organizations/{self.club.id}/locations/').data]
+        res = self.add(locationId=None, newLocation={'name': 'Eastside Field', 'address': '2 Oak St', 'sport': 'soccer'})
+        self.assertEqual((res.status_code, res.data['locationName']), (201, 'Eastside Field'))
+        self.assertEqual(places(), ['Eastside Field', 'Westside Gym'])
+        self.assertEqual(CoachLocation.objects.get(name='Eastside Field').organization, self.club)
+        # Not the coach's own.
+        self.assertEqual(client_for(self.lead).get('/api/locations/').data, [])
+        # Or only for this event.
+        event = self.add(locationId=None, newLocation={'name': 'City Arena', 'address': '3 Elm St', 'save': False}).data
+        self.assertEqual(event['locationName'], 'City Arena')
+        self.assertNotIn('City Arena', places())
+        # Changing it keeps its place, but another event can't use it.
+        res = self.client.put(f'/api/events/{event["id"]}/', self.fields | {'locationId': event['locationId'], 'title': 'Arena Camp'}, format='json')
+        self.assertEqual((res.status_code, res.data['locationName']), (200, 'City Arena'))
+        self.assertEqual(self.add(locationId=event['locationId']).status_code, 400)
+        self.assertEqual(self.add(locationId=None, newLocation={'name': 'No Address'}).data['error'], "Enter the place's name and address.")
 
     def test_only_its_admins_change_it(self):
         event_id = self.add().data['id']

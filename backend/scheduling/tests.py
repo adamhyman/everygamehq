@@ -301,6 +301,17 @@ class LocationAndEventTests(TestCase):
         self.add_event(expect=400, slug='x', newLocation={'name': 'Nowhere', 'address': '1 Main St'})
         self.assertNotIn('Nowhere', [l['name'] for l in self.client.get('/api/locations/').data])
 
+    def test_an_events_new_place_can_be_left_off_their_locations(self):
+        event = self.add_event(locationId=None, newLocation={'name': 'Grandma\'s Driveway', 'address': '9 Elm St', 'save': False})
+        self.assertEqual(event['locationName'], "Grandma's Driveway")
+        self.assertNotIn("Grandma's Driveway", [l['name'] for l in self.client.get('/api/locations/').data])
+        # Editing the event keeps its place.
+        body = {k: event[k] for k in ('title', 'date', 'start', 'end', 'locationId')} | {'title': 'Moved Clinic'}
+        res = self.client.put(f'/api/events/{event["id"]}/', body, format='json')
+        self.assertEqual((res.status_code, res.data['locationName']), (200, "Grandma's Driveway"))
+        # But another event can't use it.
+        self.add_event(expect=400, locationId=event['locationId'])
+
     def test_an_events_new_place_is_for_the_sport_chosen(self):
         place = {'name': 'Field 3', 'address': '1 Main St', 'sport': 'soccer'}
         self.add_event(expect=400, locationId=None, newLocation=place)
