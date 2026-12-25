@@ -449,9 +449,12 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         p: 'When an event you or your children are going to is canceled, or its time or place changes, you\'re emailed right away at first. If it\'s within the next 24 hours, you\'re texted too, at a phone number you\'ve logged in with. To stop texts, clear **Text me too** under **Event changes**.',
       },
+      {
+        p: 'To get notifications on your phone, log in to the EveryGameHQ app and let it send notifications. Each kind is on at first; clear **On my phone** under a kind to stop them.',
+      },
       { h: 'Silent hours' },
       {
-        p: 'Texts wait until your silent hours end: 9:00 PM to 7:00 AM at first. Change the times under **Silent hours**, pick other times for Friday and Saturday nights, or turn silent hours off. With **Text urgent event changes anyway** checked, news about an event that starts before silent hours end, or within 2 hours after, is texted right away.',
+        p: 'Phone notifications come without a sound during silent hours. Texts wait until your silent hours end: 9:00 PM to 7:00 AM at first. Change the times under **Silent hours**, pick other times for Friday and Saturday nights, or turn silent hours off. With **Text urgent event changes anyway** checked, news about an event that starts before silent hours end, or within 2 hours after, is texted right away.',
       },
       { tip: 'Parents choose these for their children: on **Account**, pick your child and press **Notification settings**.' },
     ],

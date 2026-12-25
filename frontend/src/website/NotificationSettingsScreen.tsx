@@ -104,6 +104,9 @@ export function NotificationSettingsScreen({
     settings.phone && settings.phoneVerified
       ? `Texts go to ${settings.phone}.`
       : `Add a phone number${yours ? '' : ` to ${kid}'s profile`} and log in with it once to get texts.`,
+    settings.pushDevices
+      ? `Phone notifications go to the EveryGameHQ app on ${settings.pushDevices === 1 ? 'one phone' : `${settings.pushDevices} phones`}.`
+      : `To get notifications on ${yours ? 'your' : `${kid}'s`} phone, log in to the EveryGameHQ app and let it send notifications.`,
   ].join(' ');
 
   return (
@@ -111,8 +114,8 @@ export function NotificationSettingsScreen({
       {back}
       <Text style={heading}>{yours ? 'Notification settings' : `${kid}'s notification settings`}</Text>
       <Text style={body}>
-        Everything shows on {yours ? 'your' : `${kid}'s`} Notifications page. Choose what {you} {yours ? 'are' : 'is'} also emailed
-        and texted. The daily summary is one email at {timeLabel(settings.digestAt)} with everything you chose for it. {where}
+        Everything shows on {yours ? 'your' : `${kid}'s`} Notifications page. Choose what {you} {yours ? 'get' : 'gets'} by email,
+        on {yours ? 'your' : 'their'} phone, and by text. The daily summary is one email at {timeLabel(settings.digestAt)} with everything you chose for it. {where}
       </Text>
       {!settings.canChange && <Message text="Your parent or guardian chooses these for you." kind="info" />}
 
@@ -126,6 +129,11 @@ export function NotificationSettingsScreen({
               options={EMAIL_CHOICES}
               value={c.email}
               onChange={(email) => email !== c.email && save('categories', { notifications: { email: { [c.key]: email } } })}
+            />
+            <Checkbox
+              checked={c.push}
+              label="On my phone"
+              onPress={() => save('categories', { notifications: { push: { [c.key]: !c.push } } })}
             />
             {c.text !== null && (
               <Checkbox
@@ -142,7 +150,7 @@ export function NotificationSettingsScreen({
       <Card title="Silent hours">
         {noteIn('silent')}
         <Text style={[body, { marginBottom: 8 }]}>
-          Texts wait until silent hours end. Emails aren't affected, since they wait in the inbox anyway. Times are{' '}
+          Texts wait until silent hours end, and phone notifications come without a sound. Emails aren't affected, since they wait in the inbox anyway. Times are{' '}
           {zoneName(settings.timezone)}, where {yours ? 'you live' : `${kid} lives`}.
         </Text>
         <Checkbox

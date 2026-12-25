@@ -14,7 +14,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.response import Response
 
-from . import notify, sms
+from . import notify, push, sms
 from .backends import TEST_LOGIN_CODE, is_test_account
 from . import invites
 from .approvals import ask_for_photo
@@ -29,6 +29,7 @@ from .models import (
     Notification,
     ParentInvite,
     ProfilePhoto,
+    PushDevice,
     User,
     VerificationCode,
     check_timezone,
@@ -201,8 +202,23 @@ def login_code_verify(request):
 
 @api_view(['POST'])
 def logout(request):
-    # The token is shared by all of the user's devices, so this logs them all out.
+    # The token is shared by all of the user's devices, so this logs them all out, and none get pushes anymore.
     Token.objects.filter(user=request.user).delete()
+    PushDevice.objects.filter(user=request.user).delete()
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['POST'])
+def push_device(request):
+    """POST {token, platform} from the app once you've let it send notifications: Expo's push token for this phone,
+    and "ios" or "android". Your notifications are pushed to it until you log out, or someone else logs in on it."""
+    token = request.data.get('token')
+    if not push.valid_token(token):
+        return error("This phone couldn't be set up for notifications.")
+    platform = request.data.get('platform')
+    PushDevice.objects.update_or_create(
+        token=token, defaults={'user': request.user, 'platform': platform if platform in ('ios', 'android') else ''},
+    )
     return Response(status=status.HTTP_204_NO_CONTENT)
 
 

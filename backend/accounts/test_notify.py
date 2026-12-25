@@ -10,8 +10,8 @@ from rest_framework.test import APIClient
 from sync.models import next_version
 from teams.models import Team, TeamMember, TeamStaff
 
-from . import notify
-from .models import CoachRequest, Link, Notification, PendingDelivery, User, default_silent_hours
+from . import notify, push
+from .models import CoachRequest, Link, Notification, PendingDelivery, PushDevice, User, default_silent_hours
 
 DENVER = ZoneInfo('America/Denver')
 
@@ -265,3 +265,72 @@ class HeldTextTests(TestCase):
         self.parent.save()
         self.assertEqual(notify.send_due(self.until), (0, 0))
         twilio.assert_not_called()
+
+
+TOKEN = 'ExponentPushToken[abc123]'
+
+
+@override_settings(WEB_APP_URL='https://web.example.com')
+class PushTests(TestCase):
+    def setUp(self):
+        push.outbox.clear()
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Lee', is_coach=True)
+        self.parent = User.objects.create_user('sam@example.com', None, first_name='Sam', last_name='Cho', is_parent=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', last_name='Cho', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
+        self.assertEqual(client_for(self.coach).post('/api/auth/push-devices/', {'token': TOKEN, 'platform': 'ios'}).status_code, 204)
+
+    def ask(self):
+        request = CoachRequest.objects.create(coach=self.coach, youth=self.kim, requested_by=self.parent)
+        with self.captureOnCommitCallbacks(execute=True):
+            Notification.objects.create(user=self.coach, kind=Notification.Kind.COACH_REQUEST, coach_request=request)
+
+    def test_notifications_are_pushed_even_without_a_verified_email(self):
+        self.coach.silent_hours = None
+        self.coach.save()
+        self.ask()
+        self.assertEqual(len(mail.outbox), 0)
+        [sent] = push.outbox
+        self.assertEqual(sent['to'], TOKEN)
+        self.assertEqual(sent['body'], 'Sam Cho asked you to coach their child Kim Cho.')
+        self.assertEqual(sent['data'], {'path': '/notifications'})
+        self.assertEqual(sent['sound'], 'default')
+
+    def test_turning_a_category_off(self):
+        res = client_for(self.coach).put(
+            '/api/auth/notification-settings/', {'notifications': {'push': {'answers': False}}}, format='json',
+        )
+        answers = next(c for c in res.data['categories'] if c['key'] == 'answers')
+        self.assertFalse(answers['push'])
+        self.assertEqual(res.data['pushDevices'], 1)
+        self.ask()
+        self.assertEqual(push.outbox, [])
+
+    def test_quiet_during_silent_hours_unless_urgent(self):
+        now = timezone.now()
+        with patch('accounts.notify.silent_until', return_value=now + timedelta(hours=8)):
+            for starts_in in (timedelta(hours=20), timedelta(hours=9)):
+                notify.deliver(
+                    self.coach, notify.EVENT_CHANGES, subject='Canceled', body='Canceled.', line='Canceled',
+                    alert='Westside canceled Practice.', path='/team-event/1', starts_at=now + starts_in,
+                )
+        self.assertEqual([(p['body'], p['sound']) for p in push.outbox], [
+            ('Westside canceled Practice.', None), ('Westside canceled Practice.', 'default'),
+        ])
+
+    def test_a_phone_belongs_to_whoever_logged_in_last_and_logging_out_stops_pushes(self):
+        client_for(self.parent).post('/api/auth/push-devices/', {'token': TOKEN, 'platform': 'android'})
+        self.assertEqual(PushDevice.objects.get().user, self.parent)
+        self.ask()
+        self.assertEqual(push.outbox, [])
+        client_for(self.parent).post('/api/auth/logout/')
+        self.assertFalse(PushDevice.objects.exists())
+
+    def test_tokens_that_are_not_expo_push_tokens_are_refused(self):
+        res = client_for(self.coach).post('/api/auth/push-devices/', {'token': 'nope'})
+        self.assertEqual(res.status_code, 400)
+
+    def test_phones_without_the_app_anymore_are_forgotten(self):
+        tickets = [{'status': 'error', 'details': {'error': 'DeviceNotRegistered'}}]
+        with override_settings(TESTING=False), patch('accounts.push.post', return_value=tickets):
+            push.send_push(self.coach, 'Hello')
+        self.assertFalse(PushDevice.objects.exists())

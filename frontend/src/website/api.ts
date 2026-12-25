@@ -1269,6 +1269,8 @@ export type NotificationCategory = {
   email: EmailChoice;
   // Null for categories that are never texted.
   text: boolean | null;
+  // Whether it's pushed to their phones with the app.
+  push: boolean;
 };
 // When texts wait until morning, in minutes after midnight where they live. One that ends before it starts runs
 // overnight. weekend: other times for Friday and Saturday nights. urgent: news about an event starting before they
@@ -1287,9 +1289,11 @@ export type NotificationSettings = {
   emailVerified: boolean;
   phone: string | null;
   phoneVerified: boolean;
+  // How many phones get their pushes.
+  pushDevices: number;
 };
 export type NotificationSettingsChange = {
-  notifications?: { email?: Record<string, EmailChoice>; text?: Record<string, boolean> };
+  notifications?: { email?: Record<string, EmailChoice>; text?: Record<string, boolean>; push?: Record<string, boolean> };
   silentHours?: SilentHours | null;
 };
 const notificationSettingsPath = (youthId?: number) =>
@@ -1329,7 +1333,10 @@ export const api = {
   changeAccountType: (roles: Role[]) => call<ApiUser>('/api/auth/account-type/', { roles }),
   verifyEmailStart: () => call<{ detail: string }>('/api/auth/verify-email/start/', {}),
   verifyEmailConfirm: (code: string) => call<ApiUser>('/api/auth/verify-email/confirm/', { code }),
+  // Logging out also stops pushes to all of your phones.
   logout: () => call<void>('/api/auth/logout/', {}),
+  // This phone's push token, once they let the app send notifications.
+  addPushDevice: (token: string, platform: string) => call<void>('/api/auth/push-devices/', { token, platform }),
   // Everything this user can see. The website keeps nothing between visits, so it always asks from the start.
   load: () => call<SyncResponse>('/api/sync/', { cursor: 0, changes: {} }),
   // Saves changes and answers with everything this user can see, as saved.

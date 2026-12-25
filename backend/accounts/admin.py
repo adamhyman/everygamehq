@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import CoachRequest, Link, Notification, ParentInvite, PendingDelivery, SentEmail, SentText, User
+from .models import CoachRequest, Link, Notification, ParentInvite, PendingDelivery, PushDevice, SentEmail, SentText, User
 
 
 class UserAddForm(UserCreationForm):
@@ -75,6 +75,14 @@ class NotificationAdmin(admin.ModelAdmin):
 class PendingDeliveryAdmin(admin.ModelAdmin):
     list_display = ['send_at', 'kind', 'category', 'user', 'body']
     list_filter = ['kind', 'category']
+
+
+@admin.register(PushDevice)
+class PushDeviceAdmin(admin.ModelAdmin):
+    list_display = ['user', 'platform', 'created_at', 'updated_at']
+    list_filter = ['platform']
+    search_fields = ['user__first_name', 'user__last_name', 'user__email']
+    raw_id_fields = ['user']
 
 
 @admin.register(ParentInvite)

@@ -7,6 +7,7 @@ urlpatterns = [
     path('code/', views.login_code_start),
     path('code/verify/', views.login_code_verify),
     path('logout/', views.logout),
+    path('push-devices/', views.push_device),
     path('me/', views.me),
     path('notification-settings/', views.notification_settings),
     path('photo/', views.photo),

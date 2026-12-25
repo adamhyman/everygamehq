@@ -6,6 +6,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { onPush, pushThatOpenedApp, registerForPush } from './src/push';
 import { DARK_THEME, LIGHT_THEME, ThemeContext } from './src/theme';
 import { type Tab, TabIcon } from './src/components/TabIcon';
 import { NbaLiveScreen } from './src/screens/NbaLiveScreen';
@@ -119,6 +120,9 @@ export default function App() {
       if (!token || !(await logInWithLink(token))) setUser(await restoreSession());
       setReady(true);
       if (!token) openLink(url);
+      // A notification tapped to start the app opens its page.
+      const pushed = pushThatOpenedApp();
+      if (pushed) goTo(pushed);
     })();
     const subscription = Linking.addEventListener('url', ({ url }) => {
       const token = loginTokenFrom(url);
@@ -149,12 +153,18 @@ export default function App() {
     if (user && tab === 'schedule' && !hasSchedule(user)) setTab('home');
   }, [user, tab]);
 
-  // The count on the Notifications tab, checked again as you move around.
+  // The count on the Notifications tab, checked again as you move around, and when a notification comes in.
   const onUnreadChanged = useCallback((count: number) => setUnread(count), []);
+  const checkUnread = () => void api.notifications().then((res) => setUnread(res.unread), () => {});
   useEffect(() => {
-    if (!user) return;
-    api.notifications().then((res) => setUnread(res.unread), () => {});
+    if (user) checkUnread();
   }, [user?.id, tab, stack.length]);
+
+  // Notifications pushed to this phone, once someone's logged in; tapping one opens its page.
+  useEffect(() => {
+    if (user) registerForPush();
+  }, [user?.id]);
+  useEffect(() => onPush(goTo, checkUnread), []);
 
   const logOut = async () => {
     await api.logout().catch(() => {});

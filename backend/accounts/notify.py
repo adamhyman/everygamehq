@@ -1,9 +1,10 @@
 """What people are told outside EveryGameHQ, and when. Every notification is on the Notifications page; beyond that,
 each kind of notification is in a category, and for each category people choose whether they're emailed right away,
-in a daily summary, or not at all, and for event changes, whether they're texted. Texts wait until their silent hours
-end, unless they're about an event that starts before then. A youth's parents choose all this for them.
+in a daily summary, or not at all, whether it's pushed to their phones, and for event changes, whether they're texted.
+Texts wait until their silent hours end, unless they're about an event that starts before then; pushes come right
+away, but without a sound during silent hours. A youth's parents choose all this for them.
 
-New notifications are emailed by send_notifications once they're saved (see NotificationQuerySet). News about events
+New notifications are emailed and pushed by send_notifications once they're saved (see NotificationQuerySet). News about events
 is written by scheduling/news.py, which says what changed, and goes out through deliver like the rest. Held texts and
 summaries are sent by send_due, from `manage.py send_pending`, which Render runs every 10 minutes."""
 
@@ -19,9 +20,9 @@ from django.core.exceptions import ValidationError
 from django.db import close_old_connections, transaction
 from django.utils import timezone
 
-from . import sms
+from . import push, sms
 from .mail import send
-from .models import DEFAULT_TIMEZONE, Notification, PendingDelivery, SentEmail, SentText
+from .models import DEFAULT_TIMEZONE, Notification, PendingDelivery, PushDevice, SentEmail, SentText
 
 logger = logging.getLogger(__name__)
 
@@ -125,12 +126,18 @@ def texts_on(user, category):
     return chosen if isinstance(chosen, bool) else category.text
 
 
+def pushes_on(user, category):
+    """Whether this category is pushed to their phones: unless they turned it off."""
+    chosen = (user.notification_settings or {}).get('push', {}).get(category.key)
+    return chosen if isinstance(chosen, bool) else True
+
+
 def parse_settings(value, current):
-    """current with the choices in value changed, like {"email": {"answers": "digest"}, "text": {"event_changes": false}}.
-    Raises ValidationError."""
-    if not isinstance(value, dict) or set(value) - {'email', 'text'}:
+    """current with the choices in value changed, like {"email": {"answers": "digest"}, "text": {"event_changes": false},
+    "push": {"photos": false}}. Raises ValidationError."""
+    if not isinstance(value, dict) or set(value) - {'email', 'text', 'push'}:
         raise ValidationError('Choose how you get each kind of notification.')
-    merged = {'email': dict((current or {}).get('email', {})), 'text': dict((current or {}).get('text', {}))}
+    merged = {key: dict((current or {}).get(key, {})) for key in ('email', 'text', 'push')}
     for key, choice in value.get('email', {}).items():
         if key not in CATEGORY or choice not in EMAIL_CHOICES:
             raise ValidationError('Choose right away, daily summary, or no emails.')
@@ -141,6 +148,10 @@ def parse_settings(value, current):
         if not isinstance(on, bool):
             raise ValidationError('Choose whether to get texts.')
         merged['text'][key] = on
+    for key, on in value.get('push', {}).items():
+        if key not in CATEGORY or not isinstance(on, bool):
+            raise ValidationError('Choose whether to get notifications on your phone.')
+        merged['push'][key] = on
     return merged
 
 
@@ -184,7 +195,7 @@ def settings_json(user, can_change):
         'categories': [
             {
                 'key': c.key, 'label': c.label, 'about': c.about, 'email': email_choice(user, c),
-                'text': texts_on(user, c) if c.text is not None else None,
+                'text': texts_on(user, c) if c.text is not None else None, 'push': pushes_on(user, c),
             }
             for c in CATEGORIES
         ],
@@ -197,6 +208,8 @@ def settings_json(user, can_change):
         'emailVerified': user.email_verified,
         'phone': user.phone,
         'phoneVerified': user.phone_verified,
+        # How many phones get their pushes: ones they've logged in to the app on and let it send notifications.
+        'pushDevices': PushDevice.objects.filter(user=user).count(),
     }
 
 
@@ -248,17 +261,28 @@ def settings_note(category, what='emails'):
     return f'You get these {what} about {category.label.lower()}. To change what you get, go to {where}'
 
 
-def deliver(user, category, *, subject, body, line, link=None, text=None, starts_at=None, notification=None,
-            email_type=SentEmail.Type.NOTIFICATION):
-    """Emails this person about something, now or in their daily summary, and texts them, now or once their silent
-    hours end, as they chose for its category. subject and body are the email, line how the summary says it, and link
-    its page. text is the text, for news that's texted, and starts_at when the event it's about starts. Nothing goes to
-    an email or phone they haven't verified. Sending failures are logged, and saved with the sent emails and texts."""
+def deliver(user, category, *, subject, body, line, link=None, text=None, path=None, alert=None, starts_at=None,
+            notification=None,
+            email=True, email_type=SentEmail.Type.NOTIFICATION):
+    """Emails this person about something, now or in their daily summary, pushes it to their phones, and texts them,
+    now or once their silent hours end, as they chose for its category. subject and body are the email, line how the
+    summary and the push say it, and link its page (path on the website, which the push opens). alert: what the push
+    says instead, if not line. text is the text, for news that's texted, and starts_at when the event it's about starts. email: False when it's emailed some other way.
+    Nothing goes to an email or phone they haven't verified. Sending failures are logged, and saved with the sent emails
+    and texts."""
     if not user.is_active:
         return
     now = timezone.now()
+    until = silent_until(user, now)
+    # News about an event starting before they'd see it in the morning can't wait, unless they said it can.
+    urgent = bool(until and starts_at and starts_at <= until + URGENT_WITHIN and user.silent_hours.get('urgent', True))
+    if pushes_on(user, category):
+        try:
+            push.send_push(user, alert or line, path, quiet=bool(until) and not urgent)
+        except Exception:
+            logger.exception('Push to %s failed', user)
     choice = email_choice(user, category)
-    if user.email and user.email_verified and choice != OFF:
+    if email and user.email and user.email_verified and choice != OFF:
         if choice == NOW:
             try:
                 send(subject, body, user.email, email_type)
@@ -270,9 +294,6 @@ def deliver(user, category, *, subject, body, line, link=None, text=None, starts
                 notification=notification, starts_at=starts_at, send_at=next_digest(user, now),
             )
     if text and user.phone and user.phone_verified and texts_on(user, category) and sms.available():
-        until = silent_until(user, now)
-        # News about an event starting before they'd see it in the morning can't wait, unless they said it can.
-        urgent = until and starts_at and starts_at <= until + URGENT_WITHIN and user.silent_hours.get('urgent', True)
         if until and not urgent:
             PendingDelivery.objects.create(
                 user=user, kind=PendingDelivery.Kind.TEXT, category=category.key, body=text, link=link or '',
@@ -304,19 +325,23 @@ def in_background(work):
 
 
 def send_later(ids):
-    """Emails about these new notifications, once they're saved."""
+    """Emails and pushes about these new notifications, once they're saved."""
     if ids:
         transaction.on_commit(lambda: in_background(lambda: send_notifications(ids)))
 
 
 def send_notifications(ids):
-    """Emails each person about these notifications now, or puts them in their daily summary, as they chose."""
+    """Emails each person about these notifications now, or puts them in their daily summary, and pushes them to their
+    phones, as they chose. News about events is sent by scheduling/news.py instead, which says what changed."""
+    pushed_to = set(PushDevice.objects.filter(user__notifications__pk__in=ids).values_list('user_id', flat=True))
     for n in Notification.objects.filter(pk__in=ids).select_related('user'):
         category = KIND_CATEGORY.get(n.kind)
-        if category is None or n.kind in EMAILED_ELSEWHERE:
+        if category is None or n.kind in EVENT_CHANGES.kinds:
             continue
         user = n.user
-        if not (user.is_active and user.email and user.email_verified) or email_choice(user, category) == OFF:
+        emailed = n.kind not in EMAILED_ELSEWHERE and user.email and user.email_verified and email_choice(user, category) != OFF
+        pushed = user.pk in pushed_to and pushes_on(user, category)
+        if not user.is_active or not (emailed or pushed):
             continue
         try:
             said = describe(n)
@@ -325,9 +350,12 @@ def send_notifications(ids):
             line, path = said
             link = page(path)
             parts = [line] + ([f'See it on EveryGameHQ: {link}'] if link else []) + [settings_note(category)]
-            deliver(user, category, subject=line, body='\n\n'.join(parts), line=line, link=link, notification=n)
+            deliver(
+                user, category, subject=line, body='\n\n'.join(parts), line=line, link=link, path=path, notification=n,
+                email=bool(emailed),
+            )
         except Exception:
-            logger.exception('Emailing notification %s failed', n.pk)
+            logger.exception('Sending notification %s failed', n.pk)
 
 
 def send_due(now=None):

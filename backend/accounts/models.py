@@ -942,3 +942,21 @@ class PendingDelivery(models.Model):
 
     def __str__(self):
         return f'{self.get_kind_display()} for {self.user}'
+
+
+class PushDevice(models.Model):
+    """A phone with the app that gets someone's notifications pushed to it (accounts/push.py). The app adds it after
+    logging in and removes it when logging out. A phone belongs to whoever logged in on it last."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='push_devices')
+    # Expo's push token for the app on that phone, like ExponentPushToken[xxxxxxxx].
+    token = models.CharField(max_length=255, unique=True)
+    platform = models.CharField(max_length=10, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f'{self.platform or "Phone"} for {self.user}'

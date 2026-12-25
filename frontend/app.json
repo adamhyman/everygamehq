@@ -51,6 +51,13 @@
       "expo-status-bar",
       "expo-dev-client",
       [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#0E5AA8"
+        }
+      ],
+      [
         "expo-alternate-app-icons",
         [
           {

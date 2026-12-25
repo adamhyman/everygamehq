@@ -61,6 +61,10 @@ services:
       # dashboard; without it there are no suggestions.
       - key: GOOGLE_MAPS_API_KEY
         sync: false
+      # Optional: an access token from the Expo project, so only this server can push notifications to the app (with
+      # "Enhanced security for push notifications" turned on in the project's settings). Pushes work without it.
+      - key: EXPO_ACCESS_TOKEN
+        sync: false
       # Today's NBA games on NBA Live, from Highlightly (basketball.highlightly.net). Entered in the Render dashboard.
       - key: HIGHLIGHTLY_API_KEY
         sync: false

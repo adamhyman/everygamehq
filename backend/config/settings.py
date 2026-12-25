@@ -224,6 +224,10 @@ TWILIO_API_SECRET = os.environ.get('TWILIO_API_SECRET', '')
 # The number texts come from, like +15551234567.
 TWILIO_FROM = os.environ.get('TWILIO_FROM', '')
 
+# Pushing notifications to phones, through Expo. It works without a token; with one, only this server can push to the
+# app (turn on "Enhanced security for push notifications" in the Expo project's settings).
+EXPO_ACCESS_TOKEN = os.environ.get('EXPO_ACCESS_TOKEN', '')
+
 # Suggested travel times between a coach's locations (the Routes API), and addresses suggested as people type one (the
 # Places API, the new one), come from Google Maps. Without a key, there are no suggestions and people type them in.
 GOOGLE_MAPS_API_KEY = os.environ.get('GOOGLE_MAPS_API_KEY', '')

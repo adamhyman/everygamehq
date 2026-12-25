@@ -1,7 +1,7 @@
-"""Emails and texts about events people are going to: canceled, put back on, or changed when or where it is.
+"""Emails, pushes, and texts about events people are going to: canceled, put back on, or changed when or where it is.
 
-They're told on their Notifications page too; these reach the people who aren't looking. People are emailed, and
-also texted when the event starts within TEXT_WITHIN, since a change that close is the kind that sends someone to the
+They're told on their Notifications page too; these reach the people who aren't looking. People are emailed and
+pushed to their phones, and also texted when the event starts within TEXT_WITHIN, since a change that close is the kind that sends someone to the
 wrong place. They choose how on their notification settings (the "Event changes" category in accounts/notify.py),
 which also holds texts until their silent hours end. They go out once the change is saved, in the background, so
 telling a big team doesn't keep the coach waiting."""
@@ -51,7 +51,7 @@ def tell(users, kind, event, series=None, before=None):
 
 
 def send_news(users, kind, event, series, before):
-    """Sends each of these people the email, and the text if the event starts soon, as they chose."""
+    """Sends each of these people the email, the push, and the text if the event starts soon, as they chose."""
     now = timezone.now()
     starts = [moment(event.date, event.start, event.zone())]
     if before:
@@ -62,7 +62,7 @@ def send_news(users, kind, event, series, before):
         subject, body = email(user, kind, event, series, before)
         notify.deliver(
             user, notify.EVENT_CHANGES, subject=subject, body=body, line=subject, link=notify.page(path),
-            text=text(user, kind, event, series) if soon else None,
+            path=path, alert=news_line(user, kind, event, series), text=text(user, kind, event, series) if soon else None,
             # Whichever time someone might turn up for.
             starts_at=min(starts), email_type=SentEmail.Type.EVENT_NEWS,
         )
@@ -141,9 +141,10 @@ def relative_day(date, zone):
     return f'on {day(date)}'
 
 
-def text(user, kind, event, series):
-    """The text about it to this person: short, with a link to see more."""
-    runner, name, path = about(event)
+def news_line(user, kind, event, series):
+    """What changed, in a sentence or two for a push or a text, like: Tigers changed Practice. Now tomorrow at 5:30 PM
+    at Lincoln Gym."""
+    runner, name, _ = about(event)
     now = when_where(event)
     on = f'{relative_day(event.date, now["zone"])} at {clock(event.start)}{zone_note(now, user)}'
     if kind in CANCELED:
@@ -153,5 +154,11 @@ def text(user, kind, event, series):
     else:
         where = f' at {now["place"]}' if now['place'] else ''
         news = f'{runner} changed {name}' + (' and the times after it' if series else '') + f'. Now {on}{where}.'
-    link = notify.page(path)
+    return news
+
+
+def text(user, kind, event, series):
+    """The text about it to this person: short, with a link to see more."""
+    news = news_line(user, kind, event, series)
+    link = notify.page(about(event)[2])
     return f'EveryGameHQ: {news}' + (f' {link}' if link else '') + ' Reply STOP to opt out.'
