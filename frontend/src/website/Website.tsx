@@ -78,6 +78,8 @@ export default function Website() {
           ? helpTitle(route.slug)
           : route.page === 'notificationSettings'
             ? 'Notification settings'
+            : route.page === 'appIcon'
+            ? 'App icon'
             : view
             ? SECTION_TITLES[view]
             : null;

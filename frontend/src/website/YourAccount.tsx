@@ -26,6 +26,7 @@ import {
   type Role,
   type SyncData,
 } from './api';
+import { canChooseAppIcon } from './AppIconScreen';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
 import { useGoTo, useOpenPage } from './routes';
 import { DEFAULT_ZONE, zoneName } from './timezones';
@@ -638,6 +639,20 @@ function NotificationsLink() {
   );
 }
 
+// Where to choose the app's icon, only in builds of the app that can change it.
+function AppIconLink() {
+  const { t } = useTheme();
+  const goTo = useGoTo();
+  return (
+    <Card title="App icon">
+      <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>Pick how EveryGameHQ looks on your home screen.</Text>
+      <View style={{ flexDirection: 'row' }}>
+        <Button label="Choose app icon" kind="secondary" onPress={() => goTo('/account/app-icon')} />
+      </View>
+    </Card>
+  );
+}
+
 // Where they live: the time zone for what they set up, like a team. Events show their own.
 function TimeZone({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
   const { t } = useTheme();
@@ -701,6 +716,7 @@ export function YourAccount({ user, onUserChanged }: { user: ApiUser; onUserChan
       {user.hasPage && hasRole(user, 'coach') && <CoachPageContact user={user} onSaved={onUserChanged} />}
       <TimeZone user={user} onSaved={onUserChanged} />
       <NotificationsLink />
+      {canChooseAppIcon && <AppIconLink />}
       {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
       {canAddGuardian(user) && <Guardians user={user} />}
       <Followers user={user} />

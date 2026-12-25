@@ -471,6 +471,18 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ],
   },
   {
+    slug: 'app-icon',
+    title: 'Change the app icon',
+    summary: 'Pick how EveryGameHQ looks on your phone\'s home screen.',
+    for: EVERYONE,
+    body: [
+      {
+        steps: ['Open the EveryGameHQ app on your phone.', 'Go to **Account** and press **Choose app icon**.', 'Tap the icon you want.'],
+      },
+      { tip: 'On Android phones, it can take a moment for the home screen to show the new icon.' },
+    ],
+  },
+  {
     slug: 'growing-up',
     title: 'Junior Coach at 16, your own account at 18',
     summary: 'How youth players start coaching and take over their own account.',

@@ -4,6 +4,7 @@ import { ActivityIndicator } from 'react-native';
 import { type ApiUser } from './api';
 import { AccountScreen } from './AccountScreen';
 import { AddBirthDate, needsBirthDate } from './AddBirthDate';
+import { AppIconScreen } from './AppIconScreen';
 import { AuthScreen } from './AuthScreen';
 import { EventScreen } from './EventScreen';
 import { HelpScreen } from './HelpScreen';
@@ -92,6 +93,7 @@ export function Page({
   if (route.page === 'teamEvent') return <TeamEventScreen key={route.id} id={route.id} goTo={goTo} />;
   if (route.page === 'notificationSettings')
     return <NotificationSettingsScreen key={`${user.id}-${route.youthId}`} user={user} youthId={route.youthId} goTo={goTo} />;
+  if (route.page === 'appIcon') return <AppIconScreen goTo={goTo} />;
   const section = route.page === 'section' ? route.section : 'home';
   if (section === 'account') return <AccountScreen key={user.id} user={user} onUserChanged={setUser} />;
   if (section === 'notifications') return <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;

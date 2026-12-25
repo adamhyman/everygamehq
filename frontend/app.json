@@ -9,7 +9,10 @@
     "icon": "./assets/app-icons/blue.png",
     "ios": {
       "bundleIdentifier": "com.everygamehq.app",
-      "associatedDomains": ["applinks:www.everygamehq.com", "applinks:everygamehq.com"],
+      "associatedDomains": [
+        "applinks:www.everygamehq.com",
+        "applinks:everygamehq.com"
+      ],
       "config": {
         "usesNonExemptEncryption": false
       }
@@ -25,10 +28,19 @@
           "action": "VIEW",
           "autoVerify": true,
           "data": [
-            { "scheme": "https", "host": "www.everygamehq.com" },
-            { "scheme": "https", "host": "everygamehq.com" }
+            {
+              "scheme": "https",
+              "host": "www.everygamehq.com"
+            },
+            {
+              "scheme": "https",
+              "host": "everygamehq.com"
+            }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ]
     },
@@ -38,6 +50,51 @@
     "plugins": [
       "expo-status-bar",
       "expo-dev-client",
+      [
+        "expo-alternate-app-icons",
+        [
+          {
+            "name": "Navy",
+            "ios": "./assets/app-icons/navy.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/navy-android.png",
+              "backgroundColor": "#1B334E"
+            }
+          },
+          {
+            "name": "Purple",
+            "ios": "./assets/app-icons/purple.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/purple-android.png",
+              "backgroundColor": "#5A2D82"
+            }
+          },
+          {
+            "name": "PurpleGold",
+            "ios": "./assets/app-icons/purple-gold.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/purple-gold-android.png",
+              "backgroundColor": "#261342"
+            }
+          },
+          {
+            "name": "RedGlow",
+            "ios": "./assets/app-icons/red-glow.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/red-glow-android.png",
+              "backgroundColor": "#112744"
+            }
+          },
+          {
+            "name": "RedWhiteBlue",
+            "ios": "./assets/app-icons/red-white-blue.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/red-white-blue-android.png",
+              "backgroundColor": "#122945"
+            }
+          }
+        ]
+      ],
       [
         "expo-image-picker",
         {
@@ -54,7 +111,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#0E5AA8"
         }
-      ]
+      ],
+      "expo-alternate-app-icons"
     ]
   }
 }
