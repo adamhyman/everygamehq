@@ -1,5 +1,6 @@
 // Someone's own page: /player/<username> or /coach/<username>. Anyone can see it, with photos and videos they're
-// tagged in as that role. On a coach's page, a parent can ask the coach to coach their child; the coach answers on
+// tagged in as that role, and on a coach's page, the public teams they've coached. People logged in also see the
+// teams they were on with them: coaching together, playing together, or this coach coaching their children. On a coach's page, a parent can ask the coach to coach their child; the coach answers on
 // their Notifications page. A coach adds photos and videos to their own page from it. People logged in also see a
 // coach's email and phone number, if the coach chose to show them on their Account page.
 import { useCallback, useEffect, useState } from 'react';
@@ -8,10 +9,27 @@ import * as ImagePicker from 'expo-image-picker';
 
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { agesLabel, api, priceLabel, ApiError, eventPath, fullName, sportsLabel, yourLinkText, type ApiUser, type PageRole, type ProfilePage } from './api';
+import {
+  agesLabel,
+  api,
+  priceLabel,
+  ApiError,
+  eventPath,
+  fullName,
+  sportsLabel,
+  teamPath,
+  teamRoleLabel,
+  yourLinkText,
+  type ApiUser,
+  type HistoryTeam,
+  type PageRole,
+  type ProfilePage,
+  type TeamRole,
+} from './api';
 import { AuthScreen } from './AuthScreen';
 import { longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
 import { MediaView } from './PhotosScreen';
+import { Avatar } from './ProfilePhoto';
 import { zoneNote } from './timezones';
 import { Button, Card, Choice, confirm, Field, Message } from './ui';
 
@@ -103,10 +121,15 @@ export function PersonScreen({
   return (
     <View style={{ maxWidth: 560, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Card>
-        <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{name}</Text>
-        <Text style={line}>
-          {role === 'coach' ? (person.juniorCoach ? 'Junior Coach' : 'Coach') : 'Player'} · @{person.username}
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <Avatar user={person} photo={page.photo} size={72} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{name}</Text>
+            <Text style={line}>
+              {role === 'coach' ? (person.juniorCoach ? 'Junior Coach' : 'Coach') : 'Player'} · @{person.username}
+            </Text>
+          </View>
+        </View>
         {/* Only worth saying for someone who plays more than one. */}
         {(person.sports?.length ?? 0) > 1 && (
           <Text style={line}>
@@ -135,6 +158,19 @@ export function PersonScreen({
           </View>
         )}
       </Card>
+
+      {!!page.sharedTeams?.length && (
+        <Card title={`You and ${coachName}`}>
+          {page.sharedTeams.map((team) => (
+            <TeamRow key={team.id} team={team} goTo={goTo}>
+              {[
+                `${coachName}: ${team.roles.map(roleLabel).join(', ')}`,
+                ...team.you.map((y) => `${y.name ?? 'You'}: ${roleLabel(y.role)}`),
+              ].join(' · ')}
+            </TeamRow>
+          ))}
+        </Card>
+      )}
 
       {role === 'coach' && (
         <>
@@ -190,6 +226,20 @@ export function PersonScreen({
               <Text style={{ color: t.muted }}>No upcoming events.</Text>
             )}
           </Card>
+
+          {(isMe || !!page.coachedTeams?.length) && (
+            <Card title="Teams coached">
+              {page.coachedTeams?.length ? (
+                page.coachedTeams.map((team) => (
+                  <TeamRow key={team.id} team={team} goTo={goTo}>
+                    {team.roles.map(roleLabel).join(', ')}
+                  </TeamRow>
+                ))
+              ) : (
+                <Text style={{ color: t.muted }}>Teams you coach show here once they have a public page, which their settings turn on.</Text>
+              )}
+            </Card>
+          )}
         </>
       )}
 
@@ -228,6 +278,38 @@ export function PersonScreen({
         );
       })}
     </View>
+  );
+}
+
+const roleLabel = (role: TeamRole | 'player') => (role === 'player' ? 'Player' : teamRoleLabel(role));
+
+// When someone was on a team: its season, or else the years, like 2025–2026 or Since 2026.
+function whenLabel(team: HistoryTeam) {
+  if (team.season) return team.season;
+  const from = team.from.slice(0, 4);
+  const to = team.to?.slice(0, 4);
+  if (!to) return `Since ${from}`;
+  return from === to ? from : `${from}–${to}`;
+}
+
+// A team in someone's history, opening its page when you can see it, with who was on it below.
+function TeamRow({ team, goTo, children }: { team: HistoryTeam; goTo: (path: string) => void; children: string }) {
+  const { t } = useTheme();
+  const where = [whenLabel(team), team.division, team.league?.name].filter(Boolean).join(' · ');
+  const body = (
+    <>
+      <Text style={{ color: team.canOpen ? t.accent : t.text, fontWeight: '700', fontSize: 16 }}>{team.name}</Text>
+      <Text style={{ color: t.mutedStrong, marginTop: 4, lineHeight: 20 }}>{where}</Text>
+      <Text style={{ color: t.mutedStrong, marginTop: 4, lineHeight: 20 }}>{children}</Text>
+    </>
+  );
+  const style = { paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid };
+  return team.canOpen ? (
+    <Pressable onPress={() => goTo(teamPath(team.id))} accessibilityRole="link" style={style}>
+      {body}
+    </Pressable>
+  ) : (
+    <View style={style}>{body}</View>
   );
 }
 

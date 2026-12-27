@@ -335,6 +335,8 @@ def season(request, season_id):
             return error('Players are signed up for this season, so it can\'t be removed.')
         if Division.objects.filter(season=found, applications__status__in=['pending', 'approved']).exists():
             return error('Teams have applied to this season, so it can\'t be removed.')
+        if found.divisions.filter(teams__members__isnull=False).exists():
+            return error('Players have been on teams in this season, so it stays as part of their history.')
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
     try:
@@ -411,6 +413,8 @@ def division(request, division_id):
             return error('Players are signed up for this division. Move them to another one before removing it.')
         if found.applications.filter(status__in=['pending', 'approved']).exists():
             return error('Teams have applied to this division. Answer or remove them before removing it.')
+        if found.teams.filter(members__isnull=False).exists():
+            return error('Players have been on teams in this division, so it stays as part of their history.')
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
     try:

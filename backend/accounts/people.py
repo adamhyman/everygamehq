@@ -15,8 +15,10 @@ from gallery.views import page_photos
 from scheduling.models import CoachEvent
 from scheduling.times import upcoming
 from sync.models import next_version
+from teams.history import coaching_history, shared_history
 
-from .models import CoachRequest, GuardianRequest, Link, Notification, User, public_json
+from .models import CoachRequest, GuardianRequest, Link, Notification, ProfilePhoto, User, public_json
+from .photos import photo_url
 from .profiles import parse_id
 
 # How many upcoming events a coach's page lists.
@@ -47,8 +49,9 @@ def coaches(coach, youth):
 @permission_classes([AllowAny])
 def profile_page(request, role, username):
     """GET /api/people/player/<username>/ or /api/people/coach/<username>/: what that page shows. Anyone can see
-    it, but only adults of 18 or over have one (see User.has_public_page). Both show photos and videos they're tagged in as that role. A coach's page lists their upcoming events, and
-    for a logged-in parent, their children and whether this coach coaches them or has been asked to. Logged-in
+    it, but only adults of 18 or over have one (see User.has_public_page). Both show their profile picture, and photos and videos they're tagged in as that role. A coach's page lists their upcoming events
+    and the public teams they've coached, and for a logged-in parent, their children and whether this coach coaches
+    them or has been asked to. Logged-in visitors also see the teams they shared with them (see teams.history). Logged-in
     visitors also see a coach's email and phone number, if the coach chose to show them."""
     if role not in ('player', 'coach'):
         return error('No such page.', status.HTTP_404_NOT_FOUND)
@@ -63,8 +66,11 @@ def profile_page(request, role, username):
     data = {
         'user': public_json(person),
         'role': role,
+        'photo': photo_url(ProfilePhoto.shown().filter(user=person).first()),
         'photos': page_photos(person, role, PAGE_PHOTOS),
     }
+    if viewer.is_authenticated and viewer != person:
+        data['sharedTeams'] = shared_history(person, role, viewer)
     if role == 'player':
         link = Link.objects.filter(manager=viewer, member=person, deleted=False).first() if viewer.is_authenticated else None
         # Their stats stay private: only they and their coaches and parents can open them.
@@ -79,6 +85,7 @@ def profile_page(request, role, username):
     # Their own, and organizations' events they work.
     events = CoachEvent.objects.filter(CoachEvent.worked_by(person), canceled_at__isnull=True).select_related('location', 'organization')
     data['events'] = [e.to_json() for e in upcoming(events, COACH_PAGE_EVENTS)]
+    data['coachedTeams'] = coaching_history(person, viewer if viewer.is_authenticated else None)
     if viewer.is_authenticated:
         if person.coach_page_email and person.email:
             data['email'] = person.email

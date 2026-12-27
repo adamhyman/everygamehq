@@ -22,7 +22,7 @@ from scheduling.models import coaching_timezone
 from scheduling.views import text_field
 from tracker.sports import BASKETBALL, SPORTS
 
-from .models import Placement, Team, TeamMember, TeamPhoto, TeamStaff
+from .models import PastStaff, Placement, Team, TeamMember, TeamPhoto, TeamStaff
 
 
 def error(message, code=status.HTTP_400_BAD_REQUEST):
@@ -174,6 +174,9 @@ def team(request, team_id):
             return error(f'{found.name} has players. Take them off it first.')
         if found.applications.filter(status='approved').exists():
             return error(f'{found.name} plays in a league. Withdraw it from the league first.')
+        if found.members.exists():
+            return error(f'Players have been on {found.name}, so it stays as part of their history.'
+                         + ('' if found.league else ' Archive it instead.'))
         found.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
     if refused := archived(found):
@@ -245,6 +248,9 @@ def team_staff_member(request, staff_id):
     heads = team.staff.filter(role=TeamStaff.Role.HEAD_COACH)
     if not team.league and found.role == TeamStaff.Role.HEAD_COACH and heads.count() == 1:
         return error(f'{team.name} needs a head coach. Add another before taking {found.user.first_name or "them"} off.')
+    # Kept for people's pages, once anyone besides the league's admins could see the team.
+    if team.announced_at or not team.league:
+        PastStaff.objects.create(team=team, user=found.user, role=found.role, started_at=found.created_at, ended_at=timezone.now())
     found.delete()
     return changed_team(request, team)
 

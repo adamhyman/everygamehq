@@ -237,16 +237,39 @@ export type InviteInfo = {
 
 export type PageRole = 'player' | 'coach';
 
+// A team on someone's page, with when they were on it (from and to are dates; to is null while they still are).
+export type HistoryTeam = {
+  id: number;
+  name: string;
+  sport: Sport;
+  league: { slug: string; name: string } | null;
+  season: string | null;
+  division: string | null;
+  from: string;
+  to: string | null;
+  // Whether you can open its page.
+  canOpen: boolean;
+  // Their roles on it.
+  roles: (TeamRole | 'player')[];
+};
+
 // What /player/<username> or /coach/<username> shows. A youth's last name is just an initial.
 export type ProfilePage = {
   user: ApiUser;
   role: PageRole;
+  // Their profile picture's address (see mediaUrl), or null.
+  photo: string | null;
   // Player pages: whether you can open their stats (you, or you coach or parent them).
   canSeeStats?: boolean;
   // Player pages: how you're linked to them, if you coach or are family to them.
   yourLink?: Pick<ApiLink, 'role' | 'relationship' | 'alsoCoach'> | null;
   // Coach pages: their upcoming events.
   events?: CoachEvent[];
+  // Coach pages: teams with public pages they've coached. Newest first.
+  coachedTeams?: HistoryTeam[];
+  // For someone logged in: teams you were on with them, at the same time. Newest first. Each says your roles, or
+  // your children's (by name) on a coach's page.
+  sharedTeams?: (HistoryTeam & { you: { name: string | null; role: TeamRole | 'player' }[] })[];
   // Photos and videos they're tagged in as this role, once the tag is accepted. Newest first.
   photos: Media[];
   // Coach pages, for a logged-in parent: their children, whether this coach coaches them, and any request waiting.

@@ -99,6 +99,23 @@ class TeamStaff(models.Model):
         return f'{self.user} ({self.get_role_display()}) of {self.team}'
 
 
+class PastStaff(models.Model):
+    """Someone who used to help run a team, kept so people's pages can show who they coached with and who coached
+    their children. Saved when they're taken off it, unless it was a league's team nobody had seen yet."""
+
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name='past_staff')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='past_team_staff')
+    role = models.CharField(max_length=12, choices=TeamStaff.Role.choices)
+    started_at = models.DateTimeField()
+    ended_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-ended_at', 'id']
+
+    def __str__(self):
+        return f'{self.user} ({self.get_role_display()}) of {self.team}, until {self.ended_at:%Y-%m-%d}'
+
+
 class TeamMember(models.Model):
     """A player on a team's roster. Leaving keeps the row, with when they left."""
 
