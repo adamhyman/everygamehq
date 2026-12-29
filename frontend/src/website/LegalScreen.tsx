@@ -86,8 +86,17 @@ function PrivacyPolicy() {
         on or signed up for, which is how we know who coaches them.
       </Li>
       <Li>
+        <B>Messages:</B> the messages and polls you send in conversations, groups, and team chats, your answers to polls
+        (and who gave each answer, when a parent answers for a child), which messages you've seen, and the conversations
+        you've muted, the people you've blocked, and the messages you've reported.
+      </Li>
+      <Li>
         <B>Verification and SMS records:</B> whether your email or phone number is verified, and if you agree to receive
         text messages, your phone number and a record of that consent.
+      </Li>
+      <Li>
+        <B>Phone app:</B> if you let the app send you notifications, a token from Apple or Google that lets us send them to
+        your phone.
       </Li>
       <Li>
         <B>Technical information:</B> our servers keep basic logs, such as IP addresses and the time of requests, to keep
@@ -102,7 +111,12 @@ function PrivacyPolicy() {
         To send messages you need to use the service by email or text message, such as verification codes, invitations
         for a parent to follow a youth player, one-time login links, and account notices.
       </Li>
-      <Li>To keep the service secure, prevent abuse, and fix problems.</Li>
+      <Li>
+        To deliver messages between adults (coaches, parents and guardians, and adult players), in conversations, groups,
+        and team chats, and to tell you about new ones on your phone and by email, as you choose in your notification
+        settings.
+      </Li>
+      <Li>To keep the service secure, prevent abuse, look into messages and photos people report, and fix problems.</Li>
       <Li>To answer your questions and requests.</Li>
       <Li>
         To let coaches and organizations send messages and invites to their events to the families of players they
@@ -131,8 +145,18 @@ function PrivacyPolicy() {
         the coaches who coach them now.
       </Li>
       <Li>
+        <B>With the people in your conversations:</B> everyone in a conversation sees the messages and polls in it, who
+        sent them, who answered each poll and for which player, and who has seen each message. A team's chat is for its
+        coaches and team manager, its adult players, the parents and guardians of its players, and the admins of the
+        organization or league it plays in; people join and leave it as they join and leave the team, and see its
+        earlier messages. People added to a group see its earlier messages too. Any adult can find another adult by
+        name or username to message them, and sees their name, never their email address or phone number. Someone you
+        block isn't told.
+      </Li>
+      <Li>
         <B>With service providers that run the service for us:</B> hosting and database providers, an email delivery
-        provider, and a text message delivery provider. They may use the information only to provide their services to us.
+        provider, a text message delivery provider, and Expo, which passes notifications to Apple and Google to send to
+        your phone. They may use the information only to provide their services to us.
       </Li>
       <Li>
         <B>When required by law,</B> or to protect the safety, rights, or property of our users, the public, or us.
@@ -142,7 +166,8 @@ function PrivacyPolicy() {
       <P>
         Youth accounts are created and managed by a parent or guardian, who provides the youth's information. We collect
         only what's needed to track the youth's basketball activity and let their parents and the coaches who coach them
-        see it. Coaches can't create youth accounts or change a youth's profile. A parent can deactivate or delete their child's account
+        see it. Coaches can't create youth accounts or change a youth's profile. Youth players aren't in messages: nobody
+        can message them, and their parents and guardians get messages and answer polls for them. A parent can deactivate or delete their child's account
         on the Account page, or ask us to review or delete their child's information, at any time.
       </P>
 
@@ -152,9 +177,16 @@ function PrivacyPolicy() {
         account, which hides it from everyone and keeps your information until you log in again, or delete it. A deleted
         account is deactivated right away and, 90 days later, deleted for good with its profile, stats, practice, photos,
         videos, and notifications, along with any children only you are parent or guardian of; logging in before then
-        keeps it. Stats and practice you recorded for other players stay on their accounts. A parent or guardian can
+        keeps it. Stats and practice you recorded for other players stay on their accounts. Messages and polls you sent,
+        and your answers to polls, stay in their conversations without your name, since they're part of other people's
+        conversations. A parent or guardian can
         deactivate or delete their child's account the same way, or remove a player from their list. You can also ask us
         to delete your information by contacting us.
+      </P>
+
+      <P>
+        When you remove a message, it shows as removed to everyone, but we keep what it said, so we can look into it if
+        someone reports it. Leaving a group stops you seeing it, but your messages stay in it.
       </P>
 
       <H2>Security</H2>
