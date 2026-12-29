@@ -280,7 +280,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         list: [
           'To stop hearing about new messages in a conversation, open it and choose **Mute**.',
           'To remove a message you sent, tap it and choose **Remove**. Everyone sees that a message was removed.',
-          'To report a message to EveryGameHQ, tap it and choose **Report**.',
+          'To report a message to EveryGameHQ, tap it, choose **Report**, pick why, and choose **Report** again. You won\'t see it after that unless you choose **Show it**, and once two people report it, nobody sees it while EveryGameHQ looks into it. They aren\'t told who reported it.',
           'To stop someone messaging you, open your conversation with them and choose **Block**. They can\'t message you one to one or add you to groups, and they aren\'t told.',
           'To leave a group, open it and choose **Leave**.',
         ],
@@ -487,7 +487,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         list: [
           'When someone tags you or your child, the tag shows once it\'s accepted on the Notifications page. For a youth player, their parent accepts it.',
-          'If a photo of you or your child is inappropriate, choose **Report as abuse**. It\'s hidden while we review it.',
+          'If a photo or video is inappropriate, choose **Report**, pick why, and choose **Report** again. It\'s hidden from everyone while EveryGameHQ looks into it, and whoever added it isn\'t told who reported it.',
         ],
       },
     ],

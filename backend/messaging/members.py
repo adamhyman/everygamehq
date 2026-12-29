@@ -150,8 +150,20 @@ def people_in(conversation):
     return {m.user: None for m in rows}
 
 
+BANNED = 'EveryGameHQ stopped you from sending messages. You can still read your conversations.'
+
+
+def banned(user):
+    """Whether EveryGameHQ staff stopped this person sending messages (moderation.MessagingBan)."""
+    from moderation.models import MessagingBan
+
+    return MessagingBan.objects.current().filter(user=user).exists()
+
+
 def can_post(user, conversation):
     """None if this person can post in it now, or why they can't."""
+    if banned(user):
+        return BANNED
     if conversation.kind == Conversation.Kind.TEAM:
         team = conversation.team
         if team.archived_at:

@@ -7,7 +7,8 @@ import * as ImagePicker from 'expo-image-picker';
 
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, hasBeta, mediaUrl, type ApiUser, type Media, type PageRole, type Taggable } from './api';
+import { api, ApiError, fullName, hasBeta, mediaUrl, type ApiUser, type Media, type PageRole, type ReportReason, type Taggable } from './api';
+import { ReportForm } from './ReportForm';
 import { Button, Card, Checkbox, Choice, confirm, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -58,6 +59,8 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  // The photo or video being reported.
+  const [reporting, setReporting] = useState<number | null>(null);
   // The upload whose Tag people list is open.
   const [tagging, setTagging] = useState<number | null>(null);
 
@@ -126,9 +129,11 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
     });
   };
 
-  const report = async (m: Media) => {
-    if (!(await confirm(`Report this ${m.kind} as abuse? It will be hidden while we review it.`, 'Report'))) return;
-    run(`report-${m.id}`, async () => (await api.reportMedia(m.id, '')).detail);
+  const report = async (m: Media, reason: ReportReason, details: string) => {
+    const res = await api.reportMedia(m.id, reason, details);
+    setReporting(null);
+    setNote(res.detail);
+    await load();
   };
 
   const tagLater = (m: Media, person: Taggable, role?: PageRole) =>
@@ -287,7 +292,16 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
                     From {fullName(m.uploadedBy)}
                     {m.tags?.length ? ` · ${tagLine(m)}` : ''}
                   </Text>
-                  <Button label="Report as abuse" kind="secondary" onPress={() => report(m)} busy={busy === `report-${m.id}`} />
+                  {reporting === m.id ? (
+                    <ReportForm
+                      what={`this ${m.kind}`}
+                      note="It's hidden from everyone while EveryGameHQ reviews it."
+                      onReport={(reason, details) => report(m, reason, details)}
+                      onCancel={() => setReporting(null)}
+                    />
+                  ) : (
+                    <Button label="Report" kind="secondary" onPress={() => setReporting(m.id)} />
+                  )}
                 </View>
               ))}
             </View>

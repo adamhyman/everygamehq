@@ -78,7 +78,9 @@ class Message(models.Model):
     # Removed messages show as removed, but what they said is kept, in case someone reported it.
     removed_at = models.DateTimeField(null=True, blank=True)
     removed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
-    # When it last changed after it was sent: removed, or its poll voted on or closed. Open conversations ask for
+    # Hidden from everyone while EveryGameHQ staff review it, once two people have reported it.
+    hidden_at = models.DateTimeField(null=True, blank=True)
+    # When it last changed after it was sent: removed, hidden, or its poll voted on or closed. Open conversations ask for
     # what changed since they last looked.
     changed_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
@@ -151,18 +153,27 @@ class Block(models.Model):
 
 
 class Report(models.Model):
-    """Someone in a conversation reporting a message to EveryGameHQ, which looks at it in the admin."""
+    """Someone in a conversation reporting a message to EveryGameHQ. They stop seeing it right away, everyone does
+    once two people have reported it, and staff review it on the Reports page (moderation/)."""
 
     message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name='reports')
     reported_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    # Why, from moderation.reasons.Reason. Blank on reports made before people chose one.
+    category = models.CharField(max_length=20, blank=True)
+    # More, in their own words.
     reason = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    # When someone at EveryGameHQ dealt with it.
+    # When EveryGameHQ staff dealt with it.
     resolved_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ['-created_at', '-id']
-        constraints = [models.UniqueConstraint(fields=['message', 'reported_by'], name='report_a_message_once')]
+        # Once staff have dealt with it, they can report it again.
+        constraints = [
+            models.UniqueConstraint(
+                fields=['message', 'reported_by'], condition=models.Q(resolved_at__isnull=True), name='report_a_message_once',
+            ),
+        ]
 
     def __str__(self):
         return f'{self.reported_by} reported {self.message}'

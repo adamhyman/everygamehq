@@ -109,11 +109,14 @@ class MediaTag(models.Model):
 
 
 class AbuseReport(models.Model):
-    """Someone reporting a photo or video as abuse. It's hidden right away; an admin reviews it in the Django
-    admin and either keeps it hidden or shows it again."""
+    """Someone reporting a photo or video as abuse. It's hidden right away; EveryGameHQ staff review it on the Reports
+    page (moderation/) and either keep it hidden or show it again."""
 
     media = models.ForeignKey(Media, on_delete=models.CASCADE, related_name='reports')
     reported_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    # Why, from moderation.reasons.Reason. Blank on reports made before people chose one.
+    category = models.CharField(max_length=20, blank=True)
+    # More, in their own words.
     reason = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     reviewed = models.BooleanField(default=False)

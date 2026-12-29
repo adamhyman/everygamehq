@@ -14,11 +14,13 @@ from rest_framework.response import Response
 
 from accounts.models import User, public_json
 from accounts.profiles import parse_id
+from moderation.models import MessagingBan
+from moderation.reasons import parse_reason
 from teams.models import Team
 
 from . import news
 from .members import (
-    admin_team_chats, blocks, can_message, can_post, chat_open, families_of, guardians_of, in_team_chat, is_member,
+    admin_team_chats, BANNED, banned, blocks, can_message, can_post, chat_open, families_of, guardians_of, in_team_chat, is_member,
     my_team_chats, people_in, ROLE_ORDER, runs_chat, state_of, team_labels, team_people,
 )
 from .models import Block, Conversation, Member, Message, Report
@@ -34,6 +36,8 @@ PAGE = 50
 UNREAD_DAYS = 7
 # How many people a search finds.
 MAX_FOUND = 20
+# How many people reporting a message hides it from everyone while staff review it.
+HIDE_AFTER_REPORTS = 2
 
 ROLE_LABELS = {
     'coach': 'Coach', 'manager': 'Team manager', 'admin': 'Admin', 'player': 'Player',
@@ -65,22 +69,29 @@ def person_json(user):
     return public_json(user) if user and user.is_active else None
 
 
-def message_json(message, viewer=None):
-    """A message. With viewer, a poll's answers as that person sees them; without, only whether it's a poll, as the
-    list of conversations shows the newest message."""
+def message_json(message, viewer=None, reported=None):
+    """A message. With viewer, a poll's answers as that person sees them, and whether they reported it (reported: the
+    ids of the messages they reported, if already looked up); without, only whether it's a poll, as the list of
+    conversations shows the newest message. Removed messages, and ones hidden while staff review them, say nothing."""
     removed = message.removed_at is not None
-    poll = getattr(message, 'poll', None) if not removed else None
+    hidden = not removed and message.hidden_at is not None
+    poll = getattr(message, 'poll', None) if not (removed or hidden) else None
     data = {
         'id': message.id,
         'conversationId': message.conversation_id,
         'sender': person_json(message.sender),
-        'text': '' if removed else message.text,
+        'text': '' if removed or hidden else message.text,
         'removed': removed,
+        'hidden': hidden,
         'createdAt': millis(message.created_at),
         'hasPoll': poll is not None,
     }
     if viewer is not None:
         data['poll'] = poll_json(poll, viewer) if poll else None
+        if reported is None:
+            reported = set(message.reports.filter(reported_by=viewer).values_list('message_id', flat=True))
+        # They see it only if they choose to.
+        data['youReported'] = message.id in reported
     return data
 
 
@@ -219,6 +230,8 @@ def conversations(request):
         return not_for_youth()
     if request.method == 'GET':
         return Response({'conversations': listed(me)})
+    if banned(me):
+        return error(BANNED, status.HTTP_403_FORBIDDEN)
     data = request.data
     try:
         first = text_of(data, required=False)
@@ -317,11 +330,12 @@ def messages_page(request, conversation):
         newest = list(found.order_by('-id')[:PAGE + 1])
         more = len(newest) > PAGE
         listed_ = newest[:PAGE][::-1]
+    reported = set(Report.objects.filter(reported_by=request.user, message__conversation=conversation).values_list('message_id', flat=True))
     return Response({
         'conversation': conversation_json(request.user, conversation, full=True),
-        'messages': [message_json(m, request.user) for m in listed_],
+        'messages': [message_json(m, request.user, reported) for m in listed_],
         'more': more,
-        'changed': [message_json(m, request.user) for m in changed],
+        'changed': [message_json(m, request.user, reported) for m in changed],
         'checkedAt': millis(now),
     })
 
@@ -474,15 +488,27 @@ def message(request, message_id):
 
 @api_view(['POST'])
 def report(request, message_id):
-    """POST {reason}: reports someone else's message to EveryGameHQ."""
+    """POST {reason, details}: reports someone else's message to EveryGameHQ, with why (moderation/reasons.py) and maybe
+    more in their own words. They stop seeing it, and once a second person reports it, so does everyone, until staff
+    review it. Returns the message."""
     found, refused = find_message(request, message_id)
     if refused:
         return refused
     if found.sender == request.user:
         return error("You can't report your own message. You can remove it instead.")
-    reason = str(request.data.get('reason') or '').strip()[:2000]
-    Report.objects.get_or_create(message=found, reported_by=request.user, defaults={'reason': reason})
-    return Response({'detail': "Thanks for telling us. We'll look at it."}, status=status.HTTP_201_CREATED)
+    try:
+        category, details = parse_reason(request.data)
+    except ValueError as e:
+        return error(str(e))
+    with transaction.atomic():
+        Report.objects.get_or_create(
+            message=found, reported_by=request.user, resolved_at=None, defaults={'category': category, 'reason': details},
+        )
+        open_reports = found.reports.filter(resolved_at__isnull=True).values('reported_by').distinct().count()
+        if open_reports >= HIDE_AFTER_REPORTS and found.hidden_at is None and found.removed_at is None:
+            found.hidden_at = found.changed_at = timezone.now()
+            found.save(update_fields=['hidden_at', 'changed_at'])
+    return Response(message_json(found, request.user), status=status.HTTP_201_CREATED)
 
 
 def blocks_json(user):
@@ -523,6 +549,8 @@ def people(request):
             return Response({'people': []})
         words = q.split()
         found = User.objects.filter(is_active=True, type=User.Type.ADULT).exclude(pk=me.pk)
+        # Nobody finds people EveryGameHQ stopped from messaging.
+        found = found.exclude(pk__in=MessagingBan.objects.current().values('user'))
         for word in words:
             found = found.filter(
                 Q(first_name__istartswith=word) | Q(last_name__istartswith=word) | Q(username__istartswith=word.lower())

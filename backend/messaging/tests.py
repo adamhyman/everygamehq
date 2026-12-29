@@ -198,7 +198,7 @@ class MessagingTests(TestCase):
         convo = self.chat(self.coach)['conversation']
         rude = self.say(self.mom, convo['id'], 'Something rude')
         self.assertEqual(client_for(self.dad).delete(f'/api/messages/{rude["id"]}/').status_code, 403)
-        self.post(self.dad, f'/api/messages/{rude["id"]}/report/', {'reason': 'Rude'})
+        self.post(self.dad, f'/api/messages/{rude["id"]}/report/', {'reason': 'bullying', 'details': 'Rude'})
         self.assertEqual(Report.objects.get().message_id, rude['id'])
         res = client_for(self.coach).delete(f'/api/messages/{rude["id"]}/').data
         self.assertEqual((res['removed'], res['text']), (True, ''))

@@ -14,7 +14,7 @@ from rest_framework.response import Response
 
 from accounts.models import Link, User, public_json
 
-from .members import is_member, runs_chat
+from .members import BANNED, banned, is_member, runs_chat
 from .models import Conversation, Poll, PollOption, PollVote
 
 MAX_QUESTION = 200
@@ -159,6 +159,8 @@ def vote(request, poll_id):
         return error(f"{team.name} is archived, so its polls can't be answered.")
     if poll.closed(now):
         return error('This poll is closed.')
+    if banned(request.user):
+        return error(BANNED, status.HTTP_403_FORBIDDEN)
     player = next((p for p in answers_for(request.user, team) if p.pk == an_id(request.data.get('playerId'))), None)
     if player is None:
         return error(f'You can only answer for yourself and your children on {team.name}.', status.HTTP_403_FORBIDDEN)

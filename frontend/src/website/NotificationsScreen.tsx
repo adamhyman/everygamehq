@@ -24,6 +24,7 @@ import {
 import { howEarly, longDate, timeLabel, timeRange } from './CoachScheduleScreen';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
+import { ReportForm } from './ReportForm';
 import { useOpenPage } from './routes';
 import { zoneNote } from './timezones';
 import { Button, Card, confirm, Message, NameLink } from './ui';
@@ -190,6 +191,8 @@ function Item({
 }) {
   const { t } = useTheme();
   const openPage = useOpenPage();
+  // Reporting the photo or video someone tagged them in.
+  const [reporting, setReporting] = useState(false);
   const body = { color: t.text, fontSize: 16, lineHeight: 22 };
   const done = (ok: boolean, text: string) => <Text style={{ color: ok ? '#2b8a3e' : t.muted, fontWeight: '600' }}>{text}</Text>;
   const buttons = (yes: string, no: string, onYes: () => Promise<unknown>, onNo: () => Promise<unknown>) => (
@@ -772,20 +775,23 @@ function Item({
         {tag.status === 'pending'
           ? buttons('Accept tag', 'Decline', () => api.answerTag(tag.id, 'accept'), () => api.answerTag(tag.id, 'decline'))
           : done(tag.status === 'accepted', tag.status === 'accepted' ? 'Tag accepted.' : 'Tag declined.')}
-        {!media.hidden && (
-          <View style={{ flexDirection: 'row' }}>
-            <Button
-              label="Report as abuse"
-              kind="danger"
-              disabled={busy}
-              onPress={async () => {
-                if (await confirm(`Report this ${media.kind} as abuse? It will be hidden while we review it.`, 'Report')) {
-                  act(() => api.reportMedia(media.id, ''));
-                }
+        {!media.hidden &&
+          (reporting ? (
+            <ReportForm
+              what={`this ${media.kind}`}
+              note="It's hidden from everyone while EveryGameHQ reviews it."
+              onReport={async (reason, details) => {
+                await api.reportMedia(media.id, reason, details);
+                setReporting(false);
+                act(async () => {});
               }}
+              onCancel={() => setReporting(false)}
             />
-          </View>
-        )}
+          ) : (
+            <View style={{ flexDirection: 'row' }}>
+              <Button label="Report" kind="danger" disabled={busy} onPress={() => setReporting(true)} />
+            </View>
+          ))}
       </>
     );
   }

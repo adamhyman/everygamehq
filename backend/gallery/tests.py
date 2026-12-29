@@ -286,15 +286,19 @@ class MediaTests(GalleryTestCase):
 
     def test_reporting_hides_it_until_reviewed(self):
         media = self.upload(self.alex)
-        res = client_for(self.riley).post(f'/api/media/{media["id"]}/report/', {'reason': 'Not me'}, format='json')
+        report = {'reason': 'bullying', 'details': 'Not me'}
+        res = client_for(self.riley).post(f'/api/media/{media["id"]}/report/', report, format='json')
         self.assertEqual(res.status_code, 201)
         self.assertEqual(APIClient().get(media['fileUrl']).status_code, 404)
-        self.assertEqual(AbuseReport.objects.get().reason, 'Not me')
+        self.assertEqual((AbuseReport.objects.get().category, AbuseReport.objects.get().reason), ('bullying', 'Not me'))
+        # A reason has to be chosen.
+        res = client_for(self.sam).post(f'/api/media/{media["id"]}/report/', {'details': 'Hmm'}, format='json')
+        self.assertEqual(res.data['error'], "Choose why you're reporting it.")
         self.assertIsNone(client_for(self.alex).get('/api/media/').data['uploads'][0]['fileUrl'])
 
     def test_admin_shows_reported_photos_again(self):
         media = self.upload(self.alex)
-        client_for(self.sam).post(f'/api/media/{media["id"]}/report/', {}, format='json')
+        client_for(self.sam).post(f'/api/media/{media["id"]}/report/', {'reason': 'other'}, format='json')
         admin = User.objects.create_superuser('admin@example.com', 'pw-12345678')
         self.client.force_login(admin)
         self.assertEqual(self.client.get(f'/admin/gallery/media/{media["id"]}/change/').status_code, 200)

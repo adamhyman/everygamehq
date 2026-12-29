@@ -1,9 +1,15 @@
 import time
 from unittest import mock
 
-from accounts.models import User
+from django.test import TestCase
+from django.utils import timezone
+
+from accounts.models import Link, User
+from accounts.test_coaching import coach_team
 from gallery.models import AbuseReport, Media
 from gallery.tests import GalleryTestCase, client_for
+from sync.models import next_version
+from teams.models import Team
 
 from .models import StaffAction
 from .views import FILE_LINK_SECONDS
@@ -14,7 +20,7 @@ class ReportsPageTests(GalleryTestCase):
         super().setUp()
         self.staff = User.objects.create_user('ann@everygamehq.com', None, first_name='Ann', is_moderator=True)
         self.media = self.upload(self.alex)
-        res = client_for(self.sam).post(f'/api/media/{self.media["id"]}/report/', {'reason': 'Not appropriate'}, format='json')
+        res = client_for(self.sam).post(f'/api/media/{self.media["id"]}/report/', {'reason': 'not_for_kids', 'details': 'Not appropriate'}, format='json')
         self.assertEqual(res.status_code, 201)
 
     def page(self, user=None, expect=200):
@@ -39,7 +45,9 @@ class ReportsPageTests(GalleryTestCase):
         [photo] = self.page()['photos']
         self.assertEqual((photo['uploadedBy']['firstName'], photo['kind']), ('Alex', 'photo'))
         [report] = photo['reports']
-        self.assertEqual((report['reportedBy']['firstName'], report['reason']), ('Sam', 'Not appropriate'))
+        self.assertEqual(
+            (report['reportedBy']['firstName'], report['reasonLabel'], report['details']), ('Sam', 'Not appropriate for kids', 'Not appropriate'),
+        )
 
     def test_staff_open_hidden_photos_with_a_link_that_expires(self):
         url = self.page()['photos'][0]['fileUrl']
@@ -74,8 +82,94 @@ class ReportsPageTests(GalleryTestCase):
 
     def test_a_new_report_after_review_waits_again(self):
         self.act('show')
-        client_for(self.riley).post(f'/api/media/{self.media["id"]}/report/', {'reason': 'Spam'}, format='json')
+        client_for(self.riley).post(f'/api/media/{self.media["id"]}/report/', {'reason': 'spam'}, format='json')
         self.assertTrue(Media.objects.get(pk=self.media['id']).hidden)
         [photo] = self.page()['photos']
-        self.assertEqual([r['reason'] for r in photo['reports']], ['Spam'])
+        self.assertEqual([r['reason'] for r in photo['reports']], ['spam'])
         self.assertEqual(self.act('dance', expect=400)['error'], 'Choose show it again, keep it removed, or turn off their account.')
+
+
+class MessageReportTests(TestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user('ann@everygamehq.com', None, first_name='Ann', is_moderator=True)
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', is_coach=True)
+        self.mom = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True)
+        self.dad = User.objects.create_user('dan@example.com', None, first_name='Dan', is_parent=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH)
+        for parent in (self.mom, self.dad):
+            Link.objects.create(manager=parent, member=self.kim, updated_at=timezone.now(), version=next_version())
+        coach_team(self.coach, self.kim)
+        self.chat = client_for(self.coach).get(f'/api/conversations/team/{Team.objects.get().id}/').data['conversation']['id']
+        self.rude = self.say(self.coach, 'Something rude')
+
+    def say(self, user, text):
+        res = client_for(user).post(f'/api/conversations/{self.chat}/messages/', {'text': text}, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        return res.data
+
+    def report(self, user, expect=201, **data):
+        res = client_for(user).post(f'/api/messages/{self.rude["id"]}/report/', data or {'reason': 'bullying'}, format='json')
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def seen_by(self, user):
+        messages = client_for(user).get(f'/api/conversations/{self.chat}/').data['messages']
+        return next(m for m in messages if m['id'] == self.rude['id'])
+
+    def act(self, action):
+        res = client_for(self.staff).post(f'/api/staff/messages/{self.rude["id"]}/', {'action': action}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    def test_one_report_hides_it_from_who_reported_it_and_two_from_everyone(self):
+        self.assertEqual(self.report(self.mom, 400, details='Mean')['error'], "Choose why you're reporting it.")
+        self.assertTrue(self.report(self.mom)['youReported'])
+        self.assertEqual((self.seen_by(self.mom)['youReported'], self.seen_by(self.dad)['text']), (True, 'Something rude'))
+        self.report(self.dad, reason='safety', details='Scary')
+        for user in (self.dad, self.coach):
+            self.assertEqual((self.seen_by(user)['hidden'], self.seen_by(user)['text']), (True, ''))
+        [waiting] = client_for(self.staff).get('/api/staff/reports/').data['messages']
+        self.assertEqual(waiting['text'], 'Something rude')
+        self.assertEqual(waiting['conversation']['title'], "Pat's team's team chat")
+        self.assertEqual([r['reasonLabel'] for r in waiting['reports']], ['Bullying or harassment', "Threatens someone's safety"])
+
+    def test_leaving_it_up_shows_it_again(self):
+        self.report(self.mom)
+        self.report(self.dad)
+        page = self.act('keep')
+        self.assertEqual((page['messages'], page['waiting']), ([], 0))
+        self.assertEqual(self.seen_by(self.coach)['text'], 'Something rude')
+        # They can report it again once it's been reviewed.
+        self.report(self.mom)
+
+    def test_staff_read_the_conversation_around_it_and_that_is_kept(self):
+        self.say(self.mom, 'Excuse me?')
+        self.report(self.mom)
+        res = client_for(self.staff).get(f'/api/staff/messages/{self.rude["id"]}/context/').data
+        self.assertEqual([m['text'] for m in res['messages']], ['Something rude', 'Excuse me?'])
+        self.assertEqual(StaffAction.objects.get().action, 'view_conversation')
+        self.assertEqual(client_for(self.mom).get(f'/api/staff/messages/{self.rude["id"]}/context/').status_code, 404)
+
+    def test_stopping_someone_messaging(self):
+        self.report(self.mom)
+        page = self.act('ban')
+        self.assertEqual([b['person']['firstName'] for b in page['bans']], ['Pat'])
+        self.assertTrue(self.seen_by(self.mom)['removed'])
+        # Pat can read but not post, start conversations, or be found.
+        res = client_for(self.coach).post(f'/api/conversations/{self.chat}/messages/', {'text': 'Hi'}, format='json')
+        self.assertEqual(res.status_code, 403)
+        self.assertIn('stopped you from sending messages', res.data['error'])
+        self.assertEqual(client_for(self.coach).post('/api/conversations/', {'userId': self.mom.id}, format='json').status_code, 403)
+        self.assertEqual(client_for(self.coach).get(f'/api/conversations/{self.chat}/').status_code, 200)
+        self.assertEqual(client_for(self.mom).get('/api/conversations/people/', {'q': 'pat'}).data['people'], [])
+        # Letting them again.
+        page = client_for(self.staff).delete(f'/api/staff/bans/{page["bans"][0]["id"]}/').data
+        self.assertEqual(page['bans'], [])
+        self.say(self.coach, 'Sorry')
+        self.assertEqual([d['action'] for d in page['done']], ['lift_ban', 'ban', 'remove_message'])
+
+    def test_turning_off_the_sender(self):
+        self.report(self.mom)
+        self.act('turnOff')
+        self.coach.refresh_from_db()
+        self.assertFalse(self.coach.is_active)

@@ -484,6 +484,16 @@ export type ContactCenter = {
 // What an email's stop link stops: messages from name, to the email or phone in to (partly hidden).
 export type StopInfo = { name: string; to: string | null; stopped: boolean };
 
+// Why someone reports something (backend/moderation/reasons.py).
+export type ReportReason = 'bullying' | 'not_for_kids' | 'spam' | 'safety' | 'other';
+export const REPORT_REASONS: { key: ReportReason; label: string }[] = [
+  { key: 'bullying', label: 'Bullying or harassment' },
+  { key: 'not_for_kids', label: 'Not appropriate for kids' },
+  { key: 'spam', label: 'Spam or a scam' },
+  { key: 'safety', label: "Threatens someone's safety" },
+  { key: 'other', label: 'Something else' },
+];
+
 // The Reports page, for EveryGameHQ staff (backend/moderation). People's active is whether their account is on.
 export type StaffPerson = ApiUser & { active: boolean };
 
@@ -499,8 +509,30 @@ export type ReportedMedia = {
   tagged: ApiUser[];
   // The team page it was added to, if it was.
   team: { id: number; name: string } | null;
-  reports: { id: number; reportedBy: StaffPerson; reason: string; createdAt: number }[];
+  reports: StaffReport[];
 };
+
+// reason is blank on reports made before people chose one; details are their own words.
+export type StaffReport = { id: number; reportedBy: StaffPerson; reason: ReportReason | ''; reasonLabel: string | null; details: string; createdAt: number };
+
+// A message as staff see it: what it said, even when it's removed or hidden.
+export type StaffMessage = {
+  id: number;
+  sender: StaffPerson | null;
+  text: string;
+  isPoll: boolean;
+  removed: boolean;
+  hidden: boolean;
+  createdAt: number;
+};
+
+export type ReportedMessage = StaffMessage & {
+  conversation: { id: number; kind: ConversationKind; title: string; team: { id: number; name: string } | null };
+  reports: StaffReport[];
+};
+
+// Someone stopped from sending messages, and who stopped them.
+export type MessagingBan = { id: number; person: StaffPerson; staff: ApiUser | null; createdAt: number };
 
 // Something staff did, newest first.
 export type StaffAction = {
@@ -510,10 +542,11 @@ export type StaffAction = {
   staff: ApiUser | null;
   person: StaffPerson | null;
   mediaId: number | null;
+  messageId: number | null;
   createdAt: number;
 };
 
-export type ReportsPage = { photos: ReportedMedia[]; done: StaffAction[]; waiting: number };
+export type ReportsPage = { photos: ReportedMedia[]; messages: ReportedMessage[]; bans: MessagingBan[]; done: StaffAction[]; waiting: number };
 
 // Conversations between adults (backend/messaging): two people, a group, or a team's chat, whose members come from its
 // roster. Youth are never in them.
@@ -526,6 +559,10 @@ export type ChatMessage = {
   sender: ApiUser | null;
   text: string;
   removed: boolean;
+  // Hidden from everyone while EveryGameHQ reviews it, after two people reported it.
+  hidden: boolean;
+  // Only in an opened conversation: whether you reported it, so it's only shown if you choose.
+  youReported?: boolean;
   createdAt: number;
   // Whether it's a poll, whose question is its text. poll is only sent with an opened conversation's messages.
   hasPoll: boolean;
@@ -1725,6 +1762,12 @@ export const api = {
   staffWaiting: () => call<{ waiting: number }>('/api/staff/reports/waiting/'),
   // show: it wasn't a problem; keep: it stays removed; turnOff: it stays removed and its uploader's account is turned off.
   reviewMedia: (mediaId: number, action: 'show' | 'keep' | 'turnOff') => call<ReportsPage>(`/api/staff/media/${mediaId}/`, { action }),
+  // keep: leave it up; remove; ban: remove it and stop them sending messages; turnOff: remove it and turn off their account.
+  reviewMessage: (messageId: number, action: 'keep' | 'remove' | 'ban' | 'turnOff') =>
+    call<ReportsPage>(`/api/staff/messages/${messageId}/`, { action }),
+  // The messages around a reported one. Staff reading them is kept.
+  messageContext: (messageId: number) => call<{ messages: StaffMessage[] }>(`/api/staff/messages/${messageId}/context/`),
+  liftMessagingBan: (banId: number) => call<ReportsPage>(`/api/staff/bans/${banId}/`, undefined, 'DELETE'),
   conversations: () => call<{ conversations: Conversation[] }>('/api/conversations/'),
   unreadMessages: () => call<{ unread: number }>('/api/conversations/unread/'),
   startConversation: (start: NewConversation) => call<Conversation>('/api/conversations/', start),
@@ -1754,7 +1797,7 @@ export const api = {
     call<ChatMessage>(`/api/polls/${pollId}/vote/`, { playerId, optionId }),
   closePoll: (pollId: number) => call<ChatMessage>(`/api/polls/${pollId}/close/`, {}),
   removeChatMessage: (id: number) => call<ChatMessage>(`/api/messages/${id}/`, undefined, 'DELETE'),
-  reportChatMessage: (id: number, reason: string) => call<{ detail: string }>(`/api/messages/${id}/report/`, { reason }),
+  reportChatMessage: (id: number, reason: ReportReason, details: string) => call<ChatMessage>(`/api/messages/${id}/report/`, { reason, details }),
   messageBlocks: () => call<{ blocked: ApiUser[] }>('/api/message-blocks/'),
   blockMessages: (userId: number) => call<{ blocked: ApiUser[] }>('/api/message-blocks/', { userId }),
   unblockMessages: (userId: number) => call<{ blocked: ApiUser[] }>(`/api/message-blocks/${userId}/`, undefined, 'DELETE'),
@@ -1778,7 +1821,8 @@ export const api = {
   tagPerson: (mediaId: number, userId: number, role?: PageRole) => call<Media>(`/api/media/${mediaId}/tags/`, { userId, role }),
   answerTag: (tagId: number, answer: 'accept' | 'decline') => call<MediaTag>(`/api/media-tags/${tagId}/`, { answer }),
   removeTag: (tagId: number) => call<void>(`/api/media-tags/${tagId}/`, undefined, 'DELETE'),
-  reportMedia: (mediaId: number, reason: string) => call<{ detail: string }>(`/api/media/${mediaId}/report/`, { reason }),
+  reportMedia: (mediaId: number, reason: ReportReason, details: string) =>
+    call<{ detail: string }>(`/api/media/${mediaId}/report/`, { reason, details }),
   youthPeople: (youthId: number) => call<{ people: YouthPerson[] }>(`/api/auth/youth/${youthId}/people/`),
   loginLink: (userId: number) => call<{ url: string; expiresAt: number }>('/api/auth/login-links/', { userId }),
 };

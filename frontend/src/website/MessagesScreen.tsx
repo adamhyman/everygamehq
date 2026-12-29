@@ -15,8 +15,10 @@ import {
   type ConversationPage,
   type MessagePeople,
   type NewConversation,
+  type ReportReason,
 } from './api';
 import { PollCard, PollForm } from './Polls';
+import { ReportForm } from './ReportForm';
 import { Button, Card, confirm, Field, Message } from './ui';
 
 // How often an open conversation, and the list, check for new messages.
@@ -143,7 +145,9 @@ export function MessagesScreen({ user, goTo }: { user: ApiUser; goTo: (path: str
                 : 'No messages yet.'
               : last.removed
                 ? 'Message removed'
-                : `${last.sender?.id === user.id ? 'You' : last.sender?.firstName || 'Former member'}: ${last.hasPoll ? 'Poll: ' : ''}${last.text}`;
+                : last.hidden
+                  ? 'Message hidden while EveryGameHQ looks into a report'
+                  : `${last.sender?.id === user.id ? 'You' : last.sender?.firstName || 'Former member'}: ${last.hasPoll ? 'Poll: ' : ''}${last.text}`;
             return (
               <Pressable
                 key={c.id}
@@ -207,6 +211,9 @@ export function ConversationScreen({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
+  // The message being reported, and the ones you reported but chose to see anyway.
+  const [reporting, setReporting] = useState<number | null>(null);
+  const [shownAnyway, setShownAnyway] = useState<number[]>([]);
   const [showMembers, setShowMembers] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -318,15 +325,11 @@ export function ConversationScreen({
     }
   };
 
-  const report = async (m: ChatMessage) => {
-    if (!(await confirm(`Report this message from ${senderName(m)} to EveryGameHQ?`, 'Report'))) return;
-    try {
-      const res = await api.reportChatMessage(m.id, '');
-      setNote({ text: res.detail, kind: 'success' });
-      setSelected(null);
-    } catch (e) {
-      setNote({ text: errorText(e), kind: 'error' });
-    }
+  const report = async (m: ChatMessage, reason: ReportReason, details: string) => {
+    replace([await api.reportChatMessage(m.id, reason, details)]);
+    setReporting(null);
+    setSelected(null);
+    setNote({ text: "Thanks for telling us. We'll look at it, and you won't see it unless you choose to.", kind: 'success' });
   };
 
   if (!convo) {
@@ -502,8 +505,10 @@ export function ConversationScreen({
           const before = messages[i - 1];
           // A name over the first of someone's messages in a row.
           const named = showNames && !mine && (!before || before.sender?.id !== m.sender?.id || before.removed);
+          // A message you reported is only shown if you choose to.
+          const concealed = !!m.youReported && !m.removed && !m.hidden && !shownAnyway.includes(m.id);
           const canRemove = !m.removed && (mine || !!convo.runsChat);
-          const canReport = !m.removed && !mine;
+          const canReport = !m.removed && !m.hidden && !mine && !m.youReported;
           const open = selected === m.id && (canRemove || canReport);
           const role = m.sender ? roleOf.get(m.sender.id) : null;
           return (
@@ -514,7 +519,16 @@ export function ConversationScreen({
                   {role ? ` · ${role}` : ''}
                 </Text>
               )}
-              {m.poll && !m.removed ? (
+              {concealed ? (
+                <View style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: t.grid }}>
+                  <Text style={{ color: t.muted, fontStyle: 'italic' }}>
+                    You reported this message.{' '}
+                    <Text style={{ color: t.accent, fontStyle: 'normal' }} onPress={() => setShownAnyway([...shownAnyway, m.id])}>
+                      Show it
+                    </Text>
+                  </Text>
+                </View>
+              ) : m.poll && !m.removed ? (
                 <>
                   <PollCard message={m} user={user} onChanged={(changed) => replace([changed])} />
                   {(canRemove || canReport) && (
@@ -532,13 +546,15 @@ export function ConversationScreen({
                     paddingVertical: 8,
                     paddingHorizontal: 12,
                     borderRadius: 16,
-                    backgroundColor: m.removed ? 'transparent' : mine ? '#1971c2' : t.chip,
-                    borderWidth: m.removed ? 1 : 0,
+                    backgroundColor: m.removed || m.hidden ? 'transparent' : mine ? '#1971c2' : t.chip,
+                    borderWidth: m.removed || m.hidden ? 1 : 0,
                     borderColor: t.grid,
                   }}
                 >
                   {m.removed ? (
                     <Text style={{ color: t.muted, fontStyle: 'italic' }}>Message removed</Text>
+                  ) : m.hidden ? (
+                    <Text style={{ color: t.muted, fontStyle: 'italic' }}>Hidden while EveryGameHQ looks into a report</Text>
                   ) : (
                     <Text selectable style={{ color: mine ? '#fff' : t.text, fontSize: 15 }}>
                       {m.text}
@@ -550,7 +566,17 @@ export function ConversationScreen({
               {open && (
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
                   {canRemove && <Button label="Remove" kind="secondary" onPress={() => remove(m)} />}
-                  {canReport && <Button label="Report" kind="secondary" onPress={() => report(m)} />}
+                  {canReport && <Button label="Report" kind="secondary" onPress={() => setReporting(m.id)} />}
+                </View>
+              )}
+              {reporting === m.id && (
+                <View style={{ marginTop: 6, width: '100%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
+                  <ReportForm
+                    what={`this message from ${senderName(m)}`}
+                    note="You won't see it unless you choose to, and once two people report it, nobody will while EveryGameHQ looks into it."
+                    onReport={(reason, details) => report(m, reason, details)}
+                    onCancel={() => setReporting(null)}
+                  />
                 </View>
               )}
             </View>
