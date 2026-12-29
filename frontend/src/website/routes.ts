@@ -50,6 +50,8 @@ export type Route =
   | { page: 'conversation'; id: number }
   | { page: 'teamChat'; teamId: number }
   | { page: 'newMessage'; to: number | null; player: number | null }
+  // For EveryGameHQ staff: reported photos and messages.
+  | { page: 'reports' }
   | { page: 'invite'; token: string }
   // How you're told about notifications, or with youthId, one of your children.
   | { page: 'notificationSettings'; youthId: number | null }
@@ -94,6 +96,7 @@ export function routeFromPath(address: string): Route {
   }
   if ((m = path.match(/^\/account\/notifications(?:\/(\d+))?$/))) return { page: 'notificationSettings', youthId: m[1] ? Number(m[1]) : null };
   if (path === '/account/app-icon') return { page: 'appIcon' };
+  if (path === '/staff/reports') return { page: 'reports' };
   if (path === '/account/contact-center') return { page: 'contactCenter' };
   const token = path === '/invite' ? queryValue(query, 'token') : null;
   if (token) return { page: 'invite', token };

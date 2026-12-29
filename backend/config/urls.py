@@ -29,6 +29,7 @@ urlpatterns = [
     path('api/', include('nba.urls')),
     path('api/', include('outreach.urls')),
     path('api/', include('messaging.urls')),
+    path('api/', include('moderation.urls')),
     path('login/<str:token>/', login_link_page, name='login-link-page'),
     path('invite/<str:token>/', parent_invite_page, name='parent-invite-page'),
 ]

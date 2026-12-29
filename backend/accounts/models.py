@@ -172,7 +172,11 @@ class User(AbstractBaseUser, PermissionsMixin):
     deactivated_by = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     # For an account turned off to be deleted: when it's deleted for good, unless it's turned back on first.
     delete_after = models.DateTimeField(null=True, blank=True)
+    # For the Django admin, which needs a password.
     is_staff = models.BooleanField(default=False)
+    # EveryGameHQ staff, who review reported photos and messages on the Reports page (moderation/). Turned on in the
+    # admin. They log in like everyone else.
+    is_moderator = models.BooleanField('EveryGameHQ staff', default=False)
     date_joined = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
     version = models.BigIntegerField(default=0, db_index=True)
@@ -314,6 +318,8 @@ class User(AbstractBaseUser, PermissionsMixin):
             # For a youth: a new profile picture or Junior Coach request waiting for a parent.
             'photoWaiting': self.can_have_profile_photo and self.pending_photos.filter(status='pending').exists(),
             'juniorCoachWaiting': self.junior_coach_requests.filter(status='pending').exists(),
+            # EveryGameHQ staff, who see the Reports page.
+            'staff': self.is_moderator,
         }
 
     @property

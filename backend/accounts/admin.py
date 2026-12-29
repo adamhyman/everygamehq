@@ -29,7 +29,7 @@ class UserAdmin(BaseUserAdmin):
     add_form = UserAddForm
     ordering = ['last_name', 'first_name']
     list_display = ['__str__', 'type', 'roles', 'email', 'phone', 'claimed', 'created_by']
-    list_filter = ['type', 'is_player', 'is_coach', 'is_parent', 'email_verified', 'phone_verified', 'is_staff']
+    list_filter = ['type', 'is_player', 'is_coach', 'is_parent', 'email_verified', 'phone_verified', 'is_moderator', 'is_staff']
     search_fields = ['first_name', 'last_name', 'username', 'email', 'phone']
     readonly_fields = ['id', 'created_by', 'date_joined', 'last_login', 'updated_at', 'version']
     fieldsets = [
@@ -37,6 +37,7 @@ class UserAdmin(BaseUserAdmin):
         ('Roles (adults only)', {'fields': ['is_player', 'is_coach', 'is_parent']}),
         ('Contact', {'fields': ['email', 'email_verified', 'phone', 'phone_verified']}),
         ('Beta', {'fields': ['beta_features']}),
+        ('EveryGameHQ staff', {'fields': ['is_moderator'], 'description': 'Reviews reported photos and messages on the Reports page.'}),
         ('Permissions', {'fields': ['is_active', 'is_staff', 'is_superuser', 'groups', 'user_permissions']}),
         ('History', {'fields': ['created_by', 'date_joined', 'last_login', 'updated_at', 'version']}),
     ]

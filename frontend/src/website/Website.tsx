@@ -27,6 +27,8 @@ export default function Website() {
   const [route, setRoute] = useState(() => routeFromPath(currentAddress()));
   const [unread, setUnread] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
+  // For EveryGameHQ staff: how many reports are waiting.
+  const [waitingReports, setWaitingReports] = useState(0);
   // The part of the site in the header that's open, if it's one of them.
   // Links to notification settings, the Contact Center, and the app icon open the Account page.
   const view =
@@ -80,6 +82,15 @@ export default function Website() {
     api.notifications().then((res) => setUnread(res.unread), () => {});
   }, [user?.id, route]);
 
+  // The count on staff's Reports link, checked as they move around and every minute.
+  useEffect(() => {
+    if (!user?.staff) return setWaitingReports(0);
+    const check = () => void api.staffWaiting().then((res) => setWaitingReports(res.waiting), () => {});
+    check();
+    const timer = setInterval(check, 60000);
+    return () => clearInterval(timer);
+  }, [user?.id, route]);
+
   // The count on the Messages link: checked as you move around, every half a minute, and when messages are read.
   useEffect(() => {
     if (!user || !canMessage(user)) return setUnreadMessages(0);
@@ -109,6 +120,8 @@ export default function Website() {
             ? 'App icon'
             : route.page === 'contactCenter'
             ? 'Contact Center'
+            : route.page === 'reports'
+            ? 'Reports'
             : route.page === 'stopMessages'
             ? 'Stop messages'
             : view
@@ -172,6 +185,18 @@ export default function Website() {
                   {canMessage(user) && navLink('messages', unreadMessages ? `Messages (${unreadMessages})` : 'Messages')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
                   {navLink('account', 'Account')}
+                  {user.staff && (
+                    <Pressable
+                      onPress={() => goTo('/staff/reports')}
+                      accessibilityRole="link"
+                      accessibilityState={{ selected: route.page === 'reports' }}
+                      style={{ paddingVertical: 6, borderBottomWidth: 2, borderBottomColor: route.page === 'reports' ? t.accent : 'transparent' }}
+                    >
+                      <Text style={{ color: route.page === 'reports' ? t.heading : t.mutedStrong, fontWeight: '600' }}>
+                        {waitingReports ? `Reports (${waitingReports})` : 'Reports'}
+                      </Text>
+                    </Pressable>
+                  )}
                   <Button label="Log out" kind="secondary" onPress={logOut} />
                 </View>
               )}

@@ -75,6 +75,8 @@ export type ApiUser = {
   // A youth's account that's turned off, and when it'll be deleted for good (milliseconds), if it will.
   deactivated?: boolean;
   deleteAfter?: number | null;
+  // Only on your own account: EveryGameHQ staff, who see the Reports page.
+  staff?: boolean;
 };
 
 // Matches the server's User.BetaFeature. They're turned on per account in the admin.
@@ -482,6 +484,37 @@ export type ContactCenter = {
 // What an email's stop link stops: messages from name, to the email or phone in to (partly hidden).
 export type StopInfo = { name: string; to: string | null; stopped: boolean };
 
+// The Reports page, for EveryGameHQ staff (backend/moderation). People's active is whether their account is on.
+export type StaffPerson = ApiUser & { active: boolean };
+
+export type ReportedMedia = {
+  id: number;
+  kind: 'photo' | 'video';
+  caption: string;
+  // A link that shows it while it's hidden, for an hour.
+  fileUrl: string;
+  uploadedBy: StaffPerson;
+  createdAt: number;
+  deleted: boolean;
+  tagged: ApiUser[];
+  // The team page it was added to, if it was.
+  team: { id: number; name: string } | null;
+  reports: { id: number; reportedBy: StaffPerson; reason: string; createdAt: number }[];
+};
+
+// Something staff did, newest first.
+export type StaffAction = {
+  id: number;
+  action: string;
+  label: string;
+  staff: ApiUser | null;
+  person: StaffPerson | null;
+  mediaId: number | null;
+  createdAt: number;
+};
+
+export type ReportsPage = { photos: ReportedMedia[]; done: StaffAction[]; waiting: number };
+
 // Conversations between adults (backend/messaging): two people, a group, or a team's chat, whose members come from its
 // roster. Youth are never in them.
 export type ConversationKind = 'direct' | 'group' | 'team';
@@ -653,6 +686,7 @@ export const TEST_ACCOUNTS = __DEV__
   ? [
       { identifier: 'coach@everygamehq.test', label: 'Coach' },
       { identifier: 'coach2@everygamehq.test', label: 'Coach2' },
+      { identifier: 'staff@everygamehq.test', label: 'Staff' },
       { identifier: 'parent@everygamehq.test', label: 'Parent' },
       { identifier: 'grandparent@everygamehq.test', label: 'Grandparent' },
       { identifier: 'kid@everygamehq.test', label: 'Youth' },
@@ -1687,6 +1721,10 @@ export const api = {
   // No login: the page an email's stop link opens says who it's from; stopping needs a tap, since email apps open links.
   stopInfo: (token: string) => call<StopInfo>(`/api/outreach/stop/?token=${encodeURIComponent(token)}`),
   stopMessages: (token: string) => call<StopInfo>('/api/outreach/stop/', { token }),
+  staffReports: () => call<ReportsPage>('/api/staff/reports/'),
+  staffWaiting: () => call<{ waiting: number }>('/api/staff/reports/waiting/'),
+  // show: it wasn't a problem; keep: it stays removed; turnOff: it stays removed and its uploader's account is turned off.
+  reviewMedia: (mediaId: number, action: 'show' | 'keep' | 'turnOff') => call<ReportsPage>(`/api/staff/media/${mediaId}/`, { action }),
   conversations: () => call<{ conversations: Conversation[] }>('/api/conversations/'),
   unreadMessages: () => call<{ unread: number }>('/api/conversations/unread/'),
   startConversation: (start: NewConversation) => call<Conversation>('/api/conversations/', start),

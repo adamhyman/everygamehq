@@ -17,12 +17,13 @@ from teams.models import Team, TeamMember, TeamStaff
 # player isn't linked to anyone. Grandparent is the youth's grandparent, managing them like a parent. Parent2 is only Youth2's parent, with no coach. CoachMS is a
 # coach with the multi-sport beta, and no players yet. ParentMS is YouthMS's and YouthMS2's parent, and all three have the
 # multi-sport beta.
-# Coach2 is a second coach, with no team or players yet.
+# Coach2 is a second coach, with no team or players yet. Staff is EveryGameHQ staff, who sees the Reports page.
 # JuniorCoach is a youth of 16 who is a Junior Coach, with Parent as their parent. Each is named after their username, with the last name Test.
 # Their email is the key, lowercased, at the test domain. The adults have dates of birth, so their public pages show.
 ACCOUNTS = [
     {'key': 'coach', 'first_name': 'Coach', 'last_name': 'Test', 'username': 'coach', 'is_coach': True, 'birth_date': date(1985, 4, 12)},
     {'key': 'coach2', 'first_name': 'Coach2', 'last_name': 'Test', 'username': 'coach2', 'is_coach': True, 'birth_date': date(1982, 7, 27)},
+    {'key': 'staff', 'first_name': 'Staff', 'last_name': 'Test', 'username': 'staff', 'is_moderator': True, 'birth_date': date(1990, 1, 15)},
     {'key': 'parent', 'first_name': 'Parent', 'last_name': 'Test', 'username': 'parent', 'is_parent': True, 'birth_date': date(1984, 8, 3)},
     {'key': 'grandparent', 'first_name': 'Grandparent', 'last_name': 'Test', 'username': 'grandparent',
      'is_parent': True, 'birth_date': date(1958, 2, 21)},

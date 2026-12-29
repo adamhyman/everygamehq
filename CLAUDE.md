@@ -16,7 +16,7 @@ Backend (uses `uv`, Python 3.15):
 cd backend
 uv run manage.py migrate
 uv run manage.py seed_test_users         # dev-only accounts that log in with code 000000: a linked coach, parent,
-                                         # grandparent, youth, and player (usernames match)
+                                         # grandparent, youth, player, and EveryGameHQ staff (usernames match)
 uv run manage.py runserver 0.0.0.0:8000
 uv run manage.py test                    # all tests
 uv run manage.py test accounts.tests.UsernameTests.test_taken_whatever_the_case   # one test
@@ -76,6 +76,10 @@ Coaches send messages, and invites to their events, to the families of the playe
 ### Conversations (`backend/messaging`)
 
 Messages between adults: coaches, parents and guardians, and adult players. Youth are never in them; their parents and guardians get everything. Anyone can start a conversation with any adult unless that person blocked them (`Block`, which only stops one-to-one messages and being added to groups). A conversation is two people (one per pair), a group whose members are saved when it starts (like a coach messaging all of a child's parents and guardians; guardians added later aren't added), or a team's chat, whose members `messaging/members.py` works out from the team each time: its coaches and manager, adult players, parents and guardians of youth players, the admins of the organization it plays for or whose league it's in, and that league's own admins (admins see it in their list once they've opened it). A team's coaches and manager and those admins can let only themselves post, and remove anyone's message there; an archived team's chat is read-only. `Member` rows are who's in a two-person or group conversation; for team chats they only keep what someone has read and whether they muted it. Removed messages keep their text, for reports. Whoever runs a team asks polls in its chat (`messaging/polls.py`): one answer per player on the team, given by an adult player or any of a youth's parents and guardians, and everyone sees who answered what and who answered for each. Messages removed, or whose polls change, get `changed_at`, so open conversations pick them up with `?since=`. Messages aren't `Notification`s or synced: clients ask for new ones with `?after=`, and `messaging/news.py` pushes and emails them through `notify.deliver` in the "Messages" category (one email, and one daily summary line, for each conversation until it's read). A deleted account's messages stay, without a sender.
+
+### Reports and EveryGameHQ staff (`backend/moderation`)
+
+EveryGameHQ staff are ordinary accounts with `User.is_moderator` turned on in the Django admin (unlike `is_staff`, which is for the Django admin and needs a password); they log in like anyone else and get a Reports page (`/staff/reports`, `ReportsScreen.tsx`), and every other account gets a 404 from `/api/staff/`. A reported photo or video is hidden from everyone until staff show it again or keep it removed, which answers all its open reports; staff open hidden files with signed links that expire in an hour. Turning off an account from there is the "turned off by EveryGameHQ" state (no `deactivated_at`), so logging in doesn't turn it back on. Everything staff do is kept as a `StaffAction`.
 
 ### Photos and videos (`backend/gallery`)
 

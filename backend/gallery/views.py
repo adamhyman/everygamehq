@@ -298,8 +298,13 @@ def media_item(request, media_id):
 @permission_classes([AllowAny])
 def media_file(request, media_id):
     """The file itself. Anyone can see it unless it's deleted or hidden after a report. From cloud storage this
-    redirects to a link that expires in an hour, so a deleted file's old links stop working."""
-    found = Media.objects.filter(pk=media_id, deleted=False, hidden=False).first()
+    redirects to a link that expires in an hour, so a deleted file's old links stop working. ?staff= is a link from
+    the Reports page (moderation/views.py), which opens it while it's hidden."""
+    from moderation.views import staff_can_open
+
+    found = Media.objects.filter(pk=media_id, deleted=False).first()
+    if found is not None and found.hidden and not staff_can_open(request.query_params.get('staff') or '', found.pk):
+        found = None
     if found is None:
         return error('No such photo or video.', status.HTTP_404_NOT_FOUND)
     try:

@@ -74,6 +74,12 @@ export function HomeScreen({
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>
         {user.firstName ? `Hi, ${user.firstName}` : 'Welcome'}
       </Text>
+      {user.staff && (
+        <Card title="Reports">
+          <Text style={{ color: t.mutedStrong, marginBottom: 12 }}>Reported photos, videos, and messages waiting for EveryGameHQ staff.</Text>
+          <Button label="Open Reports" onPress={() => goTo('/staff/reports')} />
+        </Card>
+      )}
       <NeedsYou user={user} unread={unread} onUnreadChanged={onUnreadChanged} seeAll={() => open('notifications')} />
       <PlayerCards user={user} goTo={goTo} />
       {hasRole(user, 'coach') && <CoachingDay goTo={goTo} />}

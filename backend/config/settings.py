@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'nba',
     'outreach',
     'messaging',
+    'moderation',
 ]
 
 MIDDLEWARE = [
