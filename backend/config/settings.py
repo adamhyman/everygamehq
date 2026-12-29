@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     'leagues',
     'teams',
     'nba',
+    'outreach',
 ]
 
 MIDDLEWARE = [
@@ -243,6 +244,9 @@ LOGIN_CODE_RATE = None if TESTING else os.environ.get('LOGIN_CODE_RATE', '20/hou
 # The parents and coaches website (the Expo app's web build), e.g. https://shot-tracker-web.onrender.com.
 # Invite pages link to it, and it may call the API from the browser.
 WEB_APP_URL = os.environ.get('WEB_APP_URL', 'http://localhost:8081' if DEBUG else '').rstrip('/')
+# This API's own address, e.g. https://api.everygamehq.com, for links in emails that the API answers itself, like the
+# one-click unsubscribe that Gmail and Yahoo show for messages from coaches. Without it there's no such link.
+API_URL = os.environ.get('API_URL', 'http://localhost:8000' if DEBUG else '').rstrip('/')
 
 # The website calls the API from another address. It sends a token header, not cookies.
 CORS_URLS_REGEX = r'^/api/.*$'

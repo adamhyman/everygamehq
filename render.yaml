@@ -71,6 +71,9 @@ services:
       # The parents and coaches website below. Change it if Render gives the site a different address.
       - key: WEB_APP_URL
         value: https://www.everygamehq.com
+      # This API's own address, for the one-click unsubscribe in emails of messages from coaches.
+      - key: API_URL
+        value: https://api.everygamehq.com
 
   # Sends the texts held until people's silent hours end, and the daily summary emails, every 10 minutes
   # (accounts/notify.py). Cron jobs aren't free: the smallest plan costs about $1 a month at this size.

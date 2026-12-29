@@ -11,11 +11,12 @@ from django.core.mail.backends.base import BaseEmailBackend
 from django.core.mail.backends.console import EmailBackend as BaseConsoleBackend
 
 
-def send(subject, body, to, email_type, triggered_by=None, secret=None):
+def send(subject, body, to, email_type, triggered_by=None, secret=None, headers=None):
     """Sends a plain text email to one address. email_type is a SentEmail.Type; triggered_by is the user whose
     action sent it, or None for the system. Both are saved with the email, not sent with it. secret is a part of
-    the body, like a login code, that the saved copy hides outside of development."""
-    message = EmailMessage(subject, body, None, [to])
+    the body, like a login code, that the saved copy hides outside of development. headers are extra email headers,
+    like List-Unsubscribe."""
+    message = EmailMessage(subject, body, None, [to], headers=headers)
     message.email_type = email_type
     message.triggered_by = triggered_by
     message.secret = secret

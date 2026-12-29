@@ -80,6 +80,8 @@ export default function Website() {
             ? 'Notification settings'
             : route.page === 'appIcon'
             ? 'App icon'
+            : route.page === 'stopMessages'
+            ? 'Stop messages'
             : view
             ? SECTION_TITLES[view]
             : null;

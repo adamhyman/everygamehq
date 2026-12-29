@@ -104,6 +104,12 @@ function PrivacyPolicy() {
       </Li>
       <Li>To keep the service secure, prevent abuse, and fix problems.</Li>
       <Li>To answer your questions and requests.</Li>
+      <Li>
+        To let coaches and organizations send messages and invites to their events to the families of players they
+        coached in the last year, on a team or at an event. They see the names of the players and family members who
+        get them, never their email addresses or phone numbers. Anyone can stop messages from a coach or organization at
+        any time.
+      </Li>
       <P>We don't use your information for advertising, and we don't send marketing text messages.</P>
 
       <H2>Text messages (SMS)</H2>

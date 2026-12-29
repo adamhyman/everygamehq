@@ -122,3 +122,25 @@ class CoachingTests(TestCase):
         self.coach.save()
         self.assertEqual((active_players(self.coach), coached_players(self.coach)), (set(), set()))
         self.assertEqual(active_coaches([self.kid.id]), set())
+
+    def test_organizations_coached_players_on_their_teams_leagues_and_events(self):
+        from leagues.models import League
+        from organizations.models import Organization
+
+        from .coaching import org_coached_players
+
+        club = Organization.objects.create(name='Westside Hoops')
+        travel = coach_team(self.coach, self.kid)
+        travel.organization = club
+        travel.save()
+        rec = User.objects.create(email='rec@example.com', type=User.Type.YOUTH)
+        league_team = Team.objects.create(name='Rec 10U', league=League.objects.create(organization=club, slug='rec', name='Rec'))
+        TeamMember.objects.create(team=league_team, player=rec)
+        camper = User.objects.create(email='camper@example.com', type=User.Type.YOUTH)
+        went_to_event(self.coach, camper, days_ago=100, organization=club)
+        # The league's team counts once it's announced.
+        self.assertEqual(org_coached_players(club), {self.kid.id, camper.id})
+        league_team.announced_at = timezone.now()
+        league_team.save()
+        self.assertEqual(org_coached_players(club), {self.kid.id, camper.id, rec.id})
+        self.assertEqual(org_coached_players(Organization.objects.create(name='Other')), set())

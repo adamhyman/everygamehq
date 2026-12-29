@@ -4,7 +4,9 @@ A coach is a player's active coach while they coach a team the player is on, and
 theirs the player went to. Active coaches see and record the player's stats and can tag them in photos.
 
 A coach has coached a player if they coached them on a team, or the player went to one of their events, in the last
-year. Coaches can invite players they've coached to their own teams."""
+year. Coaches can invite players they've coached to their own teams, and send their families messages and event
+invites (outreach). An organization has coached the players on its teams and its leagues' teams, and at its events, in
+the last year."""
 
 from datetime import timedelta
 
@@ -87,4 +89,17 @@ def coached_players(coach):
         ids |= set(members.values_list('player_id', flat=True))
     ids |= went_to(started_within(CoachEvent.objects.filter(CoachEvent.worked_by(coach)), COACHED_DAYS))
     ids.discard(coach.pk)
+    return ids
+
+
+def org_coached_players(organization):
+    """Ids of the players an organization has coached in the last year: on its teams, its leagues' announced teams,
+    or at its events."""
+    since = timezone.now() - timedelta(days=COACHED_DAYS)
+    teams = Q(team__organization=organization) | Q(team__league__organization=organization, team__announced_at__isnull=False)
+    members = TeamMember.objects.filter(teams).filter(Q(left_at__isnull=True) | Q(left_at__gt=since)).exclude(
+        team__archived_at__lte=since
+    )
+    ids = set(members.values_list('player_id', flat=True))
+    ids |= went_to(started_within(CoachEvent.objects.filter(organization=organization), COACHED_DAYS))
     return ids

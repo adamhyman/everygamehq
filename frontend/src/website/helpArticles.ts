@@ -223,6 +223,33 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ],
   },
   {
+    slug: 'message-families',
+    title: 'Message families and invite them to events',
+    summary: 'Send news and event invites to the families of players you\'ve coached in the last year.',
+    for: ['coaches'],
+    body: [
+      { p: 'Messages go to the families of players you coached in the last year, on one of your teams or at one of your events. A youth\'s parents and guardians get them, never the youth; adult players get their own. Each person gets one, however many of their children you coached.' },
+      { h: 'Send a message' },
+      {
+        steps: [
+          'Go to **Teams**.',
+          'Under **Message families**, choose **Write a message**. **See who** lists everyone it goes to.',
+          'Write a subject and your message, and choose **Send**.',
+        ],
+      },
+      { h: 'Invite families to an event' },
+      {
+        steps: [
+          'Open the event\'s page.',
+          'Choose **Invite past players**, add a note if you like, and choose **Send invites**.',
+        ],
+      },
+      { p: 'Families who are already signed up, or already invited, aren\'t invited again. Each invite links to the event\'s page, where they sign up.' },
+      { tip: 'An organization\'s admins send messages from the organization, to its players, from **Message families** on its manage page. Its events\' invites come from the organization too.' },
+      { p: 'Families can stop your messages at any time, from the message or from the link in its email.' },
+    ],
+  },
+  {
     slug: 'coach-availability',
     title: 'Set your coaching hours, locations, and days off',
     summary: 'Tell families where and when you coach. Change single days when plans change.',
@@ -441,6 +468,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
           'A youth player\'s requests, such as to become a Junior Coach, which their parent answers.',
         ],
       },
+      { p: 'Coaches and organizations that coached you or your child in the last year can send messages and invites to their events. To stop one, choose **Stop messages** on a message, or use the link in its email. To start them again, go to your notification settings.' },
       { tip: 'Parents get and answer their children\'s notifications.' },
       { h: 'Emails and texts' },
       {

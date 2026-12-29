@@ -29,6 +29,7 @@ import { RunEventDetails } from './EventList';
 import { GroupPhoto } from './ProfilePhoto';
 import { showAddress } from './routes';
 import { AddressField, Button, Card, Choice, confirm, Field, Message, NameLink, TimeZoneField } from './ui';
+import { MessageFamilies } from './Outreach';
 
 const SPORT_OPTIONS = (Object.keys(SPORTS) as Sport[]).map((key) => ({ key, label: SPORTS[key].name }));
 
@@ -488,6 +489,7 @@ export function OrganizationManageScreen({ orgKey, user, goTo }: { orgKey: numbe
       <Locations org={org} locations={locations} onChanged={loadLocations} />
       <Events org={org} locations={locations} goTo={goTo} />
       <Teams org={org} onChanged={setOrg} goTo={goTo} />
+      <MessageFamilies organization={org} />
     </View>
   );
 }

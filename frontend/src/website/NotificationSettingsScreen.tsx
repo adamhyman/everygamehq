@@ -19,6 +19,7 @@ import { parseTime, timeLabel } from './CoachScheduleScreen';
 import { SECTION_PATHS } from './routes';
 import { zoneName } from './timezones';
 import { Card, Checkbox, Choice, Message } from './ui';
+import { BlockedSenders } from './Outreach';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -188,6 +189,7 @@ export function NotificationSettingsScreen({
           </>
         )}
       </Card>
+      {yours && <BlockedSenders />}
     </View>
   );
 }

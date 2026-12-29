@@ -102,6 +102,12 @@ CATEGORIES = (
         }),
     ),
     Category(
+        'coach_messages', 'Messages from coaches',
+        'Messages and event invites from coaches and organizations whose teams or events you or your children were '
+        'part of in the last year. You can stop any one of them.',
+        NOW, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}),
+    ),
+    Category(
         'photos', 'Team photos', "Photos and videos added to your teams' pages, and answers about the ones you added.",
         OFF, frozenset({K.TEAM_MEDIA_SUBMITTED, K.TEAM_MEDIA_ANSWERED}),
     ),
@@ -264,11 +270,11 @@ def settings_note(category, what='emails'):
 
 def deliver(user, category, *, subject, body, line, link=None, text=None, path=None, alert=None, starts_at=None,
             notification=None,
-            email=True, email_type=SentEmail.Type.NOTIFICATION):
+            email=True, email_type=SentEmail.Type.NOTIFICATION, headers=None):
     """Emails this person about something, now or in their daily summary, pushes it to their phones, and texts them,
     now or once their silent hours end, as they chose for its category. subject and body are the email, line how the
     summary and the push say it, and link its page (path on the website, which the push opens). alert: what the push
-    says instead, if not line. text is the text, for news that's texted, and starts_at when the event it's about starts. email: False when it's emailed some other way.
+    says instead, if not line. text is the text, for news that's texted, and starts_at when the event it's about starts. email: False when it's emailed some other way. headers: extra headers for the email sent right away.
     Nothing goes to an email or phone they haven't verified. Sending failures are logged, and saved with the sent emails
     and texts."""
     if not user.is_active:
@@ -286,7 +292,7 @@ def deliver(user, category, *, subject, body, line, link=None, text=None, path=N
     if email and user.email and user.email_verified and choice != OFF:
         if choice == NOW:
             try:
-                send(subject, body, user.email, email_type)
+                send(subject, body, user.email, email_type, headers=headers)
             except Exception:
                 logger.exception('Email to %s failed', user.email)
         else:
@@ -350,10 +356,18 @@ def send_notifications(ids):
                 continue
             line, path = said
             link = page(path)
-            parts = [line] + ([f'See it on EveryGameHQ: {link}'] if link else []) + [settings_note(category)]
+            headers = None
+            if n.coach_message_id:
+                from outreach.views import email_parts, unsubscribe_headers
+
+                parts = email_parts(n, line, link)
+                headers = unsubscribe_headers(n)
+            else:
+                parts = [line] + ([f'See it on EveryGameHQ: {link}'] if link else [])
+            subject = n.coach_message.subject if n.coach_message_id and n.coach_message.subject else line
             deliver(
-                user, category, subject=line, body='\n\n'.join(parts), line=line, link=link, path=path, notification=n,
-                email=bool(emailed),
+                user, category, subject=subject, body='\n\n'.join([*parts, settings_note(category)]), line=line,
+                link=link, path=path, notification=n, email=bool(emailed), headers=headers,
             )
         except Exception:
             logger.exception('Sending notification %s failed', n.pk)
@@ -469,6 +483,10 @@ def describe(n):
     def accepted(status):
         return 'accepted' if status == 'accepted' else 'turned down'
 
+    if m := n.coach_message:
+        if m.event_id:
+            return f'{m.from_name()} invited you to {m.event.title} on {_day(m.event.date)}.', m.event.page_path()
+        return f'{m.from_name()}: {m.subject}', inbox
     if g := j['guardianRequest']:
         if n.kind == K.GUARDIAN_REQUEST:
             return f'{_name(g["player"])} asked you to be their parent or guardian on EveryGameHQ.', inbox

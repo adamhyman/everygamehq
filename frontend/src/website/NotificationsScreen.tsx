@@ -21,7 +21,7 @@ import {
   type AppNotification,
   type TeamNotice,
 } from './api';
-import { howEarly, timeLabel, timeRange } from './CoachScheduleScreen';
+import { howEarly, longDate, timeLabel, timeRange } from './CoachScheduleScreen';
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
 import { useOpenPage } from './routes';
@@ -198,6 +198,39 @@ function Item({
       <Button label={no} kind="secondary" onPress={() => act(onNo)} disabled={busy} />
     </View>
   );
+
+  const m = n.coachMessage;
+  if (m) {
+    const sender = m.from.organization ? { organizationId: m.from.organization.id } : { coachId: m.from.coach!.id };
+    const stop = async () => {
+      if (await confirm(`Stop getting messages and event invites from ${m.from.name}? You can start them again from your notification settings.`, 'Stop'))
+        act(() => api.blockSender(sender));
+    };
+    return (
+      <>
+        {m.event ? (
+          <Text style={body}>
+            <Bold>{m.from.name}</Bold> invited you to <Bold>{m.event.title}</Bold>: {longDate(m.event.date)},{' '}
+            {timeRange(m.event.date, m.event.start, m.event.end)}
+            {zoneNote(m.event.timezone)}, at {m.event.locationName}.
+          </Text>
+        ) : (
+          <Text style={body}>
+            <Bold>{m.from.name}</Bold>: {m.subject}
+          </Text>
+        )}
+        {!!m.text && <Text style={[body, { color: t.mutedStrong }]}>{m.text}</Text>}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {m.event && <Button label="See it and sign up" onPress={() => openPage(m.event!.path)} />}
+          {m.stopped ? (
+            <Text style={{ color: t.muted, alignSelf: 'center' }}>You stopped messages from {m.from.name}.</Text>
+          ) : (
+            <Button label={`Stop messages from ${m.from.name}`} kind="secondary" onPress={stop} disabled={busy} />
+          )}
+        </View>
+      </>
+    );
+  }
 
   const g = n.guardianRequest;
   if (g && n.kind === 'guardian_request') {

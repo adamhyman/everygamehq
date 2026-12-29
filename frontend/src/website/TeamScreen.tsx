@@ -15,6 +15,7 @@ import { useTheme } from '../theme';
 import { AuthScreen } from './AuthScreen';
 import { LeaguesYouRun } from './LeagueScreen';
 import { OrganizationsYouRun } from './OrganizationManageScreen';
+import { MessageFamilies } from './Outreach';
 import { Avatar, GroupPhoto } from './ProfilePhoto';
 import { TeamPhotos } from './TeamPhotos';
 import { TeamSchedule } from './TeamSchedule';
@@ -471,6 +472,7 @@ export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string
       <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Teams</Text>
       <OrganizationsYouRun user={user} goTo={goTo} />
       <LeaguesYouRun user={user} goTo={goTo} />
+      {hasRole(user, 'coach') && <MessageFamilies />}
       {hasRole(user, 'coach') && !user.juniorCoach && (
         <Card title="Your own team">
           {making ? (

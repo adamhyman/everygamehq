@@ -509,6 +509,10 @@ class Notification(models.Model):
         ORGANIZATION_STAFF = 'organization_staff', "Added to an organization's staff"
         # To a coach an organization's admin put on one of its events, to run it or help.
         ORGANIZATION_EVENT_COACHING = 'organization_event_coaching', "Working an organization's event"
+        # To the families of players a coach or organization coached in the last year: a message from them, or an
+        # invite to one of their events. coach_message is what they sent.
+        COACH_MESSAGE = 'coach_message', 'Message from a coach'
+        EVENT_INVITE = 'event_invite', 'Invite to an event'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -545,6 +549,7 @@ class Notification(models.Model):
     canceled_signup = models.ForeignKey('scheduling.CanceledSignup', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     event_ask = models.ForeignKey('EventAsk', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    coach_message = models.ForeignKey('outreach.CoachMessage', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -584,6 +589,9 @@ class Notification(models.Model):
             'canceledSignup': self.canceled_signup.to_json(self.user) if self.canceled_signup else None,
             'eventAsk': self.event_ask.to_json() if self.event_ask else None,
             'organizationStaff': self.organization_staff_json() if self.kind == self.Kind.ORGANIZATION_STAFF else None,
+            # stopped: whether they stopped messages from whoever sent it since.
+            'coachMessage': self.coach_message.to_json() | {'stopped': self.coach_message.stopped_by(self.user)}
+            if self.coach_message else None,
         }
 
     def organization_staff_json(self):

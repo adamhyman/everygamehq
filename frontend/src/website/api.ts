@@ -344,6 +344,8 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // canceled, put back on, or changed when or where it is.
 // organization_staff: an organization's admin added you to its staff.
 // organization_event_coaching: an organization's admin put you on one of its events, to run it or help.
+// coach_message, event_invite: a coach or organization that coached you or your child in the last year sent a message,
+// or invited you to one of their events.
 // Today's NBA games on NBA Live (backend/nba/scores.py): the NBA's day, which starts at 6 AM Eastern.
 export type NbaGameStatus = 'live' | 'upcoming' | 'final' | 'other';
 // id is Highlightly's, which the app's own copies of the logos go by (nbaLogos.ts).
@@ -398,7 +400,9 @@ export type AppNotification = {
     | 'event_ask'
     | 'event_ask_answered'
     | 'organization_staff'
-    | 'organization_event_coaching';
+    | 'organization_event_coaching'
+    | 'coach_message'
+    | 'event_invite';
   read: boolean;
   createdAt: number;
   mediaTag: MediaTag | null;
@@ -422,7 +426,33 @@ export type AppNotification = {
   eventAsk: EventAsk | null;
   // role is what you are there now: null once you're off its staff.
   organizationStaff: { organization: OrganizationRef; addedBy: ApiUser | null; role: OrganizationRole | null } | null;
+  coachMessage: CoachMessage | null;
 };
+
+// Who a message is from: a coach, or an organization (sent by one of its admins).
+export type MessageSender = { name: string; coach: ApiUser | null; organization: OrganizationRef | null };
+
+// A message, or an invite to an event (event set, subject empty, text optional), from a coach or organization to the
+// families of players they coached in the last year.
+export type CoachMessage = {
+  id: number;
+  // On a notification: whether you stopped messages from whoever sent it since.
+  stopped?: boolean;
+  subject: string;
+  text: string;
+  from: MessageSender;
+  event: CoachEventNotice | null;
+  // How many people got it.
+  sentTo: number;
+  createdAt: number;
+};
+
+// Who a message or invite would go to: each player coached in the last year, and who gets it for them (a youth's
+// parents and guardians, or an adult player themselves). An empty to means nobody gets it for that player.
+export type Audience = { players: { player: ApiUser; to: string[] }[]; recipients: number };
+
+// A coach or organization you stopped messages from.
+export type BlockedSender = { id: number; name: string; coach: ApiUser | null; organization: OrganizationRef | null };
 
 // A youth asking a parent to RSVP answer for a team event, or to sign them up for a coach's event. over: the event
 // was canceled or happened before anyone answered. answered: a parent answered on the event's page instead.
@@ -1524,6 +1554,20 @@ export const api = {
   profilePage: (role: PageRole, username: string) => call<ProfilePage>(`/api/people/${role}/${encodeURIComponent(username)}/`),
   // A player under 19 asks someone, by username, to be their parent or guardian; they answer on Notifications.
   guardianRequests: () => call<{ requests: GuardianRequest[] }>('/api/guardian-requests/'),
+  // Messages and event invites to the families of players coached in the last year: as a coach, or with an
+  // organizationId, as that organization (its admins only). An invite's organization is its event's.
+  audience: (to: { organizationId?: number; eventId?: number }) =>
+    call<Audience>(`/api/outreach/audience/?${to.eventId ? `eventId=${to.eventId}` : to.organizationId ? `organizationId=${to.organizationId}` : ''}`),
+  sentMessages: (organizationId?: number) =>
+    call<{ messages: CoachMessage[] }>(`/api/outreach/messages/${organizationId ? `?organizationId=${organizationId}` : ''}`),
+  sendMessage: (message: { organizationId?: number; subject: string; text: string } | { eventId: number; text: string }) =>
+    call<CoachMessage>('/api/outreach/messages/', message),
+  blockedSenders: () => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/'),
+  blockSender: (sender: { coachId: number } | { organizationId: number }) => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/', sender),
+  unblockSender: (id: number) => call<{ blocked: BlockedSender[] }>(`/api/outreach/blocked/${id}/`, undefined, 'DELETE'),
+  // No login: the page an email's stop link opens says who it's from; stopping needs a tap, since email apps open links.
+  stopInfo: (token: string) => call<{ name: string; stopped: boolean }>(`/api/outreach/stop/?token=${encodeURIComponent(token)}`),
+  stopMessages: (token: string) => call<{ name: string; stopped: boolean }>('/api/outreach/stop/', { token }),
   requestGuardian: (username: string, relationship: Relationship) =>
     call<GuardianRequest>('/api/guardian-requests/', { username, relationship }),
   answerGuardianRequest: (id: number, answer: 'accept' | 'deny') =>

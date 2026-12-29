@@ -48,7 +48,9 @@ export type Route =
   // Choosing the app's icon, in the phone app.
   | { page: 'appIcon' }
   // Sign-up, maybe with the account type picked.
-  | { page: 'signup'; role: Role | null };
+  | { page: 'signup'; role: Role | null }
+  // Stopping messages from a coach or organization, from the link in a message's email. No login needed.
+  | { page: 'stopMessages'; token: string };
 
 // One value from a query string like "token=abc&as=parent".
 function queryValue(query: string, name: string) {
@@ -79,6 +81,8 @@ export function routeFromPath(address: string): Route {
   if (path === '/account/app-icon') return { page: 'appIcon' };
   const token = path === '/invite' ? queryValue(query, 'token') : null;
   if (token) return { page: 'invite', token };
+  const stopToken = path === '/stop-messages' ? queryValue(query, 'token') : null;
+  if (stopToken) return { page: 'stopMessages', token: stopToken };
   if (path === '/signup') {
     const role = queryValue(query, 'as');
     return { page: 'signup', role: role === 'player' || role === 'parent' || role === 'coach' ? role : null };

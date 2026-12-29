@@ -17,6 +17,7 @@ import { NotificationSettingsScreen } from './NotificationSettingsScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { OrganizationManageScreen } from './OrganizationManageScreen';
 import { OrganizationScreen } from './OrganizationScreen';
+import { StopMessagesScreen } from './Outreach';
 import { PersonScreen } from './PersonScreen';
 import { PhotosScreen } from './PhotosScreen';
 import { PracticeScreen } from './PracticeScreen';
@@ -48,6 +49,7 @@ export function Page({
 }) {
   if (route.page === 'legal') return <LegalScreen page={route.legal} />;
   if (route.page === 'help') return <HelpScreen slug={route.slug} goTo={goTo} />;
+  if (route.page === 'stopMessages') return <StopMessagesScreen token={route.token} />;
   if (!ready) return <ActivityIndicator size="large" style={{ marginTop: 48 }} />;
   if (route.page === 'person')
     return (
