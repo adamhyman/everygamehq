@@ -9,6 +9,7 @@ import { api, restoreSession, saveToken, whenSignedOut, type ApiUser } from './a
 import { HELP_PATH, helpTitle } from './HelpScreen';
 import { type Section } from './HomeScreen';
 import { APP_NAME, BRAND_NAME, LEGAL_PATHS } from './LegalScreen';
+import { canMessage, onMessagesRead } from './MessagesScreen';
 import { Page } from './Page';
 import { GoToContext, routeFromPath, SECTION_PATHS, SECTION_TITLES } from './routes';
 import { hasSchedule } from './ScheduleScreen';
@@ -25,6 +26,7 @@ export default function Website() {
   const [ready, setReady] = useState(false);
   const [route, setRoute] = useState(() => routeFromPath(currentAddress()));
   const [unread, setUnread] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   // The part of the site in the header that's open, if it's one of them.
   // Links to notification settings, the Contact Center, and the app icon open the Account page.
   const view =
@@ -32,7 +34,9 @@ export default function Website() {
       ? route.section
       : route.page === 'notificationSettings' || route.page === 'contactCenter' || route.page === 'appIcon'
         ? 'account'
-        : null;
+        : route.page === 'conversation' || route.page === 'teamChat' || route.page === 'newMessage'
+          ? 'messages'
+          : null;
 
   // Each page has its own address, so it can be linked to and the back button works.
   useEffect(() => {
@@ -72,6 +76,21 @@ export default function Website() {
   useEffect(() => {
     if (!user) return;
     api.notifications().then((res) => setUnread(res.unread), () => {});
+  }, [user?.id, route]);
+
+  // The count on the Messages link: checked as you move around, every half a minute, and when messages are read.
+  useEffect(() => {
+    if (!user || !canMessage(user)) return setUnreadMessages(0);
+    const check = () => {
+      if (document.visibilityState !== 'hidden') api.unreadMessages().then((res) => setUnreadMessages(res.unread), () => {});
+    };
+    check();
+    const timer = setInterval(check, 30000);
+    const stop = onMessagesRead(check);
+    return () => {
+      clearInterval(timer);
+      stop();
+    };
   }, [user?.id, route]);
 
   useEffect(() => {
@@ -149,6 +168,7 @@ export default function Website() {
                   {navLink('teams', 'Teams')}
                   {navLink('practice', 'Practice')}
                   {hasSchedule(user) && navLink('schedule', 'Calendar')}
+                  {canMessage(user) && navLink('messages', unreadMessages ? `Messages (${unreadMessages})` : 'Messages')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
                   {navLink('account', 'Account')}
                   <Button label="Log out" kind="secondary" onPress={logOut} />

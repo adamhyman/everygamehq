@@ -252,6 +252,41 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ],
   },
   {
+    slug: 'messages',
+    title: 'Messages and team chats',
+    summary: 'Message coaches, parents, and players, start a group, and talk with your team.',
+    for: EVERYONE,
+    body: [
+      { p: 'Adults on EveryGameHQ can message each other: coaches, parents and guardians, and adult players. Players under 18 can\'t be messaged; their parents and guardians get messages for them.' },
+      { h: 'Send a message' },
+      {
+        steps: [
+          'Go to **Messages** and choose **New message**.',
+          'Choose people from your teams, or type a name or username under **Find someone**.',
+          'Write your message and choose **Send**. If you chose more than one person, give the group a name if you like, and choose **Start the group**.',
+        ],
+      },
+      { p: 'You can also choose **Message** on someone\'s coach or player page.' },
+      { h: 'Message all of a player\'s parents' },
+      { p: 'Under **Message a player\'s parents and guardians** on **New message**, choose the player. This starts a group with all of their parents and guardians, so everyone reads the same thing. Anyone added as their parent or guardian later isn\'t added to it, but anyone in a group can add people to it.' },
+      { h: 'Team chats' },
+      { p: 'Every team has a chat for its coaches and team manager, its adult players, and the parents and guardians of its players. People join and leave it as they join and leave the team. Open it from **Messages**, or choose **Team chat** on the team\'s page. The admins of the organization the team plays for can read it and post in it too.' },
+      { p: 'Coaches can choose **Only coaches post**, so the chat is for announcements; everyone else can still read it. Coaches can also remove messages in their team\'s chat.' },
+      { h: 'Mute, remove, report, and block' },
+      {
+        list: [
+          'To stop hearing about new messages in a conversation, open it and choose **Mute**.',
+          'To remove a message you sent, tap it and choose **Remove**. Everyone sees that a message was removed.',
+          'To report a message to EveryGameHQ, tap it and choose **Report**.',
+          'To stop someone messaging you, open your conversation with them and choose **Block**. They can\'t message you one to one or add you to groups, and they aren\'t told.',
+          'To leave a group, open it and choose **Leave**.',
+        ],
+      },
+      { h: 'Hearing about new messages' },
+      { p: 'New messages show a number next to **Messages**. They\'re also sent to your phone if you have the app, and you get one email a day at 6:00 PM about conversations with new messages. To change that, go to **Account**, open **Notifications**, and find **Messages**.' },
+    ],
+  },
+  {
     slug: 'coach-availability',
     title: 'Set your coaching hours, locations, and days off',
     summary: 'Tell families where and when you coach. Change single days when plans change.',

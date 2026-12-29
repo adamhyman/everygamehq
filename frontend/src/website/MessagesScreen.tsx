@@ -1,0 +1,703 @@
+// Messages: conversations between adults, groups, and team chats (backend/messaging). New messages are checked for
+// every few seconds while a conversation is open, and less often on the list.
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
+
+import { useTheme } from '../theme';
+import {
+  api,
+  ApiError,
+  fullName,
+  type ApiUser,
+  type ChatMessage,
+  type Conversation,
+  type ConversationPage,
+  type MessagePeople,
+  type NewConversation,
+} from './api';
+import { Button, Card, confirm, Field, Message } from './ui';
+
+// How often an open conversation, and the list, check for new messages.
+const CONVERSATION_EVERY = 4000;
+const LIST_EVERY = 15000;
+
+// Only adults have messages: a youth's parents and guardians get them for them.
+export const canMessage = (user: ApiUser) => user.type === 'adult';
+
+const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
+
+// Told when messages are read here, so the unread count in the header or tab can be checked again.
+const readListeners = new Set<() => void>();
+export function onMessagesRead(listener: () => void) {
+  readListeners.add(listener);
+  return () => void readListeners.delete(listener);
+}
+const tellRead = () => readListeners.forEach((listener) => listener());
+
+// Runs work every so often, while the page is showing in the browser.
+function useEvery(ms: number, work: () => void) {
+  const latest = useRef(work);
+  latest.current = work;
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (Platform.OS === 'web' && document.visibilityState === 'hidden') return;
+      latest.current();
+    }, ms);
+    return () => clearInterval(id);
+  }, [ms]);
+}
+
+// When a message was sent: the time today, the day this week, and the date before that.
+function when(ms: number) {
+  const date = new Date(ms);
+  const now = new Date();
+  if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (now.getTime() - ms < 6 * 24 * 60 * 60 * 1000) return date.toLocaleDateString(undefined, { weekday: 'short' });
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+const senderName = (m: ChatMessage) => (m.sender ? fullName(m.sender) : 'Former member');
+
+function Badge({ count }: { count: number }) {
+  return (
+    <View style={{ minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: '#e03131', alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
+    </View>
+  );
+}
+
+export function MessagesScreen({ user, goTo }: { user: ApiUser; goTo: (path: string) => void }) {
+  const { t } = useTheme();
+  const [list, setList] = useState<Conversation[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = () =>
+    api.conversations().then(
+      (res) => {
+        setList(res.conversations);
+        setError(null);
+      },
+      (e) => setError(errorText(e)),
+    );
+  useEffect(() => {
+    if (canMessage(user)) load();
+  }, []);
+  useEvery(LIST_EVERY, () => canMessage(user) && load());
+
+  if (!canMessage(user)) {
+    return (
+      <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center' }}>
+        <Card title="Messages">
+          <Text style={{ color: t.text }}>Messages are for adults. Your parent or guardian gets messages for you.</Text>
+        </Card>
+      </View>
+    );
+  }
+
+  return (
+    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Messages</Text>
+        <Button label="New message" onPress={() => goTo('/messages/new')} />
+      </View>
+      <Message text={error} />
+      {!list ? (
+        <ActivityIndicator />
+      ) : !list.length ? (
+        <Card>
+          <Text style={{ color: t.text }}>
+            No conversations yet. Choose New message to write to a coach, a parent, or a player. Your teams' chats show
+            here too once you're on a team.
+          </Text>
+        </Card>
+      ) : (
+        <View style={{ backgroundColor: t.surface, borderRadius: 12, borderWidth: 1, borderColor: t.grid, overflow: 'hidden' }}>
+          {list.map((c, i) => {
+            const last = c.lastMessage;
+            const preview = !last
+              ? c.kind === 'team'
+                ? 'Team chat. No messages yet.'
+                : 'No messages yet.'
+              : last.removed
+                ? 'Message removed'
+                : `${last.sender?.id === user.id ? 'You' : last.sender?.firstName || 'Former member'}: ${last.text}`;
+            return (
+              <Pressable
+                key={c.id}
+                onPress={() => goTo(`/messages/${c.id}`)}
+                accessibilityRole="link"
+                accessibilityLabel={`${c.title}${c.unread ? `, ${c.unread} new` : ''}`}
+                style={({ hovered }: { hovered?: boolean; pressed: boolean }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: 14,
+                  borderTopWidth: i ? 1 : 0,
+                  borderTopColor: t.grid,
+                  backgroundColor: hovered ? t.chip : 'transparent',
+                })}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, fontWeight: c.unread ? '800' : '600', color: t.heading }}>
+                      {c.title}
+                    </Text>
+                    {c.kind === 'team' && <Text style={{ color: t.muted, fontSize: 12 }}>Team chat</Text>}
+                    {c.muted && <Text style={{ color: t.muted, fontSize: 12 }}>Muted</Text>}
+                  </View>
+                  <Text numberOfLines={1} style={{ color: c.unread ? t.text : t.mutedStrong }}>
+                    {preview}
+                  </Text>
+                </View>
+                <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                  {last && <Text style={{ color: t.muted, fontSize: 12 }}>{when(last.createdAt)}</Text>}
+                  {c.unread > 0 && <Badge count={c.unread} />}
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+// A conversation, by id or, for a team's chat, by the team's id.
+export function ConversationScreen({
+  id,
+  teamId,
+  user,
+  goTo,
+}: {
+  id?: number;
+  teamId?: number;
+  user: ApiUser;
+  goTo: (path: string) => void;
+}) {
+  const { t } = useTheme();
+  const { height } = useWindowDimensions();
+  const [convo, setConvo] = useState<Conversation | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [more, setMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; kind: 'error' | 'success' } | null>(null);
+  const [draft, setDraft] = useState('');
+  const [sending, setSending] = useState(false);
+  const [selected, setSelected] = useState<number | null>(null);
+  const [showMembers, setShowMembers] = useState(false);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  // Whether the newest messages are showing, so new ones scroll into view without pulling someone back from older ones.
+  const atBottom = useRef(true);
+  const lastRead = useRef(0);
+
+  const newest = messages[messages.length - 1];
+
+  // Marks what's showing read, if anyone else wrote anything newer than what was read.
+  const markRead = (conversation: Conversation, shown: ChatMessage[]) => {
+    const last = shown[shown.length - 1];
+    if (!last || last.id <= lastRead.current) return;
+    lastRead.current = last.id;
+    api.readConversation(conversation.id, last.id).then(tellRead, () => {});
+  };
+
+  const show = (page: ConversationPage) => {
+    setConvo(page.conversation);
+    setMessages(page.messages);
+    setMore(!!page.more);
+    lastRead.current = page.conversation.members?.find((m) => m.user.id === user.id)?.lastRead ?? 0;
+    markRead(page.conversation, page.messages);
+  };
+
+  useEffect(() => {
+    (id ? api.conversation(id) : api.teamChat(teamId!)).then(show, (e) => setError(errorText(e)));
+  }, [id, teamId]);
+
+  useEffect(() => {
+    if (convo && typeof document !== 'undefined') document.title = convo.title;
+  }, [convo?.title]);
+
+  // New messages since the newest one showing, and how far everyone has read.
+  const check = async () => {
+    if (!convo) return;
+    try {
+      const page = await api.conversation(convo.id, { after: newest?.id ?? 0 });
+      setConvo(page.conversation);
+      if (page.messages.length) {
+        setMessages((prev) => [...prev, ...page.messages.filter((m) => !prev.some((p) => p.id === m.id))]);
+        markRead(page.conversation, page.messages);
+      }
+    } catch {
+      // Tried again shortly.
+    }
+  };
+  useEvery(CONVERSATION_EVERY, check);
+
+  const older = async () => {
+    if (!convo || !messages.length) return;
+    try {
+      const page = await api.conversation(convo.id, { before: messages[0].id });
+      atBottom.current = false;
+      setMessages((prev) => [...page.messages, ...prev]);
+      setMore(!!page.more);
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    }
+  };
+
+  const send = async () => {
+    const text = draft.trim();
+    if (!convo || !text || sending) return;
+    setSending(true);
+    setNote(null);
+    try {
+      const sent = await api.sendChatMessage(convo.id, text);
+      setDraft('');
+      atBottom.current = true;
+      lastRead.current = sent.id;
+      setMessages((prev) => [...prev, sent]);
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // Changes to the conversation, which comes back changed.
+  const change = async (action: () => Promise<Conversation>, done?: string) => {
+    setNote(null);
+    try {
+      setConvo(await action());
+      if (done) setNote({ text: done, kind: 'success' });
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    }
+  };
+
+  const remove = async (m: ChatMessage) => {
+    if (!(await confirm('Remove this message? Everyone will see that a message was removed.', 'Remove'))) return;
+    try {
+      const removed = await api.removeChatMessage(m.id);
+      setMessages((prev) => prev.map((p) => (p.id === m.id ? removed : p)));
+      setSelected(null);
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    }
+  };
+
+  const report = async (m: ChatMessage) => {
+    if (!(await confirm(`Report this message from ${senderName(m)} to EveryGameHQ?`, 'Report'))) return;
+    try {
+      const res = await api.reportChatMessage(m.id, '');
+      setNote({ text: res.detail, kind: 'success' });
+      setSelected(null);
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    }
+  };
+
+  if (!convo) {
+    return (
+      <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center' }}>
+        <Card title="Messages">{error ? <Message text={error} /> : <ActivityIndicator />}</Card>
+      </View>
+    );
+  }
+
+  const members = convo.members ?? [];
+  const others = members.filter((m) => m.user.id !== user.id);
+  const other = convo.kind === 'direct' ? others[0]?.user : undefined;
+  const roleOf = new Map(members.map((m) => [m.user.id, m.roleLabel]));
+  const showNames = convo.kind !== 'direct';
+  // Who has seen your newest message, when it's the newest one.
+  const seenBy =
+    newest && newest.sender?.id === user.id ? others.filter((m) => m.lastRead >= newest.id).map((m) => m.user.firstName || fullName(m.user)) : [];
+
+  const leave = async () => {
+    if (!(await confirm(`Leave ${convo.title}? You won't see it anymore unless someone adds you again.`, 'Leave'))) return;
+    try {
+      await api.leaveConversation(convo.id);
+      tellRead();
+      goTo('/messages');
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    }
+  };
+
+  const block = async () => {
+    if (!other) return;
+    const name = fullName(other);
+    if (convo.blocked) {
+      await api.unblockMessages(other.id).catch(() => {});
+      setConvo({ ...convo, blocked: false });
+      setNote({ text: `${name} can message you again.`, kind: 'success' });
+      return;
+    }
+    if (!(await confirm(`Block ${name}? They won't be able to message you one to one or add you to groups. They won't be told.`, 'Block'))) return;
+    await api.blockMessages(other.id).catch(() => {});
+    setConvo({ ...convo, blocked: true });
+    setNote({ text: `${name} is blocked.`, kind: 'success' });
+  };
+
+  const subtitle =
+    convo.kind === 'team'
+      ? `Team chat · ${members.length} people${convo.coachesOnly ? ' · Only coaches post' : ''}`
+      : convo.kind === 'group'
+        ? `${members.length} people`
+        : null;
+
+  return (
+    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 12 }}>
+      <View style={{ gap: 4 }}>
+        <Pressable onPress={() => goTo('/messages')} accessibilityRole="link">
+          <Text style={{ color: t.accent }}>‹ All messages</Text>
+        </Pressable>
+        <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{convo.title}</Text>
+        {subtitle && (
+          <Pressable onPress={() => setShowMembers(!showMembers)} accessibilityRole="button">
+            <Text style={{ color: t.mutedStrong }}>
+              {subtitle} · <Text style={{ color: t.accent }}>{showMembers ? 'Hide who' : "See who's in it"}</Text>
+            </Text>
+          </Pressable>
+        )}
+      </View>
+
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Button
+          label={convo.muted ? 'Unmute' : 'Mute'}
+          kind="secondary"
+          onPress={() =>
+            change(
+              () => api.changeConversation(convo.id, { muted: !convo.muted }),
+              convo.muted ? "You'll be told about new messages again." : "You won't be told about new messages here.",
+            )
+          }
+        />
+        {convo.team && <Button label="Team page" kind="secondary" onPress={() => goTo(`/team/${convo.team!.id}`)} />}
+        {convo.runsChat && (
+          <Button
+            label={convo.coachesOnly ? 'Let everyone post' : 'Only coaches post'}
+            kind="secondary"
+            onPress={() => change(() => api.changeConversation(convo.id, { coachesOnly: !convo.coachesOnly }))}
+          />
+        )}
+        {convo.kind === 'group' && <Button label="Rename" kind="secondary" onPress={() => setRenaming(convo.name)} />}
+        {convo.kind === 'group' && <Button label="Leave" kind="secondary" onPress={leave} />}
+        {other && <Button label={convo.blocked ? 'Unblock' : 'Block'} kind="secondary" onPress={block} />}
+      </View>
+
+      {renaming !== null && (
+        <Card>
+          <Field label="Group name" value={renaming} onChangeText={setRenaming} maxLength={60} placeholder="Like Saturday carpool" />
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Button
+              label="Save"
+              onPress={async () => {
+                await change(() => api.changeConversation(convo.id, { name: renaming }));
+                setRenaming(null);
+              }}
+            />
+            <Button label="Cancel" kind="secondary" onPress={() => setRenaming(null)} />
+          </View>
+        </Card>
+      )}
+
+      {showMembers && (
+        <Card>
+          {members.map((m) => (
+            <Text key={m.user.id} style={{ color: t.text, paddingVertical: 3 }}>
+              {m.user.id === user.id ? 'You' : fullName(m.user)}
+              {m.roleLabel ? <Text style={{ color: t.muted }}> · {m.roleLabel}</Text> : null}
+            </Text>
+          ))}
+        </Card>
+      )}
+
+      <Message text={note?.text ?? null} kind={note?.kind} />
+
+      <ScrollView
+        ref={scroller}
+        style={{
+          height: Math.max(320, height - (Platform.OS === 'web' ? 360 : 300)),
+          backgroundColor: t.surface,
+          borderRadius: 12,
+          borderWidth: 1,
+          borderColor: t.grid,
+        }}
+        contentContainerStyle={{ padding: 12, gap: 8 }}
+        nestedScrollEnabled
+        scrollEventThrottle={100}
+        onScroll={(e) => {
+          const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
+          atBottom.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 40;
+        }}
+        onContentSizeChange={() => {
+          if (atBottom.current) scroller.current?.scrollToEnd({ animated: false });
+        }}
+      >
+        {more && (
+          <View style={{ alignItems: 'center', marginBottom: 4 }}>
+            <Button label="Earlier messages" kind="secondary" onPress={older} />
+          </View>
+        )}
+        {!messages.length && (
+          <Text style={{ color: t.muted, textAlign: 'center', marginVertical: 24 }}>
+            {convo.kind === 'team' ? `Nothing in ${convo.title}'s chat yet.` : 'No messages yet. Say hello.'}
+          </Text>
+        )}
+        {messages.map((m, i) => {
+          const mine = m.sender?.id === user.id && !!m.sender;
+          const before = messages[i - 1];
+          // A name over the first of someone's messages in a row.
+          const named = showNames && !mine && (!before || before.sender?.id !== m.sender?.id || before.removed);
+          const canRemove = !m.removed && (mine || !!convo.runsChat);
+          const canReport = !m.removed && !mine;
+          const open = selected === m.id && (canRemove || canReport);
+          const role = m.sender ? roleOf.get(m.sender.id) : null;
+          return (
+            <View key={m.id} style={{ alignItems: mine ? 'flex-end' : 'flex-start' }}>
+              {named && (
+                <Text style={{ color: t.mutedStrong, fontSize: 12, marginBottom: 2, marginLeft: 4 }}>
+                  {senderName(m)}
+                  {role ? ` · ${role}` : ''}
+                </Text>
+              )}
+              <Pressable
+                onPress={() => setSelected(selected === m.id ? null : m.id)}
+                accessibilityHint="Shows what you can do with this message"
+                style={{
+                  maxWidth: '80%',
+                  paddingVertical: 8,
+                  paddingHorizontal: 12,
+                  borderRadius: 16,
+                  backgroundColor: m.removed ? 'transparent' : mine ? '#1971c2' : t.chip,
+                  borderWidth: m.removed ? 1 : 0,
+                  borderColor: t.grid,
+                }}
+              >
+                {m.removed ? (
+                  <Text style={{ color: t.muted, fontStyle: 'italic' }}>Message removed</Text>
+                ) : (
+                  <Text selectable style={{ color: mine ? '#fff' : t.text, fontSize: 15 }}>
+                    {m.text}
+                  </Text>
+                )}
+              </Pressable>
+              <Text style={{ color: t.muted, fontSize: 11, marginTop: 2, marginHorizontal: 4 }}>{when(m.createdAt)}</Text>
+              {open && (
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                  {canRemove && <Button label="Remove" kind="secondary" onPress={() => remove(m)} />}
+                  {canReport && <Button label="Report" kind="secondary" onPress={() => report(m)} />}
+                </View>
+              )}
+            </View>
+          );
+        })}
+        {seenBy.length > 0 && (
+          <Text style={{ color: t.muted, fontSize: 12, textAlign: 'right' }}>
+            {convo.kind === 'direct' ? 'Seen' : `Seen by ${seenBy.join(', ')}`}
+          </Text>
+        )}
+      </ScrollView>
+
+      {convo.canPost ? (
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            placeholder="Write a message"
+            placeholderTextColor={t.muted}
+            accessibilityLabel="Message"
+            multiline
+            maxLength={5000}
+            // On the website, Enter sends and Shift+Enter starts a new line.
+            onKeyPress={(e) => {
+              const key = e.nativeEvent as unknown as { key: string; shiftKey?: boolean };
+              if (Platform.OS === 'web' && key.key === 'Enter' && !key.shiftKey) {
+                (e as unknown as { preventDefault: () => void }).preventDefault();
+                send();
+              }
+            }}
+            style={{
+              flex: 1,
+              minHeight: 44,
+              maxHeight: 140,
+              borderWidth: 1,
+              borderColor: t.border,
+              borderRadius: 8,
+              padding: 10,
+              fontSize: 16,
+              color: t.text,
+              backgroundColor: t.background,
+            }}
+          />
+          <Button label="Send" onPress={send} busy={sending} disabled={!draft.trim()} />
+        </View>
+      ) : (
+        <Message text={convo.cantPost} kind="info" />
+      )}
+    </View>
+  );
+}
+
+// Starting a conversation. With to, it opens the one with that person straight away; with player, the group with all
+// of that youth's parents and guardians.
+export function NewMessageScreen({
+  user,
+  to,
+  player,
+  goTo,
+  redirect,
+}: {
+  user: ApiUser;
+  to: number | null;
+  player: number | null;
+  goTo: (path: string) => void;
+  redirect: (path: string) => void;
+}) {
+  const { t } = useTheme();
+  const [known, setKnown] = useState<MessagePeople | null>(null);
+  const [query, setQuery] = useState('');
+  const [found, setFound] = useState<MessagePeople['people'] | null>(null);
+  const [chosen, setChosen] = useState<ApiUser[]>([]);
+  const [name, setName] = useState('');
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = async (what: NewConversation) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const made = await api.startConversation(what);
+      redirect(`/messages/${made.id}`);
+    } catch (e) {
+      setError(errorText(e));
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!canMessage(user)) return;
+    if (to) start({ userId: to });
+    else if (player) start({ playerId: player });
+    else api.messagePeople().then(setKnown, (e) => setError(errorText(e)));
+  }, [to, player]);
+
+  // Finds people by name as you type.
+  useEffect(() => {
+    const q = query.trim();
+    if (q.length < 2) {
+      setFound(null);
+      return;
+    }
+    const timer = setTimeout(() => api.messagePeople(q).then((res) => setFound(res.people), () => {}), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  if (!canMessage(user)) return <MessagesScreen user={user} goTo={goTo} />;
+  if (to || player) {
+    return (
+      <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center' }}>
+        <Card title="New message">{error ? <Message text={error} /> : <ActivityIndicator />}</Card>
+      </View>
+    );
+  }
+
+  const isChosen = (u: ApiUser) => chosen.some((c) => c.id === u.id);
+  const toggle = (u: ApiUser) => setChosen(isChosen(u) ? chosen.filter((c) => c.id !== u.id) : [...chosen, u]);
+  const people = found ?? known?.people ?? [];
+
+  const send = () => {
+    const ids = chosen.map((c) => c.id);
+    const first = text.trim() || undefined;
+    start(ids.length === 1 ? { userId: ids[0], text: first } : { userIds: ids, name: name.trim() || undefined, text: first });
+  };
+
+  return (
+    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
+      <View style={{ gap: 4 }}>
+        <Pressable onPress={() => goTo('/messages')} accessibilityRole="link">
+          <Text style={{ color: t.accent }}>‹ All messages</Text>
+        </Pressable>
+        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>New message</Text>
+      </View>
+      <Message text={error} />
+
+      {!!known?.families?.length && (
+        <Card title="Message a player's parents and guardians">
+          <Text style={{ color: t.mutedStrong, marginBottom: 8 }}>
+            Starts a group with all of them. Anyone added as their parent or guardian later isn't added to it.
+          </Text>
+          {known.families.map((f) => (
+            <Pressable
+              key={f.player.id}
+              onPress={() => start({ playerId: f.player.id })}
+              accessibilityRole="button"
+              disabled={busy}
+              style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid }}
+            >
+              <Text style={{ color: t.accent, fontWeight: '600' }}>{fullName(f.player)}'s parents and guardians</Text>
+              <Text style={{ color: t.mutedStrong }}>{f.guardians.map(fullName).join(', ')}</Text>
+            </Pressable>
+          ))}
+        </Card>
+      )}
+
+      <Card title="To">
+        {chosen.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            {chosen.map((c) => (
+              <Pressable
+                key={c.id}
+                onPress={() => toggle(c)}
+                accessibilityRole="button"
+                accessibilityLabel={`Remove ${fullName(c)}`}
+                style={{ backgroundColor: t.chip, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12 }}
+              >
+                <Text style={{ color: t.text }}>{fullName(c)} ✕</Text>
+              </Pressable>
+            ))}
+          </View>
+        )}
+        <Field
+          label="Find someone"
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Name or username"
+          autoCapitalize="none"
+          autoCorrect={false}
+          hint={found ? undefined : 'Or choose from the people on your teams below.'}
+        />
+        {found && !found.length && <Text style={{ color: t.muted }}>Nobody found. Players under 18 can't be messaged; message their parents instead.</Text>}
+        {!found && known && !known.people.length && <Text style={{ color: t.muted }}>Search for anyone on EveryGameHQ by name.</Text>}
+        {!known && !found && <ActivityIndicator />}
+        {people.map((p) => (
+          <Pressable
+            key={p.user.id}
+            onPress={() => toggle(p.user)}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: isChosen(p.user) }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid }}
+          >
+            <Text style={{ fontSize: 18, color: isChosen(p.user) ? t.accent : t.muted }}>{isChosen(p.user) ? '☑' : '☐'}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.text, fontWeight: '600' }}>{fullName(p.user)}</Text>
+              {p.about.length > 0 && <Text style={{ color: t.mutedStrong }}>{p.about.join(' · ')}</Text>}
+            </View>
+          </Pressable>
+        ))}
+      </Card>
+
+      {chosen.length > 0 && (
+        <Card>
+          {chosen.length > 1 && (
+            <Field label="Group name (optional)" value={name} onChangeText={setName} maxLength={60} placeholder="Like Saturday carpool" />
+          )}
+          <Field label="Message" value={text} onChangeText={setText} multiline numberOfLines={4} maxLength={5000} />
+          <Button label={chosen.length > 1 ? 'Start the group' : 'Send'} onPress={send} busy={busy} />
+        </Card>
+      )}
+    </View>
+  );
+}

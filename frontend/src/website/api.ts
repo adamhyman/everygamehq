@@ -28,7 +28,6 @@ export type Role = 'player' | 'coach' | 'parent';
 export const ROLES: { key: Role; label: string }[] = [
   { key: 'player', label: 'Player' },
   { key: 'coach', label: 'Coach' },
-      { identifier: 'coach2@everygamehq.test', label: 'Coach2' },
   { key: 'parent', label: 'Parent' },
 ];
 
@@ -483,6 +482,62 @@ export type ContactCenter = {
 // What an email's stop link stops: messages from name, to the email or phone in to (partly hidden).
 export type StopInfo = { name: string; to: string | null; stopped: boolean };
 
+// Conversations between adults (backend/messaging): two people, a group, or a team's chat, whose members come from its
+// roster. Youth are never in them.
+export type ConversationKind = 'direct' | 'group' | 'team';
+
+// sender is null once their account is turned off or deleted. A removed message's text is empty.
+export type ChatMessage = {
+  id: number;
+  conversationId: number;
+  sender: ApiUser | null;
+  text: string;
+  removed: boolean;
+  createdAt: number;
+};
+
+// In a team's chat, who someone is there. Elsewhere role is null.
+export type ChatRole = 'coach' | 'manager' | 'admin' | 'player' | 'family';
+
+export type Conversation = {
+  id: number;
+  kind: ConversationKind;
+  // What to call it: the other person, the group's name, "<player>'s parents and guardians", or the team's name.
+  title: string;
+  name: string;
+  team: { id: number; name: string } | null;
+  player: ApiUser | null;
+  coachesOnly: boolean;
+  muted: boolean;
+  unread: number;
+  lastMessage: ChatMessage | null;
+  lastMessageAt: number | null;
+  canPost: boolean;
+  // Why you can't post, when you can't.
+  cantPost: string | null;
+  // Only when it's opened: who's in it and the newest message each has seen, whether you choose who posts in a
+  // team's chat and can remove anyone's message there, and for two people, whether you blocked the other.
+  members?: { user: ApiUser; role: ChatRole | null; roleLabel: string | null; lastRead: number }[];
+  runsChat?: boolean;
+  blocked?: boolean;
+};
+
+// An opened conversation: its newest messages, oldest first, and whether there are older ones (null when asking for
+// new ones).
+export type ConversationPage = { conversation: Conversation; messages: ChatMessage[]; more: boolean | null };
+
+// Who to message: people found by name, or the people in your team chats, with who they are on which team, and the
+// youth whose parents and guardians you can message as a group.
+export type MessagePeople = {
+  people: { user: ApiUser; about: string[] }[];
+  families?: { player: ApiUser; guardians: ApiUser[] }[];
+};
+
+// Starting a conversation: with one person, a group, or all of a youth's parents and guardians.
+export type NewConversation = ({ userId: number } | { userIds: number[]; name?: string } | { playerId: number; name?: string }) & {
+  text?: string;
+};
+
 // A youth asking a parent to RSVP answer for a team event, or to sign them up for a coach's event. over: the event
 // was canceled or happened before anyone answered. answered: a parent answered on the event's page instead.
 // confirmAge: approving confirms the youth's age fits the coach's event.
@@ -781,7 +836,6 @@ export type OrganizationRole = 'admin' | 'coach';
 export const ORGANIZATION_ROLES: { key: OrganizationRole; label: string }[] = [
   { key: 'admin', label: 'Admin' },
   { key: 'coach', label: 'Coach' },
-      { identifier: 'coach2@everygamehq.test', label: 'Coach2' },
 ];
 // isCoach: they have a coach account, so they can coach its events and teams.
 export type OrganizationStaff = { id: number; user: ApiUser; role: OrganizationRole; email: string | null; phone: string | null; isCoach: boolean };
@@ -873,6 +927,8 @@ export type TeamPage = {
   // Whether anyone with the link sees its public page, and how much of its schedule that shows.
   publicPage: boolean;
   publicSchedule: PublicSchedule;
+  // Whether you're in its chat.
+  inChat: boolean;
 };
 
 // How much of a team's schedule its public page shows: none, days and times, or where too.
@@ -1607,6 +1663,29 @@ export const api = {
   // No login: the page an email's stop link opens says who it's from; stopping needs a tap, since email apps open links.
   stopInfo: (token: string) => call<StopInfo>(`/api/outreach/stop/?token=${encodeURIComponent(token)}`),
   stopMessages: (token: string) => call<StopInfo>('/api/outreach/stop/', { token }),
+  conversations: () => call<{ conversations: Conversation[] }>('/api/conversations/'),
+  unreadMessages: () => call<{ unread: number }>('/api/conversations/unread/'),
+  startConversation: (start: NewConversation) => call<Conversation>('/api/conversations/', start),
+  // Without a query, the people in your team chats and the families you can message.
+  messagePeople: (q = '') => call<MessagePeople>(`/api/conversations/people/${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  // The newest messages, or with before the ones before that message, or with after the ones since.
+  conversation: (id: number, page: { before?: number; after?: number } = {}) =>
+    call<ConversationPage>(
+      `/api/conversations/${id}/${page.before ? `?before=${page.before}` : page.after ? `?after=${page.after}` : ''}`,
+    ),
+  teamChat: (teamId: number) => call<ConversationPage>(`/api/conversations/team/${teamId}/`),
+  changeConversation: (id: number, change: { muted?: boolean; coachesOnly?: boolean; name?: string }) =>
+    call<Conversation>(`/api/conversations/${id}/`, change, 'PATCH'),
+  sendChatMessage: (conversationId: number, text: string) =>
+    call<ChatMessage>(`/api/conversations/${conversationId}/messages/`, { text }),
+  readConversation: (id: number, messageId: number) => call<{ lastRead: number }>(`/api/conversations/${id}/read/`, { messageId }),
+  leaveConversation: (id: number) => call<void>(`/api/conversations/${id}/leave/`, {}),
+  addToConversation: (id: number, userIds: number[]) => call<Conversation>(`/api/conversations/${id}/members/`, { userIds }),
+  removeChatMessage: (id: number) => call<ChatMessage>(`/api/messages/${id}/`, undefined, 'DELETE'),
+  reportChatMessage: (id: number, reason: string) => call<{ detail: string }>(`/api/messages/${id}/report/`, { reason }),
+  messageBlocks: () => call<{ blocked: ApiUser[] }>('/api/message-blocks/'),
+  blockMessages: (userId: number) => call<{ blocked: ApiUser[] }>('/api/message-blocks/', { userId }),
+  unblockMessages: (userId: number) => call<{ blocked: ApiUser[] }>(`/api/message-blocks/${userId}/`, undefined, 'DELETE'),
   requestGuardian: (username: string, relationship: Relationship) =>
     call<GuardianRequest>('/api/guardian-requests/', { username, relationship }),
   answerGuardianRequest: (id: number, answer: 'accept' | 'deny') =>

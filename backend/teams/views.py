@@ -429,6 +429,8 @@ def public_team_json(team):
 
 def team_json(user, found):
     """The team's page as this user sees it."""
+    from messaging.members import in_team_chat
+
     from .independent import independent_json
 
     runs_it = found.staff.filter(user=user).exists() or (found.league and runs(user, found.league))
@@ -462,6 +464,8 @@ def team_json(user, found):
         # Whether anyone with the link sees its public page, and how much of its schedule that shows.
         'publicPage': found.public_page,
         'publicSchedule': found.public_schedule,
+        # Whether you're in its chat (messaging/members.py).
+        'inChat': in_team_chat(user, found),
     } | independent_json(user, found, members)
 
 

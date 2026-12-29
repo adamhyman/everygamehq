@@ -14,6 +14,7 @@ export const SECTION_PATHS: Record<Section, string> = {
   practice: '/practice',
   photos: '/photos',
   schedule: '/calendar',
+  messages: '/messages',
   notifications: '/notifications',
   account: '/account',
 };
@@ -24,6 +25,7 @@ export const SECTION_TITLES: Record<Section, string | null> = {
   practice: 'Practice',
   photos: 'Photos',
   schedule: 'Calendar',
+  messages: 'Messages',
   notifications: 'Notifications',
   account: 'Account',
 };
@@ -42,6 +44,11 @@ export type Route =
   | { page: 'org'; key: number | string; manage: boolean }
   | { page: 'team'; id: number }
   | { page: 'teamEvent'; id: number }
+  // A conversation, a team's chat, or starting one: with to, with that person, or with player, with all of that
+  // youth's parents and guardians.
+  | { page: 'conversation'; id: number }
+  | { page: 'teamChat'; teamId: number }
+  | { page: 'newMessage'; to: number | null; player: number | null }
   | { page: 'invite'; token: string }
   // How you're told about notifications, or with youthId, one of your children.
   | { page: 'notificationSettings'; youthId: number | null }
@@ -78,6 +85,12 @@ export function routeFromPath(address: string): Route {
   if ((m = path.match(/^\/org\/([^/]+)(\/manage)?$/))) return { page: 'org', key: decodeURIComponent(m[1]), manage: !!m[2] };
   if ((m = path.match(/^\/team\/(\d+)$/))) return { page: 'team', id: Number(m[1]) };
   if ((m = path.match(/^\/team-event\/(\d+)$/))) return { page: 'teamEvent', id: Number(m[1]) };
+  if ((m = path.match(/^\/team\/(\d+)\/chat$/))) return { page: 'teamChat', teamId: Number(m[1]) };
+  if ((m = path.match(/^\/messages\/(\d+)$/))) return { page: 'conversation', id: Number(m[1]) };
+  if (path === '/messages/new') {
+    const number = (name: string) => Number(queryValue(query, name)) || null;
+    return { page: 'newMessage', to: number('to'), player: number('player') };
+  }
   if ((m = path.match(/^\/account\/notifications(?:\/(\d+))?$/))) return { page: 'notificationSettings', youthId: m[1] ? Number(m[1]) : null };
   if (path === '/account/app-icon') return { page: 'appIcon' };
   if (path === '/account/contact-center') return { page: 'contactCenter' };

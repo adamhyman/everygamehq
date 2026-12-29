@@ -28,6 +28,7 @@ import {
   type TeamRole,
 } from './api';
 import { longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
+import { canMessage } from './MessagesScreen';
 import { MediaView } from './PhotosScreen';
 import { Avatar } from './ProfilePhoto';
 import { zoneNote } from './timezones';
@@ -125,6 +126,11 @@ export function PersonScreen({
           <Message text={error} />
           {note && <Message kind="success" text={note} />}
         </View>
+        {user && canMessage(user) && !isMe && person.type === 'adult' && (
+          <View style={{ marginTop: 12 }}>
+            <Button label="Message" onPress={() => goTo(`/messages/new?to=${person.id}`)} />
+          </View>
+        )}
         {page.canSeeStats && !isMe && person.type !== 'youth' && (
           <View style={{ marginTop: 12 }}>
             <Button label="See their stats" kind="secondary" onPress={onOpenAccount} />

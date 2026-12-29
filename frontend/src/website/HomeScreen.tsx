@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
 import { hasRole, type ApiUser } from './api';
+import { canMessage } from './MessagesScreen';
 import { CoachingDay } from './CoachingDay';
 import { EventList } from './EventList';
 import { NeedsYou } from './NotificationsScreen';
@@ -11,7 +12,7 @@ import { PlayerCards } from './PlayerCards';
 import { hasSchedule } from './ScheduleScreen';
 import { Button, Card } from './ui';
 
-export type Section = 'home' | 'teams' | 'practice' | 'photos' | 'schedule' | 'notifications' | 'account';
+export type Section = 'home' | 'teams' | 'practice' | 'photos' | 'schedule' | 'messages' | 'notifications' | 'account';
 
 // What each part of the site is for, as shown on Home.
 function sectionsFor(user: ApiUser): { key: Section; label: string; about: string }[] {
@@ -38,6 +39,9 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
               : 'Your team practices and games, and the events you signed up for.',
           },
         ]
+      : []),
+    ...(canMessage(user)
+      ? [{ key: 'messages' as const, label: 'Messages', about: 'Conversations with coaches and families, and your team chats.' }]
       : []),
     { key: 'notifications', label: 'Notifications', about: 'Requests to answer and news about what you asked.' },
     {

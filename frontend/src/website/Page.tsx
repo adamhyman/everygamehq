@@ -12,6 +12,7 @@ import { InviteScreen } from './InviteScreen';
 import { LeagueManageScreen } from './LeagueManageScreen';
 import { LeagueScreen } from './LeagueScreen';
 import { LegalScreen } from './LegalScreen';
+import { ConversationScreen, MessagesScreen, NewMessageScreen } from './MessagesScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { OrganizationManageScreen } from './OrganizationManageScreen';
 import { OrganizationScreen } from './OrganizationScreen';
@@ -92,6 +93,10 @@ export function Page({
   // Everyone needs a date of birth: adult accounts made before it was asked for add theirs first.
   if (needsBirthDate(user)) return <AddBirthDate onSaved={setUser} />;
   if (route.page === 'teamEvent') return <TeamEventScreen key={route.id} id={route.id} goTo={goTo} />;
+  if (route.page === 'conversation') return <ConversationScreen key={route.id} id={route.id} user={user} goTo={goTo} />;
+  if (route.page === 'teamChat') return <ConversationScreen key={`team-${route.teamId}`} teamId={route.teamId} user={user} goTo={goTo} />;
+  if (route.page === 'newMessage')
+    return <NewMessageScreen key={`${route.to}-${route.player}`} user={user} to={route.to} player={route.player} goTo={goTo} redirect={redirect} />;
   const account = { user, onUserChanged: setUser, onLogOut };
   // Older links to these settings open them on the Account page.
   if (route.page === 'notificationSettings')
@@ -100,6 +105,7 @@ export function Page({
   if (route.page === 'contactCenter') return <AccountScreen key={user.id} {...account} startTab="contacts" />;
   const section = route.page === 'section' ? route.section : 'home';
   if (section === 'account') return <AccountScreen key={user.id} {...account} />;
+  if (section === 'messages') return <MessagesScreen key={user.id} user={user} goTo={goTo} />;
   if (section === 'notifications') return <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;
   if (section === 'photos') return <PhotosScreen key={user.id} user={user} />;
   if (section === 'practice') return <PracticeScreen key={user.id} user={user} />;
