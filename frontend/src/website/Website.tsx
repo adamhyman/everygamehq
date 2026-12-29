@@ -4,6 +4,7 @@ import { Pressable, ScrollView, Text, View, useColorScheme } from 'react-native'
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { Logo } from '../components/Logo';
 import { DARK_THEME, LIGHT_THEME, ThemeContext } from '../theme';
 import { api, restoreSession, saveToken, whenSignedOut, type ApiUser } from './api';
 import { HELP_PATH, helpTitle } from './HelpScreen';
@@ -172,10 +173,13 @@ export default function Website() {
                 borderBottomColor: t.grid,
               }}
             >
-              <Pressable onPress={() => show('home')} accessibilityRole="link">
-                <Text style={{ fontSize: 20, fontWeight: '800', color: t.heading }}>
-                  <Text style={{ color: '#e8590c' }}>●</Text> {APP_NAME}
-                </Text>
+              <Pressable
+                onPress={() => show('home')}
+                accessibilityRole="link"
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+              >
+                <Logo height={30} />
+                <Text style={{ fontSize: 20, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
               </Pressable>
               {user && route.page !== 'invite' && (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 8 }}>

@@ -9,11 +9,12 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { onPush, pushThatOpenedApp, registerForPush } from './src/push';
 import { DARK_THEME, LIGHT_THEME, ThemeContext } from './src/theme';
+import { Logo } from './src/components/Logo';
 import { type Tab, TabIcon } from './src/components/TabIcon';
 import { NbaLiveScreen } from './src/screens/NbaLiveScreen';
 import { api, ApiError, fullName, restoreSession, saveToken, whenSignedOut, type ApiUser } from './src/website/api';
 import { HELP_PATH } from './src/website/HelpScreen';
-import { LEGAL_PATHS } from './src/website/LegalScreen';
+import { APP_NAME, LEGAL_PATHS } from './src/website/LegalScreen';
 import { Page } from './src/website/Page';
 import type { Section } from './src/website/HomeScreen';
 import { canMessage, onMessagesRead } from './src/website/MessagesScreen';
@@ -266,6 +267,12 @@ export default function App() {
       user ? tab : 'login',
       !top,
       <>
+        {!user && (
+          <View style={{ alignItems: 'center', gap: 8, marginTop: 24, marginBottom: 24 }}>
+            <Logo height={64} />
+            <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
+          </View>
+        )}
         <Page route={user ? tabPage : tabRoute('home')} {...pageProps} />
         {ready && (!user || tab === 'account') && footer}
       </>,
