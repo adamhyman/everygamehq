@@ -1,12 +1,12 @@
 // Messages and event invites from coaches and organizations to the families of players they coached in the last
-// year (backend/outreach): writing one, seeing who it goes to and what was sent, the page an email's stop link opens,
-// and the coaches and organizations someone stopped.
+// year (backend/outreach): writing one, seeing who it goes to and what was sent, and the page an email's stop link
+// opens. People see and stop who can message them in the Contact Center (ContactCenter.tsx).
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { formatDate } from '../dates';
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, type Audience, type BlockedSender, type CoachMessage, type OrganizationRef, type StopInfo } from './api';
+import { api, ApiError, fullName, type Audience, type CoachMessage, type OrganizationRef, type StopInfo } from './api';
 import { Button, Card, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -227,7 +227,7 @@ export function StopMessagesScreen({ token }: { token: string }) {
               Stop messages and event invites from {info.name}
               {info.to ? <Text style={{ fontWeight: '700', color: t.text }}> to {info.to}</Text> : null}?
               {info.to ? ` If that isn't you, someone forwarded you their email, and this stops their messages, not yours.` : ''}{' '}
-              They can be started again from notification settings.
+              They can be started again from the Contact Center on the Account page.
             </Text>
             <View style={{ flexDirection: 'row' }}>
               <Button label={`Stop messages from ${info.name}`} onPress={stop} busy={busy} />
@@ -236,40 +236,5 @@ export function StopMessagesScreen({ token }: { token: string }) {
         )}
       </Card>
     </View>
-  );
-}
-
-// The coaches and organizations you stopped messages from, on your notification settings, to start them again.
-export function BlockedSenders() {
-  const { t } = useTheme();
-  const [blocked, setBlocked] = useState<BlockedSender[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.blockedSenders().then((res) => setBlocked(res.blocked), (e) => setError(errorText(e)));
-  }, []);
-
-  const restart = async (b: BlockedSender) => {
-    try {
-      setBlocked((await api.unblockSender(b.id)).blocked);
-    } catch (e) {
-      setError(errorText(e));
-    }
-  };
-
-  if (!error && !blocked?.length) return null;
-  return (
-    <Card title="Messages you stopped">
-      <Message text={error} />
-      <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 8 }}>
-        You don't get messages or event invites from these coaches and organizations.
-      </Text>
-      {blocked?.map((b) => (
-        <View key={b.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 6 }}>
-          <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{b.name}</Text>
-          <Button label="Start again" kind="secondary" onPress={() => restart(b)} />
-        </View>
-      ))}
-    </Card>
   );
 }

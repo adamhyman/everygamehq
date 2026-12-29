@@ -25,6 +25,7 @@ from accounts.profiles import parse_id
 from organizations.models import Organization
 from scheduling.models import CoachEvent
 
+from .contacts import contact_center
 from .models import BlockedSender, CoachMessage
 
 MAX_SUBJECT = 120
@@ -208,6 +209,13 @@ def blocked(request):
     return Response(block_json(request.user))
 
 
+@api_view(['GET'])
+def contacts(request):
+    """The Contact Center: the coaches and organizations that can send you messages and event invites, for which of
+    your players, who sees your email and phone number, and the ones you stopped (contacts.py)."""
+    return Response(contact_center(request.user))
+
+
 @api_view(['DELETE'])
 def blocked_one(request, block_id):
     """Gets messages from that coach or organization again."""
@@ -269,7 +277,7 @@ def stop(request):
     try:
         user, coach, org = stopping(token)
     except ValueError:
-        return error('This link is wrong or no longer works. You can stop messages on your Notifications page.')
+        return error('This link is wrong or no longer works. You can stop messages in the Contact Center on your Account page.')
     name = org.name if org else coach.full_name or 'This coach'
     if request.method == 'POST' and block(user, BlockedSender.How.LINK, coach=coach, organization=org):
         tell_stopped(user, name)
@@ -292,12 +300,12 @@ def tell_stopped(user, name):
     """Emails someone that their stop link was used, since whoever they forwarded the email to can use it too."""
     if not (user.email and user.email_verified):
         return
-    link = page('/account/notifications')
+    link = page('/account/contact-center')
     body = '\n\n'.join([
         f"You won't get messages or event invites from {name} anymore, because the link to stop them in one of "
         'their emails to you was used.',
         "If you didn't do this, someone you forwarded the email to may have. To get them again, choose Start again "
-        f"next to {name} on your notification settings" + (f': {link}' if link else ' on the Account page.'),
+        f"next to {name} in your Contact Center" + (f': {link}' if link else ' on the Account page.'),
     ])
     transaction.on_commit(lambda: send(f'You stopped messages from {name}', body, user.email, SentEmail.Type.OTHER))
 

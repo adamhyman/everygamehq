@@ -203,7 +203,7 @@ function Item({
   if (m) {
     const sender = m.from.organization ? { organizationId: m.from.organization.id } : { coachId: m.from.coach!.id };
     const stop = async () => {
-      if (await confirm(`Stop getting messages and event invites from ${m.from.name}? You can start them again from your notification settings.`, 'Stop'))
+      if (await confirm(`Stop getting messages and event invites from ${m.from.name}? You can start them again from the Contact Center on your Account page.`, 'Stop'))
         act(() => api.blockSender(sender));
     };
     return (

@@ -11,7 +11,7 @@ from accounts.test_coaching import coach_team, went_to_event
 from organizations.models import Organization, OrganizationStaff
 from scheduling.models import CoachEvent, CoachLocation, EventSignup
 from sync.models import next_version
-from teams.models import Team, TeamMember
+from teams.models import Team, TeamMember, TeamStaff
 
 from .models import BlockedSender, CoachMessage
 
@@ -146,7 +146,7 @@ class OutreachTests(TestCase):
         [told] = mail.outbox
         self.assertEqual((told.to, told.subject), (['sam@example.com'], 'You stopped messages from Pat Lee'))
         self.assertIn('someone you forwarded the email to', told.body)
-        self.assertIn('https://web.example.com/account/notifications', told.body)
+        self.assertIn('https://web.example.com/account/contact-center', told.body)
         # Only once.
         with self.captureOnCommitCallbacks(execute=True):
             APIClient().post('/api/outreach/stop/', {'token': token}, format='json')
@@ -209,3 +209,88 @@ class OutreachTests(TestCase):
     def test_no_unsubscribe_header_without_the_apis_address(self):
         self.send(subject='Summer camp', text='Hi')
         self.assertNotIn('List-Unsubscribe', mail.outbox[0].extra_headers)
+
+
+class ContactCenterTests(TestCase):
+    def setUp(self):
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Lee', is_coach=True)
+        self.helper = User.objects.create_user('jo@example.com', None, first_name='Jo', is_coach=True)
+        self.mom = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH)
+        link(self.mom, self.kim)
+
+    def contacts(self, user=None):
+        res = client_for(user or self.mom).get('/api/outreach/contacts/')
+        self.assertEqual(res.status_code, 200)
+        return res.data
+
+    def test_coaches_who_coached_your_child_can_message_you_and_see_your_contact_details(self):
+        team = coach_team(self.coach, self.kim)
+        went_to_event(self.helper, self.kim, days_ago=200)
+        res = self.contacts()
+        self.assertEqual([p['firstName'] for p in res['players']], ['Kim', 'Sam'])
+        pat, jo = [next(s for s in res['senders'] if s['name'] == name) for name in ('Pat Lee', 'Jo')]
+        self.assertEqual(pat['players'], [self.kim.id])
+        self.assertEqual(pat['teams'], [{'id': team.id, 'name': team.name}])
+        # Jo's clinic was months ago: Jo can still send messages, but sees no roster.
+        self.assertEqual((jo['players'], jo['teams']), ([self.kim.id], []))
+        self.assertIsNone(pat['stoppedId'])
+
+    def test_coaching_more_than_a_year_ago_doesnt_count(self):
+        went_to_event(self.helper, self.kim, days_ago=400)
+        self.assertEqual(self.contacts()['senders'], [])
+
+    def test_organizations_that_coached_your_child(self):
+        club = Organization.objects.create(name='Westside Hoops')
+        location = CoachLocation.objects.create(coach=self.coach, name='Gym')
+        event = CoachEvent.objects.create(
+            coach=self.coach, organization=club, location=location, title='Camp',
+            date=timezone.localdate() - timedelta(days=3), start=0, end=60, timezone='UTC',
+        )
+        EventSignup.objects.create(event=event, person=self.kim, signed_up_by=self.mom)
+        names = {s['name']: s for s in self.contacts()['senders']}
+        self.assertEqual(names['Westside Hoops']['organization']['id'], club.id)
+        self.assertEqual(names['Westside Hoops']['players'], [self.kim.id])
+
+    def test_stopped_senders_stay_listed_to_start_again(self):
+        coach_team(self.coach, self.kim)
+        client_for(self.mom).post('/api/outreach/blocked/', {'coachId': self.coach.id}, format='json')
+        [pat] = self.contacts()['senders']
+        self.assertIsNotNone(pat['stoppedId'])
+        # After Kim leaves the team and a year goes by, Pat is still listed while stopped.
+        TeamMember.objects.filter(player=self.kim).update(left_at=timezone.now() - timedelta(days=400))
+        [pat] = self.contacts()['senders']
+        self.assertEqual((pat['players'], pat['teams']), ([], []))
+        client_for(self.mom).delete(f"/api/outreach/blocked/{pat['stoppedId']}/")
+        self.assertEqual(self.contacts()['senders'], [])
+
+    def test_a_youths_messages_go_to_their_parents(self):
+        coach_team(self.coach, self.kim)
+        self.assertEqual(self.contacts(self.kim)['senders'], [])
+
+    def test_an_adult_players_own_coaches(self):
+        ash = User.objects.create_user('ash@example.com', None, first_name='Ash', is_player=True)
+        coach_team(self.coach, ash)
+        [pat] = self.contacts(ash)['senders']
+        self.assertEqual(pat['players'], [ash.id])
+        # Ash's parent doesn't get Ash's messages.
+        link(self.mom, ash)
+        self.assertEqual(self.contacts()['senders'], [])
+
+    def test_league_admins_see_your_contact_details(self):
+        from datetime import date
+
+        from leagues.models import League
+
+        club = Organization.objects.create(name='Westside Hoops')
+        league = League.objects.create(organization=club, name='Westside Hoops League', slug='westside')
+        season = league.seasons.create(name='Winter', start_date=date(2027, 1, 9), end_date=date(2027, 3, 20), age_cutoff=date(2026, 8, 31))
+        team = Team.objects.create(name='Blue', league=league, division=season.divisions.create(name='U12'), announced_at=timezone.now())
+        TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
+        TeamMember.objects.create(team=team, player=self.kim)
+        res = self.contacts()
+        self.assertEqual(res['leagues'], [{'slug': 'westside', 'name': 'Westside Hoops League', 'players': [self.kim.id]}])
+        names = {s['name']: s for s in res['senders']}
+        self.assertEqual(names['Pat Lee']['teams'], [{'id': team.id, 'name': 'Blue'}])
+        # The league's organization coached Kim too.
+        self.assertEqual(names['Westside Hoops']['players'], [self.kim.id])

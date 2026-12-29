@@ -271,7 +271,7 @@ class SeedTestUsersTests(TestCase):
         from django.core.management import call_command
         call_command('seed_test_users', stdout=io.StringIO())
         call_command('seed_test_users', stdout=io.StringIO())  # running again adds nothing
-        self.assertEqual(User.objects.filter(email__endswith='@everygamehq.test').count(), 12)
+        self.assertEqual(User.objects.filter(email__endswith='@everygamehq.test').count(), 13)
         # The multi-sport coach runs the soccer league.
         from leagues.models import League
         self.assertEqual(list(League.objects.get(slug='test-soccer').admins.values_list('first_name', flat=True)), ['CoachMS'])

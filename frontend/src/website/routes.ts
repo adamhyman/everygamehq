@@ -47,6 +47,7 @@ export type Route =
   | { page: 'notificationSettings'; youthId: number | null }
   // Choosing the app's icon, in the phone app.
   | { page: 'appIcon' }
+  | { page: 'contactCenter' }
   // Sign-up, maybe with the account type picked.
   | { page: 'signup'; role: Role | null }
   // Stopping messages from a coach or organization, from the link in a message's email. No login needed.
@@ -79,6 +80,7 @@ export function routeFromPath(address: string): Route {
   if ((m = path.match(/^\/team-event\/(\d+)$/))) return { page: 'teamEvent', id: Number(m[1]) };
   if ((m = path.match(/^\/account\/notifications(?:\/(\d+))?$/))) return { page: 'notificationSettings', youthId: m[1] ? Number(m[1]) : null };
   if (path === '/account/app-icon') return { page: 'appIcon' };
+  if (path === '/account/contact-center') return { page: 'contactCenter' };
   const token = path === '/invite' ? queryValue(query, 'token') : null;
   if (token) return { page: 'invite', token };
   const stopToken = path === '/stop-messages' ? queryValue(query, 'token') : null;

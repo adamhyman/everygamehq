@@ -13,7 +13,7 @@ import { canAddGuardian, YourAccount } from './YourAccount';
 // link is set for your children; it's null for you.
 type Entry = { user: ApiUser; link: ApiLink | null; label: string };
 
-export type AccountTab = 'profile' | 'login' | 'notifications' | 'calendar' | 'family' | 'app';
+export type AccountTab = 'profile' | 'login' | 'notifications' | 'contacts' | 'calendar' | 'family' | 'app';
 
 export function AccountScreen({
   user,
@@ -171,6 +171,8 @@ export function AccountScreen({
       { key: 'profile', label: 'Profile' },
       { key: 'login', label: 'Login' },
       { key: 'notifications', label: 'Notifications' },
+      // Messages from coaches go to adults: a youth's go to their parents, whose Contact Center lists them.
+      ...(me && user.type !== 'youth' ? [{ key: 'contacts' as const, label: 'Contact Center' }] : []),
       { key: 'calendar', label: 'Calendar' },
       ...(family ? [{ key: 'family' as const, label: 'Family' }] : []),
       ...(me && canChooseAppIcon ? [{ key: 'app' as const, label: 'App' }] : []),

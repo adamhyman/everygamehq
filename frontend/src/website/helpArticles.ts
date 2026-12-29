@@ -470,7 +470,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
           'A youth player\'s requests, such as to become a Junior Coach, which their parent answers.',
         ],
       },
-      { p: 'Coaches and organizations that coached you or your child in the last year can send messages and invites to their events. To stop one, choose **Stop messages** on a message, or use the link in its email. To start them again, go to **Account** and open **Notifications**.' },
+      { p: 'Coaches and organizations that coached you or your child in the last year can send messages and invites to their events. To see who can, go to **Account** and open **Contact Center**. To stop one, choose **Stop messages** there or on a message, or use the link in its email. To start them again, choose **Start again** in **Contact Center**.' },
       { tip: 'Parents get and answer their children\'s notifications.' },
       { h: 'Emails and texts' },
       {
@@ -515,6 +515,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
           '**Profile**: name, username, email, phone, what you are (player, parent, coach), and for coaches, what your coach page shows.',
           '**Login**: verify your email, log out, or deactivate or delete your account. For a child, make a login link for their phone.',
           '**Notifications**: what\'s also emailed, texted, and sent to your phone, and silent hours.',
+          '**Contact Center** (for you, not your children): the coaches and organizations that can send you messages and event invites, and for which of your players, how they reach you, who sees your email and phone number, and stopping or restarting each one.',
           '**Calendar**: your time zone and your calendar link.',
           '**Family**: your parents and guardians, or a child\'s, and who follows you.',
           '**App** (in the phone app): the app icon.',

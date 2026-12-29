@@ -30,6 +30,7 @@ import type { AccountTab } from './AccountScreen';
 import { AppIconChoice } from './AppIconScreen';
 import { CalendarFeedCard } from './CalendarFeed';
 import { CloseAccount } from './CloseAccount';
+import { ContactCenter } from './ContactCenter';
 import { NotificationSettings } from './NotificationSettingsScreen';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
 import { useOpenPage } from './routes';
@@ -735,6 +736,7 @@ export function YourAccount({
         </>
       )}
       {tab === 'notifications' && <NotificationSettings user={user} youthId={null} />}
+      {tab === 'contacts' && <ContactCenter />}
       {tab === 'calendar' && (
         <>
           <TimeZone user={user} onSaved={onUserChanged} />

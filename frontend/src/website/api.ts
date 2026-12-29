@@ -28,6 +28,7 @@ export type Role = 'player' | 'coach' | 'parent';
 export const ROLES: { key: Role; label: string }[] = [
   { key: 'player', label: 'Player' },
   { key: 'coach', label: 'Coach' },
+      { identifier: 'coach2@everygamehq.test', label: 'Coach2' },
   { key: 'parent', label: 'Parent' },
 ];
 
@@ -461,6 +462,24 @@ export type Audience = { players: { player: ApiUser; to: string[] }[]; recipient
 // A coach or organization you stopped messages from.
 export type BlockedSender = { id: number; name: string; coach: ApiUser | null; organization: OrganizationRef | null };
 
+// The Contact Center: who can reach you, and how. players are you and your children, by id. Each sender can send
+// messages and event invites about the players in players (coached in the last year), sees your email and phone on
+// the rosters of teams, or both; stoppedId is set when you stopped their messages. A league's admins see your email
+// and phone for its players on a team, or ones you signed up.
+export type ContactSender = {
+  name: string;
+  coach: ApiUser | null;
+  organization: OrganizationRef | null;
+  players: number[];
+  teams: { id: number; name: string }[];
+  stoppedId: number | null;
+};
+export type ContactCenter = {
+  players: { id: number; firstName: string; you: boolean }[];
+  senders: ContactSender[];
+  leagues: { slug: string; name: string; players: number[] }[];
+};
+
 // What an email's stop link stops: messages from name, to the email or phone in to (partly hidden).
 export type StopInfo = { name: string; to: string | null; stopped: boolean };
 
@@ -555,6 +574,7 @@ export const TEST_LOGIN = __DEV__ ? { identifier: 'coach@everygamehq.test', code
 export const TEST_ACCOUNTS = __DEV__
   ? [
       { identifier: 'coach@everygamehq.test', label: 'Coach' },
+      { identifier: 'coach2@everygamehq.test', label: 'Coach2' },
       { identifier: 'parent@everygamehq.test', label: 'Parent' },
       { identifier: 'grandparent@everygamehq.test', label: 'Grandparent' },
       { identifier: 'kid@everygamehq.test', label: 'Youth' },
@@ -761,6 +781,7 @@ export type OrganizationRole = 'admin' | 'coach';
 export const ORGANIZATION_ROLES: { key: OrganizationRole; label: string }[] = [
   { key: 'admin', label: 'Admin' },
   { key: 'coach', label: 'Coach' },
+      { identifier: 'coach2@everygamehq.test', label: 'Coach2' },
 ];
 // isCoach: they have a coach account, so they can coach its events and teams.
 export type OrganizationStaff = { id: number; user: ApiUser; role: OrganizationRole; email: string | null; phone: string | null; isCoach: boolean };
@@ -1579,6 +1600,7 @@ export const api = {
     call<{ messages: CoachMessage[] }>(`/api/outreach/messages/${organizationId ? `?organizationId=${organizationId}` : ''}`),
   sendMessage: (message: { organizationId?: number; subject: string; text: string } | { eventId: number; text: string }) =>
     call<CoachMessage>('/api/outreach/messages/', message),
+  contactCenter: () => call<ContactCenter>('/api/outreach/contacts/'),
   blockedSenders: () => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/'),
   blockSender: (sender: { coachId: number } | { organizationId: number }) => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/', sender),
   unblockSender: (id: number) => call<{ blocked: BlockedSender[] }>(`/api/outreach/blocked/${id}/`, undefined, 'DELETE'),

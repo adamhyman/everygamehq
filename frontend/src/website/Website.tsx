@@ -26,9 +26,13 @@ export default function Website() {
   const [route, setRoute] = useState(() => routeFromPath(currentAddress()));
   const [unread, setUnread] = useState(0);
   // The part of the site in the header that's open, if it's one of them.
-  // Links to notification settings and the app icon open the Account page.
+  // Links to notification settings, the Contact Center, and the app icon open the Account page.
   const view =
-    route.page === 'section' ? route.section : route.page === 'notificationSettings' || route.page === 'appIcon' ? 'account' : null;
+    route.page === 'section'
+      ? route.section
+      : route.page === 'notificationSettings' || route.page === 'contactCenter' || route.page === 'appIcon'
+        ? 'account'
+        : null;
 
   // Each page has its own address, so it can be linked to and the back button works.
   useEffect(() => {
@@ -82,6 +86,8 @@ export default function Website() {
             ? 'Notification settings'
             : route.page === 'appIcon'
             ? 'App icon'
+            : route.page === 'contactCenter'
+            ? 'Contact Center'
             : route.page === 'stopMessages'
             ? 'Stop messages'
             : view

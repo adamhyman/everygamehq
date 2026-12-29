@@ -97,6 +97,7 @@ export function Page({
   if (route.page === 'notificationSettings')
     return <AccountScreen key={`${user.id}-${route.youthId}`} {...account} startPerson={route.youthId} startTab="notifications" />;
   if (route.page === 'appIcon') return <AccountScreen key={user.id} {...account} startTab="app" />;
+  if (route.page === 'contactCenter') return <AccountScreen key={user.id} {...account} startTab="contacts" />;
   const section = route.page === 'section' ? route.section : 'home';
   if (section === 'account') return <AccountScreen key={user.id} {...account} />;
   if (section === 'notifications') return <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;
