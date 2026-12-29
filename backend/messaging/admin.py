@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Block, Conversation, Member, Message, Poll, PollOption, PollVote, Report
+from .models import Block, Conversation, Member, Message, PersonReport, Poll, PollOption, PollVote, Report
 
 
 @admin.register(Conversation)
@@ -55,3 +55,9 @@ class PollAdmin(admin.ModelAdmin):
 class PollVoteAdmin(admin.ModelAdmin):
     list_display = ['poll', 'player', 'option', 'voted_by', 'updated_at']
     raw_id_fields = ['poll', 'option', 'player', 'voted_by']
+
+
+@admin.register(PersonReport)
+class PersonReportAdmin(admin.ModelAdmin):
+    list_display = ['created_at', 'reported_by', 'person', 'category', 'resolved_at']
+    raw_id_fields = ['conversation', 'person', 'reported_by']

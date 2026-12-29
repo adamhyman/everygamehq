@@ -177,3 +177,29 @@ class Report(models.Model):
 
     def __str__(self):
         return f'{self.reported_by} reported {self.message}'
+
+
+class PersonReport(models.Model):
+    """Someone reporting the other person in a conversation between the two of them, like a stranger sending unwanted
+    messages. Staff see that person's messages there with it, on the Reports page (moderation/)."""
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name='person_reports')
+    person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    reported_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    # Why, from moderation.reasons.Reason, and more in their own words.
+    category = models.CharField(max_length=20)
+    reason = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    # When EveryGameHQ staff dealt with it.
+    resolved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['conversation', 'reported_by'], condition=models.Q(resolved_at__isnull=True), name='report_a_person_once',
+            ),
+        ]
+
+    def __str__(self):
+        return f'{self.reported_by} reported {self.person}'

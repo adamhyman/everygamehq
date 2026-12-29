@@ -9,4 +9,5 @@ urlpatterns = [
     path('staff/messages/<int:message_id>/', views.message_action),
     path('staff/messages/<int:message_id>/context/', views.message_context),
     path('staff/bans/<int:ban_id>/', views.lift_ban),
+    path('staff/person-reports/<int:report_id>/', views.person_action),
 ]

@@ -14,7 +14,7 @@ from rest_framework.response import Response
 
 from accounts.models import User, public_json
 from accounts.profiles import parse_id
-from moderation.alerts import message_reported
+from moderation.alerts import message_reported, person_reported
 from moderation.models import MessagingBan
 from moderation.reasons import parse_reason
 from teams.models import Team
@@ -24,7 +24,7 @@ from .members import (
     admin_team_chats, BANNED, banned, blocks, can_message, can_post, chat_open, families_of, guardians_of, in_team_chat, is_member,
     my_team_chats, people_in, ROLE_ORDER, runs_chat, state_of, team_labels, team_people,
 )
-from .models import Block, Conversation, Member, Message, Report
+from .models import Block, Conversation, Member, Message, PersonReport, Report
 from .polls import add_poll, poll_json
 
 MAX_TEXT = 5000
@@ -512,6 +512,31 @@ def report(request, message_id):
             found.hidden_at = found.changed_at = timezone.now()
             found.save(update_fields=['hidden_at', 'changed_at'])
     return Response(message_json(found, request.user), status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+def report_person(request, conversation_id):
+    """POST {reason, details}: in a conversation between two people, reports the other one to EveryGameHQ, whose
+    staff see their messages there with it. They aren't told who reported them."""
+    found, refused = find(request, conversation_id)
+    if refused:
+        return refused
+    if found.kind != Conversation.Kind.DIRECT:
+        return error('You can report someone from a conversation between the two of you, or report a message here.')
+    other = found.members.exclude(user=request.user).select_related('user').first()
+    if other is None:
+        return error('This person is no longer on EveryGameHQ.')
+    try:
+        category, details = parse_reason(request.data)
+    except ValueError as e:
+        return error(str(e))
+    _, made = PersonReport.objects.get_or_create(
+        conversation=found, reported_by=request.user, resolved_at=None,
+        defaults={'person': other.user, 'category': category, 'reason': details},
+    )
+    if made:
+        person_reported(other.user, category)
+    return Response({'detail': "Thanks for telling us. We'll look into it. You can also block them."}, status=status.HTTP_201_CREATED)
 
 
 def blocks_json(user):

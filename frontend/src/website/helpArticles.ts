@@ -282,6 +282,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
           'To remove a message you sent, tap it and choose **Remove**. Everyone sees that a message was removed.',
           'To report a message to EveryGameHQ, tap it, choose **Report**, pick why, and choose **Report** again. You won\'t see it after that unless you choose **Show it**, and once two people report it, nobody sees it while EveryGameHQ looks into it. They aren\'t told who reported it.',
           'To stop someone messaging you, open your conversation with them and choose **Block**. They can\'t message you one to one or add you to groups, and they aren\'t told.',
+          'To report someone who sends you unwanted messages, open your conversation with them, choose **Report**, and pick why. EveryGameHQ sees their messages to you with your report, and they aren\'t told who reported them.',
           'To leave a group, open it and choose **Leave**.',
         ],
       },

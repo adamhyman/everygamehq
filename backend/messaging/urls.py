@@ -12,6 +12,7 @@ urlpatterns = [
     path('conversations/<int:conversation_id>/read/', views.read),
     path('conversations/<int:conversation_id>/leave/', views.leave),
     path('conversations/<int:conversation_id>/members/', views.add_members),
+    path('conversations/<int:conversation_id>/report/', views.report_person),
     path('conversations/<int:conversation_id>/polls/', polls.create),
     path('polls/<int:poll_id>/vote/', polls.vote),
     path('polls/<int:poll_id>/close/', polls.close),

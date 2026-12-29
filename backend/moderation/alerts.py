@@ -53,6 +53,11 @@ def media_reported(media, reporter, reason):
         tell_staff(f'a {media.kind}' + (f" on {post.team.name}'s page" if post else ''))
 
 
+def person_reported(person, reason):
+    if reason == Reason.SAFETY:
+        tell_staff(f'{person.full_name or "someone"}, in a conversation')
+
+
 def reviewed(reporters, removed_from=None, **about):
     """Tells each person who reported it that staff looked into it, and with removed_from, tells whoever posted it
     that EveryGameHQ removed it. about is chat_message= or media=."""

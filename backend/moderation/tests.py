@@ -225,3 +225,24 @@ class TeamPhotoReportTests(GalleryTestCase):
         client_for(staff).post(f'/api/staff/media/{media.id}/', {'action': 'keep'}, format='json')
         self.assertIn('media_removed', Notification.objects.filter(user=self.sam).values_list('kind', flat=True))
         self.assertEqual(list(Notification.objects.filter(user=self.riley).values_list('kind', flat=True)), ['report_reviewed'])
+
+
+class PersonReportTests(ChatReportTestCase):
+    def test_reporting_someone_from_a_conversation_between_the_two_of_you(self):
+        stranger = User.objects.create_user('val@example.com', None, first_name='Val')
+        start = client_for(stranger).post('/api/conversations/', {'userId': self.mom.id, 'text': 'Hey'}, format='json').data
+        client_for(stranger).post(f'/api/conversations/{start["id"]}/messages/', {'text': 'Answer me'}, format='json')
+        res = client_for(self.mom).post(f'/api/conversations/{start["id"]}/report/', {'reason': 'bullying', 'details': 'Keeps writing'}, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        # Only for two people.
+        res = client_for(self.mom).post(f'/api/conversations/{self.chat}/report/', {'reason': 'spam'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        page = client_for(self.staff).get('/api/staff/reports/').data
+        [reported] = page['people']
+        self.assertEqual((reported['person']['firstName'], reported['report']['details']), ('Val', 'Keeps writing'))
+        self.assertEqual([m['text'] for m in reported['messages']], ['Hey', 'Answer me'])
+        self.assertEqual(page['waiting'], 1)
+        page = client_for(self.staff).post(f'/api/staff/person-reports/{reported["id"]}/', {'action': 'ban'}, format='json').data
+        self.assertEqual((page['people'], [b['person']['firstName'] for b in page['bans']]), ([], ['Val']))
+        self.assertEqual(list(Notification.objects.filter(user=self.mom).values_list('kind', flat=True)), ['report_reviewed'])
+        self.assertFalse(Notification.objects.filter(user=stranger).exists())

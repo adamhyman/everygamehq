@@ -13,6 +13,7 @@ class StaffAction(models.Model):
         VIEW_CONVERSATION = 'view_conversation', 'Read the conversation around a message'
         BAN = 'ban', 'Stopped someone sending messages'
         LIFT_BAN = 'lift_ban', 'Let someone send messages again'
+        KEEP_PERSON = 'keep_person', 'Took no action on a reported person'
         TURN_OFF = 'turn_off', 'Turned off an account'
 
     # Kept when the staff member's account is deleted, without them.

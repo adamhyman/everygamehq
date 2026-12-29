@@ -216,6 +216,8 @@ export function ConversationScreen({
   const [shownAnyway, setShownAnyway] = useState<number[]>([]);
   const [showMembers, setShowMembers] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
+  // Reporting the other person, in a conversation between two people.
+  const [reportingPerson, setReportingPerson] = useState(false);
   const [asking, setAsking] = useState(false);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   // Whether the newest messages are showing, so new ones scroll into view without pulling someone back from older ones.
@@ -421,7 +423,21 @@ export function ConversationScreen({
         {convo.kind === 'group' && <Button label="Rename" kind="secondary" onPress={() => setRenaming(convo.name)} />}
         {convo.kind === 'group' && <Button label="Leave" kind="secondary" onPress={leave} />}
         {other && <Button label={convo.blocked ? 'Unblock' : 'Block'} kind="secondary" onPress={block} />}
+        {other && <Button label="Report" kind="secondary" onPress={() => setReportingPerson(true)} />}
       </View>
+
+      {reportingPerson && other && (
+        <ReportForm
+          what={fullName(other)}
+          note="EveryGameHQ will see their messages here with your report."
+          onReport={async (reason, details) => {
+            const res = await api.reportPerson(convo.id, reason, details);
+            setReportingPerson(false);
+            setNote({ text: res.detail, kind: 'success' });
+          }}
+          onCancel={() => setReportingPerson(false)}
+        />
+      )}
 
       {asking && (
         <PollForm

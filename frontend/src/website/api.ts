@@ -540,6 +540,9 @@ export type ReportedMessage = StaffMessage & {
   reports: StaffReport[];
 };
 
+// Someone reported from a conversation between two people, with the messages they sent there.
+export type ReportedPerson = { id: number; person: StaffPerson; conversationId: number; report: StaffReport; messages: StaffMessage[] };
+
 // Someone stopped from sending messages, and who stopped them.
 export type MessagingBan = { id: number; person: StaffPerson; staff: ApiUser | null; createdAt: number };
 
@@ -555,7 +558,14 @@ export type StaffAction = {
   createdAt: number;
 };
 
-export type ReportsPage = { photos: ReportedMedia[]; messages: ReportedMessage[]; bans: MessagingBan[]; done: StaffAction[]; waiting: number };
+export type ReportsPage = {
+  photos: ReportedMedia[];
+  messages: ReportedMessage[];
+  people: ReportedPerson[];
+  bans: MessagingBan[];
+  done: StaffAction[];
+  waiting: number;
+};
 
 // Conversations between adults (backend/messaging): two people, a group, or a team's chat, whose members come from its
 // roster. Youth are never in them.
@@ -1776,6 +1786,8 @@ export const api = {
     call<ReportsPage>(`/api/staff/messages/${messageId}/`, { action }),
   // The messages around a reported one. Staff reading them is kept.
   messageContext: (messageId: number) => call<{ messages: StaffMessage[] }>(`/api/staff/messages/${messageId}/context/`),
+  // keep: take no action; ban: stop them sending messages; turnOff: turn off their account.
+  reviewPerson: (reportId: number, action: 'keep' | 'ban' | 'turnOff') => call<ReportsPage>(`/api/staff/person-reports/${reportId}/`, { action }),
   liftMessagingBan: (banId: number) => call<ReportsPage>(`/api/staff/bans/${banId}/`, undefined, 'DELETE'),
   conversations: () => call<{ conversations: Conversation[] }>('/api/conversations/'),
   unreadMessages: () => call<{ unread: number }>('/api/conversations/unread/'),
@@ -1806,6 +1818,9 @@ export const api = {
     call<ChatMessage>(`/api/polls/${pollId}/vote/`, { playerId, optionId }),
   closePoll: (pollId: number) => call<ChatMessage>(`/api/polls/${pollId}/close/`, {}),
   removeChatMessage: (id: number) => call<ChatMessage>(`/api/messages/${id}/`, undefined, 'DELETE'),
+  // In a conversation between two people, reports the other one.
+  reportPerson: (conversationId: number, reason: ReportReason, details: string) =>
+    call<{ detail: string }>(`/api/conversations/${conversationId}/report/`, { reason, details }),
   reportChatMessage: (id: number, reason: ReportReason, details: string) => call<ChatMessage>(`/api/messages/${id}/report/`, { reason, details }),
   messageBlocks: () => call<{ blocked: ApiUser[] }>('/api/message-blocks/'),
   blockMessages: (userId: number) => call<{ blocked: ApiUser[] }>('/api/message-blocks/', { userId }),

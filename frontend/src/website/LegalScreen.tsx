@@ -91,6 +91,10 @@ function PrivacyPolicy() {
         you've muted, the people you've blocked, and the messages you've reported.
       </Li>
       <Li>
+        <B>Reports:</B> when you report a photo, video, message, or person, why you reported it, anything you add in your
+        own words, and when. We also keep a record of what EveryGameHQ staff do about reports.
+      </Li>
+      <Li>
         <B>Verification and SMS records:</B> whether your email or phone number is verified, and if you agree to receive
         text messages, your phone number and a record of that consent.
       </Li>
@@ -154,6 +158,14 @@ function PrivacyPolicy() {
         block isn't told.
       </Li>
       <Li>
+        <B>With EveryGameHQ staff, when something is reported:</B> our staff see what was reported, who reported it and
+        why, and who posted it. For a reported message they can also read the messages around it in that conversation,
+        and for a reported person, the messages that person sent in the conversation they were reported from. We keep a
+        record each time staff read a conversation this way. Whoever is reported isn't told who reported them. The
+        coaches, team manager, and admins of a team are told when a message in its chat or a photo on its page is
+        reported, but not who reported it.
+      </Li>
+      <Li>
         <B>With service providers that run the service for us:</B> hosting and database providers, an email delivery
         provider, a text message delivery provider, and Expo, which passes notifications to Apple and Google to send to
         your phone. They may use the information only to provide their services to us.
@@ -186,7 +198,9 @@ function PrivacyPolicy() {
 
       <P>
         When you remove a message, it shows as removed to everyone, but we keep what it said, so we can look into it if
-        someone reports it. Leaving a group stops you seeing it, but your messages stay in it.
+        someone reports it. Leaving a group stops you seeing it, but your messages stay in it. Photos, videos, and
+        messages EveryGameHQ removes after a report are kept, hidden from everyone, along with the reports about them
+        and what staff did.
       </P>
 
       <H2>Security</H2>
@@ -229,8 +243,18 @@ function TermsOfService() {
       <H2>Using {APP_NAME}</H2>
       <P>Don't misuse the service. For example, don't:</P>
       <Li>use it to harass anyone, or add or invite people without permission;</Li>
+      <Li>post messages, photos, or videos that are abusive, threatening, or not appropriate for kids;</Li>
+      <Li>report things or people you know aren't a problem;</Li>
       <Li>try to get into accounts or data that aren't yours;</Li>
       <Li>interfere with the service or use it to send spam.</Li>
+
+      <H2>Reports</H2>
+      <P>
+        Anyone can report a photo, video, message, or person to us. EveryGameHQ staff look at every report. A reported
+        photo or video is hidden from everyone while we look into it, and a reported message is hidden from whoever
+        reported it, and from everyone once two people have reported it. We may remove what was reported, stop someone
+        from sending messages, or turn off their account. If we remove something you posted, we'll tell you.
+      </P>
 
       <H2>Your data</H2>
       <P>

@@ -12,7 +12,7 @@ from rest_framework.response import Response
 
 from accounts.models import PushDevice, public_json
 from gallery.models import AbuseReport, Media
-from messaging.models import Conversation, Message, Report
+from messaging.models import Conversation, Message, PersonReport, Report
 
 from .alerts import reviewed
 from .models import MessagingBan, StaffAction
@@ -135,6 +135,18 @@ def action_json(action):
     }
 
 
+def person_report_json(report):
+    """A reported person, with the messages they sent in the conversation, newest last, as staff see them."""
+    sent = report.conversation.messages.filter(sender=report.person).select_related('sender', 'poll').order_by('-id')[:CONTEXT * 2]
+    return {
+        'id': report.id,
+        'person': person_json(report.person),
+        'conversationId': report.conversation_id,
+        'report': report_json(report),
+        'messages': [message_json(m, with_reports=False) for m in reversed(sent)],
+    }
+
+
 def ban_json(ban):
     return {'id': ban.id, 'person': person_json(ban.user), 'staff': public_json(ban.staff) if ban.staff else None, 'createdAt': millis(ban.created_at)}
 
@@ -144,13 +156,17 @@ def waiting_media():
 
 
 def waiting_messages():
-    return Message.objects.filter(reports__resolved_at__isnull=True).distinct()
+    return Message.objects.filter(pk__in=Report.objects.filter(resolved_at__isnull=True).values('message'))
+
+
+def waiting_people():
+    return PersonReport.objects.filter(resolved_at__isnull=True)
 
 
 def page():
-    """{photos, messages, bans, done, waiting}: the photos, videos, and messages with reports nobody has reviewed,
-    oldest report first, the people stopped from sending messages, what staff have done lately, and how many reports
-    are waiting."""
+    """{photos, messages, people, bans, done, waiting}: the photos, videos, messages, and people with reports nobody has
+    reviewed, oldest report first, the people stopped from sending messages, what staff have done lately, and how many
+    reports are waiting."""
     photos = (
         waiting_media()
         .select_related('uploaded_by', 'team_post__team')
@@ -163,14 +179,16 @@ def page():
         .prefetch_related('reports__reported_by')
     )
     messages = sorted((message_json(m) for m in messages), key=lambda m: m['reports'][0]['createdAt'] if m['reports'] else 0)
+    people = [person_report_json(r) for r in waiting_people().select_related('person', 'reported_by', 'conversation').order_by('created_at')]
     bans = MessagingBan.objects.current().select_related('user', 'staff')
     done = StaffAction.objects.select_related('staff', 'person')[:DONE_SHOWN]
     return {
         'photos': photos,
         'messages': messages,
+        'people': people,
         'bans': [ban_json(b) for b in bans],
         'done': [action_json(a) for a in done],
-        'waiting': len(photos) + len(messages),
+        'waiting': len(photos) + len(messages) + len(people),
     }
 
 
@@ -187,7 +205,7 @@ def waiting(request):
     """{waiting}: how many reports are waiting, for the count on the Reports link."""
     if not is_staff(request.user):
         return not_found()
-    return Response({'waiting': waiting_media().count() + waiting_messages().count()})
+    return Response({'waiting': waiting_media().count() + waiting_messages().count() + waiting_people().count()})
 
 
 def turn_off(person):
@@ -310,4 +328,32 @@ def lift_ban(request, ban_id):
         found.lifted_at, found.lifted_by = timezone.now(), request.user
         found.save(update_fields=['lifted_at', 'lifted_by'])
         StaffAction.objects.create(staff=request.user, action=StaffAction.Action.LIFT_BAN, person=found.user)
+    return Response(page())
+
+
+@api_view(['POST'])
+def person_action(request, report_id):
+    """POST {action}: what to do about a reported person, which answers the report. keep: nothing. ban: they can't send
+    messages until staff let them. turnOff: their account is turned off. Returns the page."""
+    if not is_staff(request.user):
+        return not_found()
+    action = request.data.get('action')
+    if action not in ('keep', 'ban', 'turnOff'):
+        return error('Choose take no action, stop them messaging, or turn off their account.')
+    report = PersonReport.objects.select_related('person', 'reported_by').filter(pk=report_id, resolved_at__isnull=True).first()
+    if report is None:
+        return error('No such report, or it was dealt with already.', status.HTTP_404_NOT_FOUND)
+    person = report.person
+    log = {'staff': request.user, 'person': person}
+    with transaction.atomic():
+        report.resolved_at = timezone.now()
+        report.save(update_fields=['resolved_at'])
+        reviewed({report.reported_by})
+        if action == 'keep':
+            StaffAction.objects.create(action=StaffAction.Action.KEEP_PERSON, **log)
+        elif action == 'ban' and ban(person, request.user):
+            StaffAction.objects.create(action=StaffAction.Action.BAN, **log)
+        elif action == 'turnOff' and person.is_active:
+            turn_off(person)
+            StaffAction.objects.create(action=StaffAction.Action.TURN_OFF, **log)
     return Response(page())

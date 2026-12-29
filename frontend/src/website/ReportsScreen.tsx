@@ -11,6 +11,7 @@ import {
   type ApiUser,
   type ReportedMedia,
   type ReportedMessage,
+  type ReportedPerson,
   type ReportsPage,
   type StaffMessage,
   type StaffPerson,
@@ -24,7 +25,7 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Somethin
 const when = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-type Tab = 'photos' | 'messages' | 'bans' | 'done';
+type Tab = 'photos' | 'messages' | 'people' | 'bans' | 'done';
 
 // Their name, and whether their account is turned off.
 function Person({ person }: { person: StaffPerson | null }) {
@@ -110,6 +111,17 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
     }[action];
     if (question && !(await confirm(question, action === 'ban' ? 'Stop them' : 'Turn off'))) return;
     run(`message-${message.id}-${action}`, () => api.reviewMessage(message.id, action));
+  };
+
+  const reviewPerson = async (reported: ReportedPerson, action: 'keep' | 'ban' | 'turnOff') => {
+    const name = fullName(reported.person);
+    const question = {
+      keep: null,
+      ban: `Stop ${name} sending messages? They'll still be able to read their conversations, until you let them message again.`,
+      turnOff: `Turn off ${name}'s account? They won't be able to log in.`,
+    }[action];
+    if (question && !(await confirm(question, action === 'ban' ? 'Stop them' : 'Turn off'))) return;
+    run(`person-${reported.id}-${action}`, () => api.reviewPerson(reported.id, action));
   };
 
   const readAround = async (message: ReportedMessage) => {
@@ -211,6 +223,44 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
             </View>
           </Card>
         ));
+  else if (tab === 'people')
+    shown = !page.people.length
+      ? nothing('No reported people are waiting.')
+      : page.people.map((p) => (
+          <Card key={p.id}>
+            <View style={{ gap: 10 }}>
+              <Text style={{ color: t.text, fontSize: 16 }}>
+                <Person person={p.person} />, reported from a conversation between the two of them
+              </Text>
+              <Reports reports={[p.report]} />
+              <Text style={{ color: t.mutedStrong, fontWeight: '600' }}>Their messages there</Text>
+              <View style={{ gap: 4, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: t.grid }}>
+                {p.messages.length ? (
+                  p.messages.map((c) => (
+                    <Text key={c.id} style={{ color: t.text }}>
+                      <Text style={{ color: t.mutedStrong }}>
+                        {when(c.createdAt)}
+                        {c.removed ? ' (removed)' : ''}:{' '}
+                      </Text>
+                      {c.text}
+                    </Text>
+                  ))
+                ) : (
+                  <Text style={{ color: t.muted }}>They haven't sent any.</Text>
+                )}
+              </View>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <Button label="Take no action" kind="secondary" busy={busy === `person-${p.id}-keep`} onPress={() => reviewPerson(p, 'keep')} />
+                {p.person.active && (
+                  <>
+                    <Button label="Stop them messaging" kind="danger" busy={busy === `person-${p.id}-ban`} onPress={() => reviewPerson(p, 'ban')} />
+                    <Button label="Turn off their account" kind="danger" busy={busy === `person-${p.id}-turnOff`} onPress={() => reviewPerson(p, 'turnOff')} />
+                  </>
+                )}
+              </View>
+            </View>
+          </Card>
+        ));
   else if (tab === 'bans')
     shown = !page.bans.length ? (
       nothing('Nobody is stopped from sending messages.')
@@ -259,6 +309,7 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
         options={[
           { key: 'photos' as const, label: counted('Photos and videos', page?.photos.length ?? 0) },
           { key: 'messages' as const, label: counted('Messages', page?.messages.length ?? 0) },
+          { key: 'people' as const, label: counted('People', page?.people.length ?? 0) },
           { key: 'bans' as const, label: counted('Stopped from messaging', page?.bans.length ?? 0) },
           { key: 'done' as const, label: 'Done' },
         ]}
