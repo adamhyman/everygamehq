@@ -27,7 +27,7 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
         .filter(Boolean)
         .join(' '),
     },
-    { key: 'practice', label: 'Practice', about: 'Record shooting practice and see how it changes over time.' },
+    { key: 'practice', label: 'Practice', about: 'Record shooting practice, see how it changes over time, and see game stats.' },
     ...(hasSchedule(user)
       ? [
           {
@@ -44,9 +44,9 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
       key: 'account',
       label: 'Account',
       about:
-        coach || hasRole(user, 'parent')
-          ? 'Your profile and family, and your players: adding them, and their stats and heat maps.'
-          : 'Your profile and family, and your stats and heat maps.',
+        hasRole(user, 'parent')
+          ? 'Settings for you and your children: profiles, login, notifications, calendar links, and family.'
+          : 'Your profile, login, notifications, calendar link, and family.',
     },
   ];
 }

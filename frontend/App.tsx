@@ -174,7 +174,7 @@ export default function App() {
     setTab('home');
   };
 
-  const pageProps = { user, ready, setUser, goTo, redirect, unread, onUnreadChanged };
+  const pageProps = { user, ready, setUser, goTo, redirect, unread, onUnreadChanged, onLogOut: logOut };
   const tabs = TABS.filter((s) => s.key !== 'schedule' || (user && hasSchedule(user)));
   const top = stack[stack.length - 1];
 

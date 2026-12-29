@@ -20,7 +20,7 @@ import {
 } from './api';
 import { APP_NAME, BRAND_NAME, LEGAL_PATHS, type LegalPage } from './LegalScreen';
 import { useGoTo } from './routes';
-import { Button, Card, Field, Message } from './ui';
+import { Button, Card, Field, Message, notice } from './ui';
 
 const SIGN_UP_ROLES: { key: Role; label: string }[] = [
   { key: 'player', label: 'Player' },
@@ -109,6 +109,13 @@ export function AuthScreen({
     run(async () => {
       const session = await api.verifyCode(sentTo!, code);
       await saveToken(session.token);
+      if (session.welcomeBack)
+        await notice(
+          'Welcome back',
+          session.welcomeBack.wasDeleting
+            ? "Your account is active again, and it won't be deleted."
+            : 'Your account is active again.',
+        );
       onSignedIn(session.user);
     });
 

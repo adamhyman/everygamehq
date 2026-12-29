@@ -116,7 +116,7 @@ export function PersonScreen({
         {isMe && <Text style={[line, { color: t.muted }]}>This is your page. Share its address so people can find you.</Text>}
         {isMe && role === 'coach' && (
           <Text style={[line, { color: t.muted }]}>
-            You can show your email and phone number here, to people who are logged in, from your Account page.
+            You can show your email and phone number here, to people who are logged in, from your Account page, under Profile.
           </Text>
         )}
         {page.yourLink && <Text style={[line, { color: t.text, fontWeight: '600' }]}>{yourLinkText(page.yourLink)}</Text>}

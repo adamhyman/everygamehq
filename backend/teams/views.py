@@ -410,7 +410,7 @@ def where_it_plays(team):
 def public_team_json(team):
     """The team's public page, for anyone with the link: where it plays, its coaches and manager (without how to
     reach them), and whether its schedule is shown. Never its players or their families."""
-    staff = list(team.staff.select_related('user'))
+    staff = list(team.staff.filter(user__is_active=True).select_related('user'))
     photos = {p.user_id: p.url for p in ProfilePhoto.shown().filter(user__in=[s.user_id for s in staff])}
     plays_in = [] if team.league else team.applications.filter(status='approved').select_related('division__season__league')
     return where_it_plays(team) | {
@@ -432,8 +432,9 @@ def team_json(user, found):
     from .independent import independent_json
 
     runs_it = found.staff.filter(user=user).exists() or (found.league and runs(user, found.league))
-    members = list(found.members.filter(left_at__isnull=True).select_related('player'))
-    staff = list(found.staff.select_related('user'))
+    # People who turned off their accounts aren't shown.
+    members = list(found.members.filter(left_at__isnull=True, player__is_active=True).select_related('player'))
+    staff = list(found.staff.filter(user__is_active=True).select_related('user'))
     families = families_of([m.player for m in members]) if runs_it else {}
     # Everyone who can see the team sees its players' and coaches' profile pictures.
     people = [m.player_id for m in members] + [s.user_id for s in staff]

@@ -27,9 +27,12 @@ import {
   type SyncData,
   type YouthPerson,
 } from './api';
+import type { AccountTab } from './AccountScreen';
 import { CalendarFeedLinks } from './CalendarFeed';
+import { CloseAccount } from './CloseAccount';
+import { NotificationSettings } from './NotificationSettingsScreen';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
-import { useGoTo, useOpenPage } from './routes';
+import { useOpenPage } from './routes';
 import { Button, Card, Checkbox, confirm, copy, Dropdown, Field, Message, NameLink, SportCheckboxes } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -391,18 +394,20 @@ function ParentInvites({ youth, titleStyle }: { youth: ApiUser; titleStyle: obje
   );
 }
 
+// One of your children, one tab at a time, laid out like your own account.
 export function ManageYouth({
   youth,
   link,
+  tab,
   onChanged,
 }: {
   youth: ApiUser;
   link: ApiLink;
+  tab: AccountTab;
   onChanged: (data: SyncData, note?: string | null) => void;
 }) {
   const { t } = useTheme();
   const openPage = useOpenPage();
-  const goTo = useGoTo();
   const kid = youth.firstName || 'this player';
   const [editing, setEditing] = useState(false);
   const [loginUrl, setLoginUrl] = useState<string | null>(null);
@@ -458,107 +463,127 @@ export function ManageYouth({
 
   const copied = (ok: boolean) => setNote(ok ? { text: 'Copied.', kind: 'success' } : { text: "Couldn't copy. Select the text and copy it instead.", kind: 'error' });
 
+  const closed = async () => onChanged((await api.load()).changes);
+
   const sectionTitle = { fontSize: 16, fontWeight: '700' as const, color: t.heading, marginTop: 20, marginBottom: 6 };
   const body = { color: t.mutedStrong, marginBottom: 10, lineHeight: 20 };
   const quote = { backgroundColor: t.background, color: t.text, padding: 12, borderRadius: 8, marginBottom: 10, lineHeight: 20 };
 
   return (
-    <Card>
+    <View style={{ maxWidth: 720, width: '100%', gap: 16 }}>
       {note && <Message text={note.text} kind={note.kind} />}
 
-      <Text style={[sectionTitle, { marginTop: 0 }]}>Profile</Text>
-      {showsProfilePhoto(youth) && <ProfilePhoto user={youth} managed canChange />}
-      {editing ? (
-        <YouthForm
-          youth={youth}
-          link={link}
-          onCancel={() => setEditing(false)}
-          onSaved={(data) => {
-            setEditing(false);
-            onChanged(data);
-          }}
-        />
-      ) : (
-        <>
-          {youth.username && youth.hasPage && (
-            <Text style={body}>
-              Player page:{' '}
-              <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => openPage(personPath('player', youth.username!))}>
-                {pagePath('player', youth.username)}
-              </Text>
-            </Text>
-          )}
-          <Text style={body}>
-            {[youth.email, youth.phone].filter(Boolean).join(' · ') || 'No email or phone.'}
-            {youth.birthDate && `\nBorn ${showDate(youth.birthDate)} (age ${ageOn(youth.birthDate)})`}
-            {(youth.sports?.length ?? 0) > 1 && `\nPlays ${sportsLabel(youth.sports)}`}
-            {youth.juniorCoach && `\n${kid} is a Junior Coach.`}
-          </Text>
-          {youth.juniorCoach && (
-            <View style={{ flexDirection: 'row', marginBottom: 12 }}>
-              <Button label="Turn off Junior Coach" kind="secondary" onPress={stopJuniorCoach} busy={busy === 'junior'} />
-            </View>
-          )}
-          {youth.claimed ? (
-            <Text style={body}>{kid} has set up their own account, so only they can change their profile.</Text>
+      {tab === 'profile' && (
+        <Card title="Profile">
+          {showsProfilePhoto(youth) && <ProfilePhoto user={youth} managed canChange />}
+          {editing ? (
+            <YouthForm
+              youth={youth}
+              link={link}
+              onCancel={() => setEditing(false)}
+              onSaved={(data) => {
+                setEditing(false);
+                onChanged(data);
+              }}
+            />
           ) : (
-            <Button label="Edit" kind="secondary" onPress={() => setEditing(true)} />
+            <>
+              {youth.username && youth.hasPage && (
+                <Text style={body}>
+                  Player page:{' '}
+                  <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => openPage(personPath('player', youth.username!))}>
+                    {pagePath('player', youth.username)}
+                  </Text>
+                </Text>
+              )}
+              <Text style={body}>
+                {[youth.email, youth.phone].filter(Boolean).join(' · ') || 'No email or phone.'}
+                {youth.birthDate && `\nBorn ${showDate(youth.birthDate)} (age ${ageOn(youth.birthDate)})`}
+                {(youth.sports?.length ?? 0) > 1 && `\nPlays ${sportsLabel(youth.sports)}`}
+                {youth.juniorCoach && `\n${kid} is a Junior Coach.`}
+              </Text>
+              {youth.juniorCoach && (
+                <View style={{ flexDirection: 'row', marginBottom: 12 }}>
+                  <Button label="Turn off Junior Coach" kind="secondary" onPress={stopJuniorCoach} busy={busy === 'junior'} />
+                </View>
+              )}
+              {youth.claimed ? (
+                <Text style={body}>{kid} has set up their own account, so only they can change their profile.</Text>
+              ) : (
+                <View style={{ flexDirection: 'row' }}>
+                  <Button label="Edit" kind="secondary" onPress={() => setEditing(true)} />
+                </View>
+              )}
+            </>
           )}
-        </>
+        </Card>
       )}
 
-      <Text style={sectionTitle}>Notifications</Text>
-      <Text style={body}>
-        Choose which notifications {kid} is also emailed and texted, and the silent hours when texts wait until morning.
-      </Text>
-      <View style={{ flexDirection: 'row' }}>
-        <Button label="Notification settings" kind="secondary" onPress={() => goTo(`/account/notifications/${youth.id}`)} />
-      </View>
-
-      <Text style={sectionTitle}>Parents and guardians</Text>
-      <YouthPeople people={people} error={peopleError} />
-
-      <Text style={sectionTitle}>Log {kid} in on their device</Text>
-      <Text style={body}>
-        Make a one-time link and send it to {kid}. It logs them in to the app, works once, and expires in 7 days.
-      </Text>
-      <Button label="Make a login link" kind="secondary" onPress={makeLoginLink} busy={busy === 'login'} />
-      {loginUrl && (
+      {tab === 'login' && (
         <>
-          <Text selectable style={[quote, { marginTop: 10 }]}>
-            {loginUrl}
-          </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <Button label="Copy link" onPress={() => copy(loginUrl).then(copied)} />
-            {youth.email && (
-              <Button
-                label={`Email to ${kid}`}
-                kind="secondary"
-                onPress={() =>
-                  Linking.openURL(
-                    `mailto:${youth.email}?subject=${encodeURIComponent('Your EveryGameHQ login')}&body=${encodeURIComponent(
-                      `Open this link on your phone to log in to EveryGameHQ:\n${loginUrl}`,
-                    )}`,
-                  )
-                }
-              />
+          {!youth.deactivated && (
+            <Card title={`Log ${kid} in on their device`}>
+              <Text style={body}>
+                Make a one-time link and send it to {kid}. It logs them in to the app, works once, and expires in 7 days.
+              </Text>
+              <View style={{ flexDirection: 'row' }}>
+                <Button label="Make a login link" kind="secondary" onPress={makeLoginLink} busy={busy === 'login'} />
+              </View>
+              {loginUrl && (
+                <>
+                  <Text selectable style={[quote, { marginTop: 10 }]}>
+                    {loginUrl}
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    <Button label="Copy link" onPress={() => copy(loginUrl).then(copied)} />
+                    {youth.email && (
+                      <Button
+                        label={`Email to ${kid}`}
+                        kind="secondary"
+                        onPress={() =>
+                          Linking.openURL(
+                            `mailto:${youth.email}?subject=${encodeURIComponent('Your EveryGameHQ login')}&body=${encodeURIComponent(
+                              `Open this link on your phone to log in to EveryGameHQ:\n${loginUrl}`,
+                            )}`,
+                          )
+                        }
+                      />
+                  )}
+                </View>
+              </>
             )}
-          </View>
+          </Card>
+          )}
+          <CloseAccount youth={youth} onDone={closed} />
         </>
       )}
 
-      <Text style={sectionTitle}>A calendar link just for {kid}</Text>
-      <Text style={body}>
-        Your own calendar link, on the Calendar page, already has {kid}'s schedule. This one has only theirs, for {kid}'s phone or
-        another family member.
-      </Text>
-      <CalendarFeedLinks person={youth} child />
+      {tab === 'notifications' && <NotificationSettings user={youth} youthId={youth.id} />}
 
-      <ParentInvites youth={youth} titleStyle={sectionTitle} />
+      {tab === 'calendar' && (
+        <Card title={`A calendar link just for ${kid}`}>
+          <Text style={body}>
+            Your own calendar link, on the Calendar page, already has {kid}'s schedule. This one has only theirs, for {kid}'s phone or
+            another family member.
+          </Text>
+          <CalendarFeedLinks person={youth} child />
+        </Card>
+      )}
 
-      <Text style={sectionTitle}>Remove</Text>
-      <Text style={body}>Stop seeing {kid} in your players. Their stats stay on their account.</Text>
-      <Button label="Remove from my players" kind="danger" onPress={remove} busy={busy === 'remove'} />
-    </Card>
+      {tab === 'family' && (
+        <>
+          <Card title="Parents and guardians">
+            <YouthPeople people={people} error={peopleError} />
+            <ParentInvites youth={youth} titleStyle={sectionTitle} />
+          </Card>
+          <Card title="Remove">
+            <Text style={body}>Stop seeing {kid} in your players. Their stats stay on their account.</Text>
+            <View style={{ flexDirection: 'row' }}>
+              <Button label="Remove from my players" kind="danger" onPress={remove} busy={busy === 'remove'} />
+            </View>
+          </Card>
+        </>
+      )}
+    </View>
   );
 }

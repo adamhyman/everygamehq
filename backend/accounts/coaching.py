@@ -28,6 +28,11 @@ COACHED_DAYS = 365
 SEEN = Q(team__league__isnull=True) | Q(team__announced_at__isnull=False)
 
 
+def turned_on(ids):
+    """The ids of these people whose accounts are on: nobody coaches, or is coached by, someone who turned theirs off."""
+    return set(User.objects.filter(pk__in=ids, is_active=True).values_list('pk', flat=True))
+
+
 def started_within(events, days):
     """The events in a queryset that started in the last days days and weren't canceled."""
     now = timezone.now()
@@ -50,7 +55,7 @@ def active_players(coach):
     ids = set(TeamMember.objects.filter(team__in=teams, left_at__isnull=True).values_list('player_id', flat=True))
     ids |= went_to(started_within(CoachEvent.objects.filter(CoachEvent.worked_by(coach)), ACTIVE_DAYS))
     ids.discard(coach.pk)
-    return ids
+    return turned_on(ids)
 
 
 def active_coaches(player_ids):
@@ -62,7 +67,7 @@ def active_coaches(player_ids):
     events = CoachEvent.objects.filter(signups__person__in=player_ids).distinct().prefetch_related('other_coaches')
     for event in started_within(events, ACTIVE_DAYS):
         ids |= {event.coach_id, *(u.pk for u in event.other_coaches.all())}
-    return set(User.objects.filter(pk__in=ids - set(player_ids), is_coach=True).values_list('pk', flat=True))
+    return set(User.objects.filter(pk__in=ids - set(player_ids), is_coach=True, is_active=True).values_list('pk', flat=True))
 
 
 def is_active_coach(coach, player):
@@ -89,7 +94,7 @@ def coached_players(coach):
         ids |= set(members.values_list('player_id', flat=True))
     ids |= went_to(started_within(CoachEvent.objects.filter(CoachEvent.worked_by(coach)), COACHED_DAYS))
     ids.discard(coach.pk)
-    return ids
+    return turned_on(ids)
 
 
 def org_coached_players(organization):
@@ -102,4 +107,4 @@ def org_coached_players(organization):
     )
     ids = set(members.values_list('player_id', flat=True))
     ids |= went_to(started_within(CoachEvent.objects.filter(organization=organization), COACHED_DAYS))
-    return ids
+    return turned_on(ids)

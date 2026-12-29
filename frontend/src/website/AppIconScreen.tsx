@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { Image, Platform, Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { SECTION_PATHS } from './routes';
 import { Card, Message } from './ui';
 
 type IconModule = typeof import('expo-alternate-app-icons');
@@ -32,7 +31,7 @@ const ICONS: { name: string | null; label: string; preview: number }[] = [
   { name: 'RedWhiteBlue', label: 'Red, white, and blue', preview: require('../../assets/app-icons/previews/red-white-blue.png') },
 ];
 
-export function AppIconScreen({ goTo }: { goTo: (path: string) => void }) {
+export function AppIconChoice() {
   const { t } = useTheme();
   const [current, setCurrent] = useState<string | null>(() => {
     try {
@@ -55,15 +54,11 @@ export function AppIconScreen({ goTo }: { goTo: (path: string) => void }) {
   };
 
   return (
-    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => goTo(SECTION_PATHS.account)}>
-        ‹ Account
-      </Text>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>App icon</Text>
+    <>
       {!appIcons ? (
         <Message text="Choose the app icon in the EveryGameHQ app on your phone, under Account." kind="info" />
       ) : (
-        <Card>
+        <Card title="App icon">
           <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
             Pick how EveryGameHQ looks on your home screen.
             {Platform.OS === 'android' && ' It can take a moment for your home screen to show the new icon.'}
@@ -93,6 +88,6 @@ export function AppIconScreen({ goTo }: { goTo: (path: string) => void }) {
           </View>
         </Card>
       )}
-    </View>
+    </>
   );
 }

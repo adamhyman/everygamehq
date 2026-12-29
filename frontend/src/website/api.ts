@@ -72,6 +72,9 @@ export type ApiUser = {
   // Only on your own account, for a youth: a new profile picture, or a Junior Coach request, waiting for a parent.
   photoWaiting?: boolean;
   juniorCoachWaiting?: boolean;
+  // A youth's account that's turned off, and when it'll be deleted for good (milliseconds), if it will.
+  deactivated?: boolean;
+  deleteAfter?: number | null;
 };
 
 // Matches the server's User.BetaFeature. They're turned on per account in the admin.
@@ -120,6 +123,10 @@ export function yourLinkText(link: Pick<ApiLink, 'relationship'>) {
   const their = RELATIONSHIPS.find((r) => r.key === link.relationship)?.their ?? 'parent or guardian';
   return their === 'family' ? 'You are family' : `You are their ${their}`;
 }
+
+// What turning off an account would do: what needs someone else first, the children who go with it, and how many days
+// an account turned off to be deleted waits before it's deleted for good.
+export type AccountDeactivation = { problems: string[]; alsoTurnedOff: ApiUser[]; graceDays: number };
 
 // One of a youth player's parents or guardians.
 export type YouthPerson = Pick<ApiLink, 'relationship'> & {
@@ -624,7 +631,8 @@ async function call<T>(path: string, body?: unknown, method?: 'PUT' | 'PATCH' | 
   return data as T;
 }
 
-type Session = { token: string; user: ApiUser };
+// welcomeBack is set when logging in turned your account back on: whether it was going to be deleted.
+type Session = { token: string; user: ApiUser; welcomeBack?: { wasDeleting: boolean } | null };
 
 // Minutes after midnight in the coach's time zone: [[540, 720]] is 9 AM to noon.
 // A third item names locations: [540, 720, [3, 5]] is 9 AM to noon at location 3 or 5.
@@ -1339,6 +1347,7 @@ export type NotificationSettingsChange = {
 };
 const notificationSettingsPath = (youthId?: number) =>
   youthId ? `/api/auth/youth/${youthId}/notification-settings/` : '/api/auth/notification-settings/';
+const deactivationPath = (youthId?: number) => (youthId ? `/api/auth/youth/${youthId}/deactivation/` : '/api/auth/deactivation/');
 
 export const api = {
   // Signing up texts a login code to the phone; verifyCode with it finishes signing up.
@@ -1357,6 +1366,11 @@ export const api = {
   notificationSettings: (youthId?: number) => call<NotificationSettings>(notificationSettingsPath(youthId)),
   saveNotificationSettings: (changes: NotificationSettingsChange, youthId?: number) =>
     call<NotificationSettings>(notificationSettingsPath(youthId), changes, 'PUT'),
+  // Yours, or with a youth's id, your child's: what turning it off would do, and turning it off, to be deleted later or
+  // not. You turn yours back on by logging in; parents turn a youth's back on.
+  accountDeactivation: (youthId?: number) => call<AccountDeactivation>(deactivationPath(youthId)),
+  deactivateAccount: (deleteLater: boolean, youthId?: number) => call<void>(deactivationPath(youthId), { delete: deleteLater }),
+  reactivateYouth: (youthId: number) => call<ApiUser>(`/api/auth/youth/${youthId}/reactivation/`, {}),
   // Once, on an adult account made before everyone was asked for a date of birth.
   setBirthDate: (birthDate: string) => call<ApiUser>('/api/auth/me/', { birthDate }, 'PUT'),
   // Your profile picture as a data URI, or null. With a userId, your child's, if they're a youth.

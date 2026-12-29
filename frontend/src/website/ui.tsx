@@ -462,6 +462,12 @@ export function copy(text: string) {
 }
 
 // Asks before something can't be undone. Phones have no window.confirm, so they get an alert with buttons.
+// A message to read before going on, with just OK.
+export function notice(title: string, message: string) {
+  if (Platform.OS === 'web') return Promise.resolve(window.alert(`${title}\n\n${message}`));
+  return new Promise<void>((resolve) => Alert.alert(title, message, [{ text: 'OK', onPress: () => resolve() }], { onDismiss: () => resolve() }));
+}
+
 export function confirm(message: string, action = 'OK') {
   if (Platform.OS === 'web') return Promise.resolve(window.confirm(message));
   return new Promise<boolean>((resolve) =>

@@ -588,7 +588,8 @@ def sync(request):
         # This user's parents and guardians, and the coaches who coach them now: names only. Also sent as managers,
         # for phone apps from before it was renamed.
         followers = User.objects.filter(
-            Q(member_links__member=request.user, member_links__deleted=False) | Q(pk__in=active_coaches([request.user.pk]))
+            Q(member_links__member=request.user, member_links__deleted=False) | Q(pk__in=active_coaches([request.user.pk])),
+            is_active=True,
         )
         result['followers'] = result['managers'] = [u.to_json(full=False) for u in followers.distinct()]
 

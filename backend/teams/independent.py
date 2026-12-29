@@ -64,13 +64,13 @@ def application_json(application, with_roster=False):
     if with_roster:
         # What a league's admins need to decide: the team, its coaches and how to reach them, and its players.
         team = application.team
-        players = [m.player for m in team.members.filter(left_at__isnull=True).select_related('player')]
+        players = [m.player for m in team.members.filter(left_at__isnull=True, player__is_active=True).select_related('player')]
         data['team'] = {
             'id': team.id,
             'name': team.name,
             'staff': [
                 {'id': s.id, 'user': public_json(s.user), 'role': s.role, 'email': s.user.email, 'phone': s.user.phone}
-                for s in team.staff.select_related('user')
+                for s in team.staff.filter(user__is_active=True).select_related('user')
             ],
             'roster': [
                 {'player': public_json(p), 'birthDate': p.birth_date.isoformat() if p.birth_date else None}

@@ -42,7 +42,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         steps: [
           'Go to everygamehq.com and choose **Don\'t have an account? Create one**.',
-          'Pick what best describes you: **Player**, **Parent / Guardian**, or **Coach**. You can add more roles later on your Account page.',
+          'Pick what best describes you: **Player**, **Parent / Guardian**, or **Coach**. You can add more roles later on **Account**, under **Profile**.',
           'Enter your name, date of birth, and phone number, then choose **Send me a code**.',
           'Type the code we text you and choose **Finish signing up**.',
         ],
@@ -85,16 +85,17 @@ export const HELP_ARTICLES: HelpArticle[] = [
           'Choose **Add player**.',
         ],
       },
-      { p: 'They now appear in your list of players on the Account page. Pick their name to edit their profile, see their other parents and guardians, and more.' },
+      { p: 'They now appear in your list on the Account page. Pick their name to see the same tabs as your own account: **Profile**, **Login**, **Notifications**, **Calendar**, and **Family**. See [your account settings](/help/account).' },
       {
         tip: 'If you\'re a coach, add **Parent** to your account first to add your own child.',
       },
       { h: 'Letting your child use the app' },
       {
-        p: 'Parents can make a one-time login link so a child can use EveryGameHQ on their own phone. On the Account page, pick your child, then under **Log Sam in on their device** (with your child\'s name), choose **Make a login link**. The link works once and expires after 7 days.',
+        p: 'Parents can make a one-time login link so a child can use EveryGameHQ on their own phone. On the Account page, pick your child and open **Login**, then under **Log Sam in on their device** (with your child\'s name), choose **Make a login link**. The link works once and expires after 7 days.',
       },
       { h: 'Removing a player' },
-      { p: 'Pick the player, then choose **Remove from my players**. Their stats stay on their account. If they have other parents or guardians, those people are told.' },
+      { p: 'Pick the player, open **Family**, then choose **Remove from my players**. Their stats stay on their account. If they have other parents or guardians, those people are told.' },
+      { p: 'To deactivate or delete your child\'s account instead, open **Login**. See [your account settings](/help/account#deactivate-or-delete-your-account).' },
     ],
   },
   {
@@ -106,7 +107,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { p: 'Each parent or guardian who accepts an invite can see the child\'s schedule and stats, sign them up for events, and manage their account.' },
       {
         steps: [
-          'Go to **Account** and pick the child.',
+          'Go to **Account**, pick the child, and open **Family**.',
           'Under **Invite a parent or guardian**, choose how they\'re related to your child.',
           'Enter their email or phone number and choose **Invite**.',
           'An email invite is sent for you. For a phone number, choose **Copy message** or **Open in Messages** and send the text from your own phone.',
@@ -115,7 +116,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { p: 'Invites that haven\'t been accepted yet are listed under **Waiting to accept**, where you can send one again or cancel it.' },
       { h: 'Players who run their own account' },
       {
-        p: 'Players under 19 who have their own account can ask someone to be their parent or guardian. On **Account**, under **Parents and guardians**, they pick how the person is related to them, enter that person\'s username, and choose **Send invitation**.',
+        p: 'Players under 19 who have their own account can ask someone to be their parent or guardian. On **Account**, under **Family**, then **Parents and guardians**, they pick how the person is related to them, enter that person\'s username, and choose **Send invitation**.',
       },
     ],
   },
@@ -130,8 +131,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         list: [
           'Players and parents: go to **Calendar**. The link is on the **Calendar** tab, under **Add to your calendar app**. A parent\'s link already includes their children\'s schedules.',
-          'Coaches: go to **Calendar**. The link is on the **Availability** tab, under **Add to your calendar app**.',
-          'A link with only one child\'s schedule, for that child\'s own phone: go to **Account**, pick the child, and find **A calendar link just for Sam** (with your child\'s name).',
+          'Coaches: go to **Calendar**. The link is on the **Calendar** tab, under **Add to your calendar app**.',
+          'It\'s also on **Account**, under **Calendar**.',
+          'A link with only one child\'s schedule, for that child\'s own phone: go to **Account**, pick the child, open **Calendar**, and find **A calendar link just for Sam** (with your child\'s name).',
         ],
       },
       { h: 'Apple Calendar (iPhone, iPad, Mac) or Outlook' },
@@ -468,11 +470,11 @@ export const HELP_ARTICLES: HelpArticle[] = [
           'A youth player\'s requests, such as to become a Junior Coach, which their parent answers.',
         ],
       },
-      { p: 'Coaches and organizations that coached you or your child in the last year can send messages and invites to their events. To stop one, choose **Stop messages** on a message, or use the link in its email. To start them again, go to your notification settings.' },
+      { p: 'Coaches and organizations that coached you or your child in the last year can send messages and invites to their events. To stop one, choose **Stop messages** on a message, or use the link in its email. To start them again, go to **Account** and open **Notifications**.' },
       { tip: 'Parents get and answer their children\'s notifications.' },
       { h: 'Emails and texts' },
       {
-        p: 'Everything shows on the Notifications page. To choose what you\'re also emailed and texted, go to **Account** and press **Notification settings**. Notifications are grouped into kinds, like **Event changes**, **Needs your answer**, and **Teams and leagues**. For each kind, choose **Email right away**, **Daily summary**, or **No emails**. The daily summary is one email at 6:00 PM with everything you chose for it.',
+        p: 'Everything shows on the Notifications page. To choose what you\'re also emailed and texted, go to **Account** and open **Notifications**. Notifications are grouped into kinds, like **Event changes**, **Needs your answer**, and **Teams and leagues**. For each kind, choose **Email right away**, **Daily summary**, or **No emails**. The daily summary is one email at 6:00 PM with everything you chose for it.',
       },
       {
         p: 'When an event you or your children are going to is canceled, or its time or place changes, you\'re emailed right away at first. If it\'s within the next 24 hours, you\'re texted too, at a phone number you\'ve logged in with. To stop texts, clear **Text me too** under **Event changes**.',
@@ -484,7 +486,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         p: 'Phone notifications come without a sound during silent hours. Texts wait until your silent hours end: 9:00 PM to 7:00 AM at first. Change the times under **Silent hours**, pick other times for Friday and Saturday nights, or turn silent hours off. With **Text urgent event changes anyway** checked, news about an event that starts before silent hours end, or within 2 hours after, is texted right away.',
       },
-      { tip: 'Parents choose these for their children: on **Account**, pick your child and press **Notification settings**.' },
+      { tip: 'Parents choose these for their children: on **Account**, pick your child and open **Notifications**.' },
     ],
   },
   {
@@ -497,8 +499,40 @@ export const HELP_ARTICLES: HelpArticle[] = [
         p: 'Pick a username on your **Account** page, under **Profile**, and you get your own page: everygamehq.com/player/your-username for players, or /coach/your-username for coaches. It shows photos and videos you\'re tagged in, and a coach\'s upcoming events. Share it so people can find you. Public pages are only for people 18 and over.',
       },
       {
-        p: 'Coaches can also show their email and phone number on their coach page. On your **Account** page, under **On your coach page**, check **Show my email** or **Show my phone number**. Only people who are logged in see them.',
+        p: 'Coaches can also show their email and phone number on their coach page. On your **Account** page, under **Profile**, then **On your coach page**, check **Show my email** or **Show my phone number**. Only people who are logged in see them.',
       },
+    ],
+  },
+  {
+    slug: 'account',
+    title: 'Your account settings',
+    summary: 'Where your profile, login, notifications, calendar, and family settings are, and how to deactivate or delete your account.',
+    for: EVERYONE,
+    body: [
+      { p: 'Everything about you is on **Account**. Parents see their children there too: pick a name to see the same tabs for them.' },
+      {
+        list: [
+          '**Profile**: name, username, email, phone, what you are (player, parent, coach), and for coaches, what your coach page shows.',
+          '**Login**: verify your email, log out, or deactivate or delete your account. For a child, make a login link for their phone.',
+          '**Notifications**: what\'s also emailed, texted, and sent to your phone, and silent hours.',
+          '**Calendar**: your time zone and your calendar link.',
+          '**Family**: your parents and guardians, or a child\'s, and who follows you.',
+          '**App** (in the phone app): the app icon.',
+        ],
+      },
+      { p: 'Settings for a team, organization, or league are on its own page, and a coach\'s hours, locations, and days off are on **Calendar**, under **Settings**. Stats and heat maps from games are on **Practice**, under **Game stats**.' },
+      { h: 'Log out' },
+      { p: 'Choose **Log out** under **Login**, at the top of the website, or at the bottom of Account in the app. It logs you out on every phone and computer.' },
+      { h: 'Deactivate or delete your account' },
+      { p: 'Go to **Account** and open **Login**. If you run a team, organization, league, or event that still needs you, you\'re told what to hand off first.' },
+      {
+        list: [
+          '**Deactivate my account**: you\'re logged out everywhere, and nobody sees you on EveryGameHQ: not on team rosters, as anyone\'s coach, or on your page. You get no emails or texts. Nothing is deleted. Log in any time to make it active again.',
+          '**Delete my account**: it\'s deactivated right away, and deleted for good 90 days later, with its stats, practice, photos, and videos. Log in before then to keep it. Stats and practice you recorded for other players stay on their accounts.',
+        ],
+      },
+      { p: 'Children only you are parent or guardian of are deactivated or deleted with your account. We email you either way.' },
+      { tip: 'Youth players ask a parent or guardian. Parents deactivate or delete a child\'s account from the child\'s **Login** tab, and make a deactivated one active again there. The child\'s other parents and guardians are emailed.' },
     ],
   },
   {
@@ -508,7 +542,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     for: EVERYONE,
     body: [
       {
-        steps: ['Open the EveryGameHQ app on your phone.', 'Go to **Account** and press **Choose app icon**.', 'Tap the icon you want.'],
+        steps: ['Open the EveryGameHQ app on your phone.', 'Go to **Account** and open **App**.', 'Tap the icon you want.'],
       },
       { tip: 'On Android phones, it can take a moment for the home screen to show the new icon.' },
     ],
@@ -521,19 +555,19 @@ export const HELP_ARTICLES: HelpArticle[] = [
     body: [
       { h: 'Become a Junior Coach (16 and older)' },
       {
-        p: 'On **Account**, choose **Ask to be a Junior Coach**. A parent approves it. Junior Coaches can coach younger players whose parents ask them to. They, or their parent, can turn it off at any time.',
+        p: 'On **Account**, under **Profile**, choose **Ask to be a Junior Coach**. A parent approves it. Junior Coaches can coach younger players whose parents ask them to. They, or their parent, can turn it off at any time.',
       },
       { h: 'Switch to your own adult account (18 and older)' },
-      { p: 'You need a verified email or phone number. If you don\'t have one, ask a parent to add your email, then verify it on your Account page.' },
+      { p: 'You need a verified email or phone number. If you don\'t have one, ask a parent to add your email, then verify it on **Account**, under **Login**.' },
       {
         steps: [
-          'On **Account**, choose **Switch to an adult account**.',
+          'On **Account**, under **Profile**, choose **Switch to an adult account**.',
           'Check what you are: player, parent, coach, or more than one.',
           'Save.',
         ],
       },
       {
-        p: 'Once you have an adult account, you decide who follows you. Under **Following you**, you can remove a parent or guardian. Your calendar link is replaced when you switch, so add the new one to your calendar app.',
+        p: 'Once you have an adult account, you decide who follows you. On **Account**, under **Family**, then **Following you**, you can remove a parent or guardian. Your calendar link is replaced when you switch, so add the new one to your calendar app.',
       },
     ],
   },

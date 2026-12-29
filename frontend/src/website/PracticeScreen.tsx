@@ -1,7 +1,8 @@
 // Practice on the website. Pick a sport, if your players play more than one, then a player. Shooting (not for soccer): pick a place, tap a spot on the court, then tap Make or Miss for
 // each shot; its Analytics page shows shooting results over time, as in the app's Practice Charts. Drills and
-// Conditioning: pick a drill, see how it's done, and record how many sets. Coaches and parents record for their youth
-// players; players record for themselves. Workouts are still to come.
+// Conditioning: pick a drill, see how it's done, and record how many sets. Game stats: the stats and heat map from
+// games recorded in the app. Coaches and parents record for their youth players; players record for themselves.
+// Workouts are still to come.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
@@ -15,6 +16,7 @@ import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
 import { activeSports, api, ApiError, fullName, hasBeta, hasRole, type ApiPracticeSession, type ApiUser, type SyncData } from './api';
 import { DrillsPractice } from './DrillsPractice';
+import { GameStats } from './GameStats';
 import { Button, Card, Choice, confirm, DayField, Field, Message, timeOnDay } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -22,7 +24,7 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Somethin
 // Records made here are new to the server, so they're sent with a made-up clientId.
 const newClientId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-type Tab = 'shooting' | 'drills' | 'conditioning' | 'workouts';
+type Tab = 'shooting' | 'drills' | 'conditioning' | 'workouts' | 'stats';
 
 // A tab with `sports` is only shown for those sports.
 const TABS: { key: Tab; label: string; sports?: Sport[] }[] = [
@@ -30,6 +32,7 @@ const TABS: { key: Tab; label: string; sports?: Sport[] }[] = [
   { key: 'drills', label: 'Drills' },
   { key: 'conditioning', label: 'Conditioning', sports: ['basketball', 'soccer', 'karate', 'krav_maga'] },
   { key: 'workouts', label: 'Workouts' },
+  { key: 'stats', label: 'Game stats', sports: ['basketball'] },
 ];
 
 // The pages under Shooting: recording shots, and seeing how they've gone over time.
@@ -283,6 +286,8 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
             <Card title={`${TABS.find((x) => x.key === tab)!.label}: coming soon`}>
               <Text style={body}>{COMING_SOON[tab]}</Text>
             </Card>
+          ) : tab === 'stats' ? (
+            <GameStats key={player.id} player={player} stats={data.stats.filter((s) => s.playerId === player.id)} />
           ) : tab === 'drills' || tab === 'conditioning' ? (
             <DrillsPractice
               key={`${player.id}-${sport}-${tab}`}

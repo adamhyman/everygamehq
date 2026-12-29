@@ -4,7 +4,6 @@ import { ActivityIndicator } from 'react-native';
 import { type ApiUser } from './api';
 import { AccountScreen } from './AccountScreen';
 import { AddBirthDate, needsBirthDate } from './AddBirthDate';
-import { AppIconScreen } from './AppIconScreen';
 import { AuthScreen } from './AuthScreen';
 import { EventScreen } from './EventScreen';
 import { HelpScreen } from './HelpScreen';
@@ -13,7 +12,6 @@ import { InviteScreen } from './InviteScreen';
 import { LeagueManageScreen } from './LeagueManageScreen';
 import { LeagueScreen } from './LeagueScreen';
 import { LegalScreen } from './LegalScreen';
-import { NotificationSettingsScreen } from './NotificationSettingsScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { OrganizationManageScreen } from './OrganizationManageScreen';
 import { OrganizationScreen } from './OrganizationScreen';
@@ -35,6 +33,7 @@ export function Page({
   redirect,
   unread,
   onUnreadChanged,
+  onLogOut,
 }: {
   route: Route;
   user: ApiUser | null;
@@ -46,6 +45,7 @@ export function Page({
   redirect: (path: string) => void;
   unread: number;
   onUnreadChanged: (count: number) => void;
+  onLogOut: () => void;
 }) {
   if (route.page === 'legal') return <LegalScreen page={route.legal} />;
   if (route.page === 'help') return <HelpScreen slug={route.slug} goTo={goTo} />;
@@ -92,11 +92,13 @@ export function Page({
   // Everyone needs a date of birth: adult accounts made before it was asked for add theirs first.
   if (needsBirthDate(user)) return <AddBirthDate onSaved={setUser} />;
   if (route.page === 'teamEvent') return <TeamEventScreen key={route.id} id={route.id} goTo={goTo} />;
+  const account = { user, onUserChanged: setUser, onLogOut };
+  // Older links to these settings open them on the Account page.
   if (route.page === 'notificationSettings')
-    return <NotificationSettingsScreen key={`${user.id}-${route.youthId}`} user={user} youthId={route.youthId} goTo={goTo} />;
-  if (route.page === 'appIcon') return <AppIconScreen goTo={goTo} />;
+    return <AccountScreen key={`${user.id}-${route.youthId}`} {...account} startPerson={route.youthId} startTab="notifications" />;
+  if (route.page === 'appIcon') return <AccountScreen key={user.id} {...account} startTab="app" />;
   const section = route.page === 'section' ? route.section : 'home';
-  if (section === 'account') return <AccountScreen key={user.id} user={user} onUserChanged={setUser} />;
+  if (section === 'account') return <AccountScreen key={user.id} {...account} />;
   if (section === 'notifications') return <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;
   if (section === 'photos') return <PhotosScreen key={user.id} user={user} />;
   if (section === 'practice') return <PracticeScreen key={user.id} user={user} />;

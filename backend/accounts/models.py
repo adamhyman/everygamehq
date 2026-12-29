@@ -165,6 +165,13 @@ class User(AbstractBaseUser, PermissionsMixin):
     # BetaFeature values this person sees. Everyone else sees the app without them.
     beta_features = models.JSONField(default=list, blank=True)
     is_active = models.BooleanField(default=True)
+    # When the account was turned off, and who did it: the person, a youth's parent or guardian, or for a youth turned
+    # off along with their parent's account, that parent. Turned off in the admin, these are empty. See
+    # accounts/deletion.py.
+    deactivated_at = models.DateTimeField(null=True, blank=True)
+    deactivated_by = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    # For an account turned off to be deleted: when it's deleted for good, unless it's turned back on first.
+    delete_after = models.DateTimeField(null=True, blank=True)
     is_staff = models.BooleanField(default=False)
     date_joined = models.DateTimeField(default=timezone.now)
     updated_at = models.DateTimeField(default=timezone.now)
@@ -278,6 +285,9 @@ class User(AbstractBaseUser, PermissionsMixin):
                     'betaFeatures': self.beta_features,
                 }
             data |= {
+                # While it's turned off, and when it'll be deleted, if it will (milliseconds).
+                'deactivated': not self.is_active,
+                'deleteAfter': round(self.delete_after.timestamp() * 1000) if self.delete_after else None,
                 'updatedAt': round(self.updated_at.timestamp() * 1000),
             }
         return data

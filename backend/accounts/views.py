@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import F, Q
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
@@ -16,8 +17,9 @@ from rest_framework.response import Response
 
 from . import notify, push, sms
 from .backends import TEST_LOGIN_CODE, is_test_account
-from . import invites
+from . import deletion, invites
 from .approvals import ask_for_photo
+from .mail import send
 from .codes import send_code, use_code
 from scheduling.models import CalendarFeed
 from sync.models import next_version
@@ -30,6 +32,7 @@ from .models import (
     ParentInvite,
     ProfilePhoto,
     PushDevice,
+    SentEmail,
     User,
     VerificationCode,
     check_timezone,
@@ -47,9 +50,20 @@ def error(message, code=status.HTTP_400_BAD_REQUEST):
     return Response({'error': message}, status=code)
 
 
+def can_log_in():
+    """Who can log in: everyone whose account is on, and those who turned theirs off, which logging in turns back on
+    (see accounts/deletion.py)."""
+    return Q(is_active=True) | Q(deactivated_at__isnull=False, deactivated_by=F('pk'))
+
+
 def logged_in(user, code=status.HTTP_200_OK, timezone=None):
     """The login: its token and the account. timezone is the device's, which becomes where they live if that isn't
-    known yet."""
+    known yet. An account its owner turned off is turned back on, and welcomeBack says so: {wasDeleting}, whether it
+    was going to be deleted."""
+    welcome = None
+    if deletion.can_log_back_in(user):
+        welcome = {'wasDeleting': user.delete_after is not None}
+        deletion.reactivate(user)
     if timezone and not user.timezone:
         try:
             user.timezone = check_timezone(timezone)
@@ -57,7 +71,7 @@ def logged_in(user, code=status.HTTP_200_OK, timezone=None):
         except ValueError:
             pass
     token, _ = Token.objects.get_or_create(user=user)
-    return Response({'token': token.key, 'user': user.own_json()}, status=code)
+    return Response({'token': token.key, 'user': user.own_json(), 'welcomeBack': welcome}, status=code)
 
 
 class LoginCodeThrottle(AnonRateThrottle):
@@ -152,7 +166,7 @@ def login_code_start(request):
         return error(e.messages[0])
     if via == 'phone' and not sms.available():
         return error("We can't text codes yet. Use your email instead.")
-    user = User.objects.filter(**{via: contact}, is_active=True).first()
+    user = User.objects.filter(can_log_in(), **{via: contact}).first()
     # Test accounts use the fixed code, so there's nothing to send.
     if user is not None and not is_test_account(user):
         try:
@@ -175,7 +189,7 @@ def login_code_verify(request):
         via, contact = contact_from(request.data.get('identifier'))
     except ValidationError:
         return wrong
-    user = User.objects.filter(**{via: contact}, is_active=True).first()
+    user = User.objects.filter(can_log_in(), **{via: contact}).first()
     if user is None:
         return wrong
     code = str(request.data.get('code') or '').strip()
@@ -445,6 +459,102 @@ def youth_create(request):
         )
     return Response({'user': youth.to_json(), 'link': link.to_json()}, status=status.HTTP_201_CREATED)
 
+
+
+@api_view(['GET', 'POST'])
+def account_deactivation(request, youth_id=None):
+    """Turning off your account, or with a youth's id your child's (see accounts/deletion.py). GET returns {problems,
+    alsoTurnedOff, graceDays}: problems are sentences saying what needs someone else first; alsoTurnedOff are the youth
+    who go with it, because nobody else is their parent or guardian and they don't run their own account. POST {delete}
+    turns it off once there are no problems, and with delete true, deletes it for good graceDays later. You turn yours
+    back on by logging in; a youth's parents and guardians turn theirs back on (youth/<id>/reactivation/). A youth's
+    parents and guardians turn theirs off."""
+    user = request.user
+    if youth_id is not None:
+        person = managed_youth(user, youth_id)
+        if person is None:
+            return error('Only their parents and guardians can deactivate their account.', status.HTTP_404_NOT_FOUND)
+        if not person.is_active:
+            return error(f"{person.first_name or 'This'}'s account is already deactivated.")
+    else:
+        person = user
+        if user.type == User.Type.YOUTH and Link.objects.filter(member=user, deleted=False).exists():
+            return error('Ask a parent or guardian to deactivate or delete your account.', status.HTTP_403_FORBIDDEN)
+    also = deletion.goes_with(person)
+    problems = [p for u in (person, *also) for p in deletion.problems(u)]
+    if request.method == 'GET':
+        return Response({
+            'problems': problems, 'alsoTurnedOff': [u.to_json(full=False) for u in also], 'graceDays': deletion.GRACE_DAYS,
+        })
+    if problems:
+        return error(problems[0], status.HTTP_409_CONFLICT)
+    delete = request.data.get('delete')
+    if not isinstance(delete, bool):
+        return error('delete must be true or false.')
+    # Told before anything changes, while their parents are still linked.
+    others = list(
+        User.objects.filter(member_links__member=person, member_links__deleted=False, is_active=True)
+        .exclude(pk=user.pk).distinct()
+    ) if person != user else []
+    deletion.deactivate(person, user, delete)
+    tell_deactivated(person, also, user, others)
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['POST'])
+def youth_reactivation(request, youth_id):
+    """One of a youth's parents or guardians turns their account back on, so it isn't deleted. Returns the youth."""
+    person = managed_youth(request.user, youth_id)
+    if person is None:
+        return error('Only their parents and guardians can make their account active again.', status.HTTP_404_NOT_FOUND)
+    if person.is_active:
+        return error(f"{person.first_name or 'This'}'s account is already active.")
+    if person.deactivated_at is None:
+        return error('EveryGameHQ deactivated this account. Contact us about it.', status.HTTP_403_FORBIDDEN)
+    deletion.reactivate(person)
+    return Response(person.to_json())
+
+
+def long_date(moment):
+    """Like "March 29, 2027"."""
+    d = timezone.localdate(moment)
+    return f'{d:%B} {d.day}, {d.year}'
+
+
+def tell_deactivated(person, also, user, others):
+    """Emails that an account was turned off: its owner, when it was their own, so they know if someone else did it
+    with their phone, or a youth's other parents and guardians."""
+    name = person.first_name or 'Your child'
+    when = long_date(person.delete_after) if person.delete_after else None
+    if person == user:
+        children = ''.join(f" and {u.first_name or 'your child'}'s" for u in also)
+        link = notify.page('/')
+        keep = f'log in before {when}' if when else 'log in any time'
+        parts = [
+            (f'You asked to delete your EveryGameHQ account{children}. ' if when else f'You deactivated your EveryGameHQ account{children}. ')
+            + "It's deactivated now: you're logged out everywhere, nobody sees you on EveryGameHQ, and you won't get "
+            "emails or texts from us.",
+            f'On {when} it will be deleted for good, with its stats, practice, photos, and videos. Stats and practice '
+            'you recorded for other players stay on their accounts.' if when else 'Nothing has been deleted.',
+            f'To make it active again, {keep}' + (f': {link}' if link else '.'),
+            "If you didn't do this, someone used your phone or computer while you were logged in.",
+        ]
+        subject = f'Your EveryGameHQ account will be deleted on {when}' if when else 'Your EveryGameHQ account is deactivated'
+        mails = [(user, parts)]
+    else:
+        link = notify.page('/account')
+        by = user.first_name or 'One of their parents'
+        parts = [
+            f"{by} deactivated {name}'s EveryGameHQ account"
+            + (f'. It will be deleted for good on {when}, with its stats, practice, photos, and videos.' if when else '.'),
+            f"To make it active again, pick {name} on your Account page and open Login" + (f': {link}' if link else '.'),
+        ]
+        subject = f"{name}'s EveryGameHQ account will be deleted on {when}" if when else f"{name}'s EveryGameHQ account is deactivated"
+        mails = [(other, parts) for other in others]
+    for to, body in mails:
+        if to.email:
+            address, text = to.email, '\n\n'.join(body)
+            transaction.on_commit(lambda address=address, text=text: send(subject, text, address, SentEmail.Type.OTHER))
 
 
 @api_view(['GET'])

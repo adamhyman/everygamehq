@@ -16,7 +16,6 @@ import {
   type SilentHours,
 } from './api';
 import { parseTime, timeLabel } from './CoachScheduleScreen';
-import { SECTION_PATHS } from './routes';
 import { zoneName } from './timezones';
 import { Card, Checkbox, Choice, Message } from './ui';
 import { BlockedSenders } from './Outreach';
@@ -35,15 +34,7 @@ const EMAIL_CHOICES: { key: EmailChoice; label: string }[] = [
 const SILENT_HOURS: SilentHours = { start: 21 * 60, end: 7 * 60, weekend: null, urgent: true };
 const WEEKEND = { start: 23 * 60, end: 9 * 60 };
 
-export function NotificationSettingsScreen({
-  user,
-  youthId,
-  goTo,
-}: {
-  user: ApiUser;
-  youthId: number | null;
-  goTo: (path: string) => void;
-}) {
+export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId: number | null }) {
   const { t } = useTheme();
   const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,23 +61,9 @@ export function NotificationSettingsScreen({
     }
   };
 
-  const heading = { fontSize: 26, fontWeight: '800' as const, color: t.heading };
   const body = { color: t.mutedStrong, lineHeight: 20 };
-  const back = (
-    <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => goTo(SECTION_PATHS.account)}>
-      ‹ Account
-    </Text>
-  );
 
-  if (!settings) {
-    return (
-      <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
-        {back}
-        <Text style={heading}>Notification settings</Text>
-        {error ? <Message text={error} /> : <ActivityIndicator />}
-      </View>
-    );
-  }
+  if (!settings) return error ? <Message text={error} /> : <ActivityIndicator />;
 
   const yours = youthId === null;
   const kid = settings.firstName || 'your child';
@@ -100,8 +77,8 @@ export function NotificationSettingsScreen({
     settings.email && settings.emailVerified
       ? `Emails go to ${settings.email}.`
       : settings.email
-        ? `${yours ? 'Verify your' : `${kid}'s`} email${yours ? ' on your Account page' : ' needs to be verified'} to get emails.`
-        : `Add an email${yours ? ' on your Account page' : ` to ${kid}'s profile`} to get emails.`,
+        ? `${yours ? 'Verify your' : `${kid}'s`} email${yours ? ' under Login' : ' needs to be verified'} to get emails.`
+        : `Add an email${yours ? ' to your profile' : ` to ${kid}'s profile`} to get emails.`,
     settings.phone && settings.phoneVerified
       ? `Texts go to ${settings.phone}.`
       : `Add a phone number${yours ? '' : ` to ${kid}'s profile`} and log in with it once to get texts.`,
@@ -111,9 +88,7 @@ export function NotificationSettingsScreen({
   ].join(' ');
 
   return (
-    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
-      {back}
-      <Text style={heading}>{yours ? 'Notification settings' : `${kid}'s notification settings`}</Text>
+    <View style={{ gap: 16 }}>
       <Text style={body}>
         Everything shows on {yours ? 'your' : `${kid}'s`} Notifications page. Choose what {you} {yours ? 'get' : 'gets'} by email,
         on {yours ? 'your' : 'their'} phone, and by text. The daily summary is one email at {timeLabel(settings.digestAt)} with everything you chose for it. {where}

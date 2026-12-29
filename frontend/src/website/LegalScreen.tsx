@@ -12,7 +12,7 @@ export const BRAND_NAME = APP_NAME;
 // Where people send privacy questions, help requests, and deletion requests.
 export const CONTACT_EMAIL = 'CONTACT EMAIL NOT SET';
 
-const EFFECTIVE_DATE = 'December 28, 2026';
+const EFFECTIVE_DATE = 'December 29, 2026';
 
 export type LegalPage = 'privacy' | 'terms';
 
@@ -142,14 +142,19 @@ function PrivacyPolicy() {
       <P>
         Youth accounts are created and managed by a parent or guardian, who provides the youth's information. We collect
         only what's needed to track the youth's basketball activity and let their parents and the coaches who coach them
-        see it. Coaches can't create youth accounts or change a youth's profile. A parent can ask us to review or delete
-        their child's information at any time by contacting us.
+        see it. Coaches can't create youth accounts or change a youth's profile. A parent can deactivate or delete their child's account
+        on the Account page, or ask us to review or delete their child's information, at any time.
       </P>
 
       <H2>Keeping and deleting information</H2>
       <P>
-        We keep your information while your account is active. You can ask us to delete your account and its information
-        by contacting us. A parent or guardian can remove a player from their list at any time.
+        We keep your information while your account is active. On the Account page, under Login, you can deactivate your
+        account, which hides it from everyone and keeps your information until you log in again, or delete it. A deleted
+        account is deactivated right away and, 90 days later, deleted for good with its profile, stats, practice, photos,
+        videos, and notifications, along with any children only you are parent or guardian of; logging in before then
+        keeps it. Stats and practice you recorded for other players stay on their accounts. A parent or guardian can
+        deactivate or delete their child's account the same way, or remove a player from their list. You can also ask us
+        to delete your information by contacting us.
       </P>
 
       <H2>Security</H2>
@@ -246,7 +251,7 @@ function TermsOfService() {
 
       <H2>Ending your use</H2>
       <P>
-        You can stop using {APP_NAME} at any time and ask us to delete your account. We may suspend or close accounts that
+        You can stop using {APP_NAME} at any time and delete your account on the Account page. We may suspend or close accounts that
         break these terms.
       </P>
 

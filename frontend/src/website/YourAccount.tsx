@@ -26,9 +26,13 @@ import {
   type Role,
   type SyncData,
 } from './api';
-import { canChooseAppIcon } from './AppIconScreen';
+import type { AccountTab } from './AccountScreen';
+import { AppIconChoice } from './AppIconScreen';
+import { CalendarFeedCard } from './CalendarFeed';
+import { CloseAccount } from './CloseAccount';
+import { NotificationSettings } from './NotificationSettingsScreen';
 import { ProfilePhoto, showsProfilePhoto } from './ProfilePhoto';
-import { useGoTo, useOpenPage } from './routes';
+import { useOpenPage } from './routes';
 import { DEFAULT_ZONE, zoneName } from './timezones';
 import { Button, Card, Checkbox, confirm, Dropdown, Field, Message, RoleCheckboxes, SportCheckboxes, TimeZoneField } from './ui';
 
@@ -46,7 +50,7 @@ function youthNeeds(user: ApiUser) {
   const needs: string[] = [];
   if (age === null) needs.push('your parent to add your date of birth');
   else if (age < ADULT_ACCOUNT_AGE) needs.push(`to be ${ADULT_ACCOUNT_AGE}`);
-  if (!verified) needs.push(user.email ? 'to verify your email (below)' : 'a parent to add your email address, for you to verify');
+  if (!verified) needs.push(user.email ? 'to verify your email (under Login)' : 'a parent to add your email address, for you to verify');
   return needs;
 }
 
@@ -239,7 +243,7 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
             <Text style={body}>
               Your coaches and parents will still see your stats, but they won't manage your account anymore. You'll log in
               with a code sent to your email or phone. You can't switch back. Afterwards, you can remove a parent or guardian
-              under Following you.
+              under Family.
             </Text>
           )}
           <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -385,7 +389,7 @@ function JuniorCoach({ user, onChanged }: { user: ApiUser; onChanged: (user: Api
 }
 
 // Players under 19 can add a parent or guardian, who can then sign them up for coaching and events.
-const canAddGuardian = (user: ApiUser) =>
+export const canAddGuardian = (user: ApiUser) =>
   user.type === 'adult' && hasRole(user, 'player') && !!user.birthDate && ageOn(user.birthDate) < GUARDIAN_REQUEST_AGE;
 
 function Guardians({ user }: { user: ApiUser }) {
@@ -623,32 +627,16 @@ function CoachPageContact({ user, onSaved }: { user: ApiUser; onSaved: (user: Ap
   );
 }
 
-// Where to choose which notifications are also emailed and texted, and silent hours.
-function NotificationsLink() {
+// Logging out, which the website also has in its header and the app at the bottom of Account.
+function LogOut({ onLogOut }: { onLogOut: () => void }) {
   const { t } = useTheme();
-  const goTo = useGoTo();
   return (
-    <Card title="Notification settings">
+    <Card title="Log out">
       <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
-        Choose which notifications are also emailed to you, right away or in a daily summary, whether you're texted when an
-        event is canceled or changed, and silent hours when texts wait until morning.
+        Logs you out on every phone and computer you're logged in on. Log back in with a code sent to your email or phone.
       </Text>
       <View style={{ flexDirection: 'row' }}>
-        <Button label="Notification settings" kind="secondary" onPress={() => goTo('/account/notifications')} />
-      </View>
-    </Card>
-  );
-}
-
-// Where to choose the app's icon, only in builds of the app that can change it.
-function AppIconLink() {
-  const { t } = useTheme();
-  const goTo = useGoTo();
-  return (
-    <Card title="App icon">
-      <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>Pick how EveryGameHQ looks on your home screen.</Text>
-      <View style={{ flexDirection: 'row' }}>
-        <Button label="Choose app icon" kind="secondary" onPress={() => goTo('/account/app-icon')} />
+        <Button label="Log out" kind="secondary" onPress={onLogOut} />
       </View>
     </Card>
   );
@@ -693,6 +681,7 @@ function TimeZone({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =
           <Text style={{ color: t.text, fontSize: 16, marginBottom: 4 }}>{zoneName(zone)}</Text>
           <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
             Teams and schedules you set up start in this time zone. Each event shows its own.
+            {hasRole(user, 'coach') && ' Your coaching hours can be somewhere else: their time zone is at the top of the Calendar page.'}
           </Text>
           <Button
             label="Change"
@@ -709,18 +698,56 @@ function TimeZone({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =
   );
 }
 
-// Your own profile, time zone, and family: what the Account page shows when you pick yourself.
-export function YourAccount({ user, onUserChanged }: { user: ApiUser; onUserChanged: (user: ApiUser) => void }) {
+// Your own account, one tab at a time: what the Account page shows when you pick yourself.
+export function YourAccount({
+  user,
+  tab,
+  onUserChanged,
+  onLogOut,
+}: {
+  user: ApiUser;
+  tab: AccountTab;
+  onUserChanged: (user: ApiUser) => void;
+  onLogOut: () => void;
+}) {
+  const { t } = useTheme();
   return (
     <View style={{ maxWidth: 720, width: '100%', gap: 16 }}>
-      <Profile user={user} onSaved={onUserChanged} />
-      {user.hasPage && hasRole(user, 'coach') && <CoachPageContact user={user} onSaved={onUserChanged} />}
-      <TimeZone user={user} onSaved={onUserChanged} />
-      <NotificationsLink />
-      {canChooseAppIcon && <AppIconLink />}
-      {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
-      {canAddGuardian(user) && <Guardians user={user} />}
-      <Followers user={user} />
+      {tab === 'profile' && (
+        <>
+          <Profile user={user} onSaved={onUserChanged} />
+          {user.hasPage && hasRole(user, 'coach') && <CoachPageContact user={user} onSaved={onUserChanged} />}
+        </>
+      )}
+      {tab === 'login' && (
+        <>
+          {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
+          <LogOut onLogOut={onLogOut} />
+          {user.type === 'youth' ? (
+            <Card title="Deactivate or delete your account">
+              <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>
+                Ask a parent or guardian to deactivate or delete your account. They can, from their Account page.
+              </Text>
+            </Card>
+          ) : (
+            <CloseAccount onDone={onLogOut} />
+          )}
+        </>
+      )}
+      {tab === 'notifications' && <NotificationSettings user={user} youthId={null} />}
+      {tab === 'calendar' && (
+        <>
+          <TimeZone user={user} onSaved={onUserChanged} />
+          <CalendarFeedCard user={user} />
+        </>
+      )}
+      {tab === 'family' && (
+        <>
+          {canAddGuardian(user) && <Guardians user={user} />}
+          <Followers user={user} />
+        </>
+      )}
+      {tab === 'app' && <AppIconChoice />}
     </View>
   );
 }
