@@ -61,6 +61,12 @@ CATEGORIES = (
         NOW, frozenset({K.TEAM_EVENT_CHANGED, K.TEAM_EVENT_CANCELED, K.EVENT_CHANGED, K.EVENT_CANCELED, K.EVENT_RESTORED}),
         text=True,
     ),
+    # Messages aren't notifications: messaging/news.py tells people about them through deliver.
+    Category(
+        'messages', 'Messages',
+        'Messages to you, in your groups, and in your team chats. You can mute any conversation.',
+        DIGEST, frozenset(),
+    ),
     Category('new_events', 'New events', 'A team you or your children are on adds an event.', OFF, frozenset({K.TEAM_EVENT_ADDED})),
     Category(
         'answers', 'Needs your answer',

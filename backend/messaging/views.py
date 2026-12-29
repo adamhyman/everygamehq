@@ -1,0 +1,508 @@
+"""Messages between adults: two people, groups, and team chats (models.py, members.py). Anyone can start a conversation
+with any adult, unless that person blocked them. Clients ask for new messages every few seconds while a conversation is
+open (?after=), and for their conversations and unread count less often."""
+
+from datetime import timedelta
+
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.decorators import api_view
+from rest_framework.response import Response
+
+from accounts.models import User, public_json
+from accounts.profiles import parse_id
+from teams.models import Team
+
+from . import news
+from .members import (
+    admin_team_chats, blocks, can_message, can_post, chat_open, families_of, guardians_of, in_team_chat, is_member,
+    my_team_chats, people_in, runs_chat, state_of, team_people,
+)
+from .models import Block, Conversation, Member, Message, Report
+
+MAX_TEXT = 5000
+MAX_NAME = 60
+# How many people a group can have, besides whoever started it.
+MAX_GROUP = 50
+# How many messages come at once.
+PAGE = 50
+# A team chat someone has never opened shows this much as unread.
+UNREAD_DAYS = 7
+# How many people a search finds.
+MAX_FOUND = 20
+
+ROLE_LABELS = {
+    'coach': 'Coach', 'manager': 'Team manager', 'admin': 'Organization admin', 'player': 'Player',
+    'family': 'Parent or guardian',
+}
+
+
+def an_id(value):
+    """An id sent as a number, or as digits in a query string."""
+    return int(value) if isinstance(value, str) and value.isdigit() else parse_id(value)
+
+
+def error(message, code=status.HTTP_400_BAD_REQUEST):
+    return Response({'error': message}, status=code)
+
+
+def not_for_youth():
+    return error(
+        "Messages are for adults. Your parent or guardian gets messages for you.", status.HTTP_403_FORBIDDEN,
+    )
+
+
+def millis(moment):
+    return round(moment.timestamp() * 1000) if moment else None
+
+
+def person_json(user):
+    """Who someone is, or None once their account is turned off or deleted."""
+    return public_json(user) if user and user.is_active else None
+
+
+def message_json(message):
+    removed = message.removed_at is not None
+    return {
+        'id': message.id,
+        'conversationId': message.conversation_id,
+        'sender': person_json(message.sender),
+        'text': '' if removed else message.text,
+        'removed': removed,
+        'createdAt': millis(message.created_at),
+    }
+
+
+def unread_count(user, conversation, state):
+    found = conversation.messages.exclude(sender=user).filter(removed_at__isnull=True)
+    if state:
+        found = found.filter(pk__gt=state.last_read)
+        if conversation.kind == Conversation.Kind.GROUP:
+            found = found.filter(created_at__gte=state.joined_at)
+    else:
+        found = found.filter(created_at__gte=timezone.now() - timedelta(days=UNREAD_DAYS))
+    return found.count()
+
+
+def conversation_json(user, conversation, full=False):
+    """A conversation as this person sees it. full adds who's in it, how far each has read, and what they can do."""
+    state = conversation.members.filter(user=user).first()
+    people = people_in(conversation)
+    last = conversation.messages.select_related('sender').last()
+    team = conversation.team
+    cant_post = can_post(user, conversation)
+    data = {
+        'id': conversation.id,
+        'kind': conversation.kind,
+        'title': news.title_for(conversation, user, people),
+        'name': conversation.name,
+        'team': {'id': team.id, 'name': team.name} if team else None,
+        'player': public_json(conversation.player) if conversation.player_id and conversation.player else None,
+        'coachesOnly': conversation.coaches_only,
+        'muted': bool(state and state.muted),
+        'unread': unread_count(user, conversation, state),
+        'lastMessage': message_json(last) if last else None,
+        'lastMessageAt': millis(conversation.last_message_at),
+        'canPost': cant_post is None,
+        'cantPost': cant_post,
+    }
+    if full:
+        read = dict(conversation.members.values_list('user_id', 'last_read'))
+        data['members'] = [
+            {'user': public_json(u), 'role': role, 'roleLabel': ROLE_LABELS.get(role), 'lastRead': read.get(u.pk, 0)}
+            for u, role in sorted(people.items(), key=lambda p: (p[0].full_name.lower(), p[0].pk))
+        ]
+        data['runsChat'] = bool(team) and runs_chat(user, team)
+        # Whoever is in a conversation with only one other person can block them.
+        if conversation.kind == Conversation.Kind.DIRECT:
+            other = next((u for u in people if u != user), None)
+            data['blocked'] = bool(other) and blocks(user, other)
+    return data
+
+
+def find(request, conversation_id):
+    """(conversation, None) for one the user is in, or (None, an error response)."""
+    found = Conversation.objects.select_related('team__league', 'player').filter(pk=conversation_id).first()
+    if found is None or not is_member(request.user, found):
+        return None, error('No such conversation.', status.HTTP_404_NOT_FOUND)
+    return found, None
+
+
+def text_of(data, field='text', max_length=MAX_TEXT, required=True):
+    value = data.get(field) or ''
+    if not isinstance(value, str):
+        raise ValueError(f'{field} must be text.')
+    value = value.strip()
+    if required and not value:
+        raise ValueError('Write a message.')
+    if len(value) > max_length:
+        raise ValueError(f'Keep it to {max_length} characters.')
+    return value
+
+
+def adult(user_id, me):
+    """The active adult with this id, other than me. Raises ValueError."""
+    found = User.objects.filter(pk=parse_id(user_id), is_active=True).first()
+    if found is None or found == me:
+        raise ValueError('No such person.')
+    if found.type != User.Type.ADULT:
+        raise ValueError("Messages are only between adults. Message the player's parents or guardians instead.")
+    return found
+
+
+def check_not_blocked(people, me):
+    for person in people:
+        if blocks(person, me):
+            raise ValueError(f"You can't message {person.full_name or 'this person'}.")
+
+
+@api_view(['GET'])
+def unread(request):
+    """{unread}: how many messages are waiting, across all your conversations, for the badge."""
+    if not can_message(request.user):
+        return Response({'unread': 0})
+    return Response({'unread': sum(c['unread'] for c in listed(request.user))})
+
+
+def listed(user):
+    """Every conversation this person is in, as JSON, newest message first. A team's chat is made the first time."""
+    teams = list({*my_team_chats(user), *admin_team_chats(user)})
+    have = set(Conversation.objects.filter(team__in=teams).values_list('team_id', flat=True))
+    for team in teams:
+        if team.pk not in have:
+            Conversation.objects.get_or_create(kind=Conversation.Kind.TEAM, team=team)
+    found = Conversation.objects.filter(
+        Q(members__user=user, members__left_at__isnull=True, kind__in=[Conversation.Kind.DIRECT, Conversation.Kind.GROUP])
+        | Q(team__in=teams),
+    ).distinct().select_related('team__league', 'player')
+    found = [conversation_json(user, c) for c in found]
+    # Ones with no messages yet last: a team's chat nobody has posted in.
+    return sorted(found, key=lambda c: (c['lastMessageAt'] or 0, c['id']), reverse=True)
+
+
+@api_view(['GET', 'POST'])
+def conversations(request):
+    """GET: your conversations. POST {userId} starts one with someone (or opens the one you have); POST {userIds, name}
+    starts a group; POST {playerId, name} starts a group with all of a youth's parents and guardians. Any of them with
+    text sends it as the first message. Returns the conversation, full."""
+    me = request.user
+    if not can_message(me):
+        return not_for_youth()
+    if request.method == 'GET':
+        return Response({'conversations': listed(me)})
+    data = request.data
+    try:
+        first = text_of(data, required=False)
+        name = text_of(data, 'name', MAX_NAME, required=False)
+        if data.get('userId') is not None:
+            other = adult(data.get('userId'), me)
+            check_not_blocked([other], me)
+            conversation = direct(me, other)
+        elif data.get('playerId') is not None:
+            conversation = family_group(me, data.get('playerId'), name)
+        else:
+            ids = data.get('userIds')
+            if not isinstance(ids, list) or not ids:
+                raise ValueError('Choose who to message.')
+            people = {adult(i, me) for i in ids}
+            if len(people) > MAX_GROUP:
+                raise ValueError(f'A group can have up to {MAX_GROUP} people besides you.')
+            check_not_blocked(people, me)
+            conversation = direct(me, people.pop()) if len(people) == 1 else group(me, people, name)
+    except ValueError as e:
+        return error(str(e))
+    if first:
+        sent = post_message(me, conversation, first)
+        if isinstance(sent, Response):
+            return sent
+    return Response(conversation_json(me, conversation, full=True), status=status.HTTP_201_CREATED)
+
+
+def direct(me, other):
+    pair = Conversation.pair_of(me, other)
+    with transaction.atomic():
+        conversation, made = Conversation.objects.get_or_create(
+            pair=pair, defaults={'kind': Conversation.Kind.DIRECT, 'started_by': me},
+        )
+        if made:
+            Member.objects.bulk_create([Member(conversation=conversation, user=u) for u in (me, other)])
+    return conversation
+
+
+def group(me, people, name, player=None):
+    with transaction.atomic():
+        conversation = Conversation.objects.create(kind=Conversation.Kind.GROUP, name=name, player=player, started_by=me)
+        Member.objects.bulk_create([Member(conversation=conversation, user=u) for u in {me, *people}])
+    return conversation
+
+
+def family_group(me, player_id, name):
+    """A group with all of a youth's parents and guardians, or the one this person already started with just them.
+    Raises ValueError."""
+    youth = families_of(me).filter(pk=parse_id(player_id)).first()
+    if youth is None:
+        raise ValueError('No such player.')
+    people = set(guardians_of(youth)) - {me}
+    if not people:
+        raise ValueError(f'{youth.first_name} has no other parents or guardians on EveryGameHQ to message.')
+    check_not_blocked(people, me)
+    wanted = {me.pk, *(u.pk for u in people)}
+    for found in Conversation.objects.filter(kind=Conversation.Kind.GROUP, player=youth, started_by=me, name=name):
+        if set(found.members.filter(left_at__isnull=True).values_list('user_id', flat=True)) == wanted:
+            return found
+    return group(me, people, name, player=youth)
+
+
+@api_view(['GET'])
+def team_chat(request, team_id):
+    """A team's chat, as GET /api/conversations/<id>/ returns it, made the first time it's opened."""
+    if not can_message(request.user):
+        return not_for_youth()
+    team = Team.objects.select_related('league').filter(pk=team_id).first()
+    if team is None or not chat_open(team) or not in_team_chat(request.user, team):
+        return error('No such team chat.', status.HTTP_404_NOT_FOUND)
+    conversation = Conversation.objects.get_or_create(kind=Conversation.Kind.TEAM, team=team)[0]
+    return messages_page(request, conversation)
+
+
+def messages_page(request, conversation):
+    """The conversation, full, with its newest messages, oldest first. ?before=<message id> gets the ones before
+    that instead, and ?after=<message id> the ones since. more: whether there are older ones than these."""
+    state_of(request.user, conversation)
+    query = request.query_params
+    found = conversation.messages.select_related('sender')
+    if query.get('after'):
+        found = found.filter(pk__gt=an_id(query['after']) or 0)
+        listed_, more = list(found[:PAGE * 4]), None
+    else:
+        if query.get('before'):
+            found = found.filter(pk__lt=an_id(query['before']) or 0)
+        newest = list(found.order_by('-id')[:PAGE + 1])
+        more = len(newest) > PAGE
+        listed_ = newest[:PAGE][::-1]
+    return Response({
+        'conversation': conversation_json(request.user, conversation, full=True),
+        'messages': [message_json(m) for m in listed_],
+        'more': more,
+    })
+
+
+@api_view(['GET', 'PATCH'])
+def conversation(request, conversation_id):
+    """GET: see messages_page. PATCH {muted} stops (or starts) pushes and emails about it, for you; {coachesOnly}, for
+    whoever runs a team, lets only them post in its chat; {name} renames a group, for anyone in it."""
+    found, refused = find(request, conversation_id)
+    if refused:
+        return refused
+    if request.method == 'GET':
+        return messages_page(request, found)
+    data = request.data
+    if 'muted' in data:
+        if not isinstance(data['muted'], bool):
+            return error('Choose whether to mute it.')
+        state = state_of(request.user, found)
+        state.muted = data['muted']
+        state.save(update_fields=['muted'])
+    if 'coachesOnly' in data:
+        if found.kind != Conversation.Kind.TEAM or not runs_chat(request.user, found.team):
+            return error("Only a team's coaches choose who posts in its chat.", status.HTTP_403_FORBIDDEN)
+        if not isinstance(data['coachesOnly'], bool):
+            return error('Choose whether only coaches post.')
+        found.coaches_only = data['coachesOnly']
+        found.save(update_fields=['coaches_only'])
+    if 'name' in data:
+        if found.kind != Conversation.Kind.GROUP:
+            return error('Only groups have names.')
+        try:
+            found.name = text_of(data, 'name', MAX_NAME, required=False)
+        except ValueError as e:
+            return error(str(e))
+        found.save(update_fields=['name'])
+    return Response(conversation_json(request.user, found, full=True))
+
+
+def post_message(user, conversation, text):
+    """Sends it, or returns an error response."""
+    cant = can_post(user, conversation)
+    if cant:
+        return error(cant, status.HTTP_403_FORBIDDEN)
+    with transaction.atomic():
+        message = Message.objects.create(conversation=conversation, sender=user, text=text)
+        conversation.last_message_at = message.created_at
+        conversation.save(update_fields=['last_message_at'])
+        state = state_of(user, conversation)
+        state.last_read = message.pk
+        state.save(update_fields=['last_read'])
+        transaction.on_commit(lambda: news.tell(message))
+    return message
+
+
+@api_view(['POST'])
+def send(request, conversation_id):
+    """POST {text}: sends a message. Returns it."""
+    found, refused = find(request, conversation_id)
+    if refused:
+        return refused
+    try:
+        text = text_of(request.data)
+    except ValueError as e:
+        return error(str(e))
+    sent = post_message(request.user, found, text)
+    if isinstance(sent, Response):
+        return sent
+    return Response(message_json(sent), status=status.HTTP_201_CREATED)
+
+
+@api_view(['POST'])
+def read(request, conversation_id):
+    """POST {messageId}: you've seen up to this message."""
+    found, refused = find(request, conversation_id)
+    if refused:
+        return refused
+    upto = found.messages.filter(pk__lte=parse_id(request.data.get('messageId')) or 0).order_by('-id').first()
+    state = state_of(request.user, found)
+    if upto and upto.pk > state.last_read:
+        state.last_read = upto.pk
+        state.save(update_fields=['last_read'])
+    return Response({'lastRead': state.last_read})
+
+
+@api_view(['POST'])
+def leave(request, conversation_id):
+    """Leaves a group. You stop seeing it until someone in it adds you again."""
+    found, refused = find(request, conversation_id)
+    if refused:
+        return refused
+    if found.kind != Conversation.Kind.GROUP:
+        return error('You can only leave groups. You can mute this conversation instead.')
+    found.members.filter(user=request.user).update(left_at=timezone.now())
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+@api_view(['POST'])
+def add_members(request, conversation_id):
+    """POST {userIds}: anyone in a group adds people to it. They see its messages from before too."""
+    found, refused = find(request, conversation_id)
+    if refused:
+        return refused
+    if found.kind != Conversation.Kind.GROUP:
+        return error('You can only add people to groups.')
+    ids = request.data.get('userIds')
+    try:
+        if not isinstance(ids, list) or not ids:
+            raise ValueError('Choose who to add.')
+        people = {adult(i, request.user) for i in ids}
+        check_not_blocked(people, request.user)
+        if len(people_in(found)) + len(people) > MAX_GROUP + 1:
+            raise ValueError(f'A group can have up to {MAX_GROUP + 1} people.')
+    except ValueError as e:
+        return error(str(e))
+    now = timezone.now()
+    for person in people:
+        member, made = Member.objects.get_or_create(conversation=found, user=person)
+        if not made and member.left_at:
+            member.left_at, member.joined_at = None, now
+            member.save(update_fields=['left_at', 'joined_at'])
+    return Response(conversation_json(request.user, found, full=True))
+
+
+def find_message(request, message_id):
+    found = Message.objects.select_related('conversation__team__league', 'sender').filter(pk=message_id).first()
+    if found is None or not is_member(request.user, found.conversation):
+        return None, error('No such message.', status.HTTP_404_NOT_FOUND)
+    return found, None
+
+
+@api_view(['DELETE'])
+def message(request, message_id):
+    """Removes a message: your own, or in a team's chat, anyone's for whoever runs the team. It shows as removed, but
+    EveryGameHQ keeps what it said. Returns it."""
+    found, refused = find_message(request, message_id)
+    if refused:
+        return refused
+    conversation = found.conversation
+    team_runner = conversation.kind == Conversation.Kind.TEAM and runs_chat(request.user, conversation.team)
+    if found.sender != request.user and not team_runner:
+        return error('You can only remove your own messages.', status.HTTP_403_FORBIDDEN)
+    if found.removed_at is None:
+        found.removed_at, found.removed_by = timezone.now(), request.user
+        found.save(update_fields=['removed_at', 'removed_by'])
+    return Response(message_json(found))
+
+
+@api_view(['POST'])
+def report(request, message_id):
+    """POST {reason}: reports someone else's message to EveryGameHQ."""
+    found, refused = find_message(request, message_id)
+    if refused:
+        return refused
+    if found.sender == request.user:
+        return error("You can't report your own message. You can remove it instead.")
+    reason = str(request.data.get('reason') or '').strip()[:2000]
+    Report.objects.get_or_create(message=found, reported_by=request.user, defaults={'reason': reason})
+    return Response({'detail': "Thanks for telling us. We'll look at it."}, status=status.HTTP_201_CREATED)
+
+
+def blocks_json(user):
+    found = Block.objects.filter(user=user).select_related('blocked')
+    return {'blocked': [public_json(b.blocked) for b in found if b.blocked.is_active]}
+
+
+@api_view(['GET', 'POST'])
+def blocked(request):
+    """GET: the people you blocked. POST {userId} blocks someone: they can't start conversations with you, add you to
+    groups, or message you one to one. You're both still in groups and team chats you share."""
+    if request.method == 'POST':
+        try:
+            other = adult(request.data.get('userId'), request.user)
+        except ValueError as e:
+            return error(str(e))
+        Block.objects.get_or_create(user=request.user, blocked=other)
+    return Response(blocks_json(request.user))
+
+
+@api_view(['DELETE'])
+def blocked_one(request, user_id):
+    """Unblocks someone."""
+    Block.objects.filter(user=request.user, blocked=user_id).delete()
+    return Response(blocks_json(request.user))
+
+
+@api_view(['GET'])
+def people(request):
+    """Who to message. ?q= finds adults by name or username (at least 2 letters). Without it: the people in your team
+    chats, with who they are on which team, and the youth whose parents and guardians you can message as a group."""
+    me = request.user
+    if not can_message(me):
+        return not_for_youth()
+    q = (request.query_params.get('q') or '').strip()
+    if q:
+        if len(q) < 2:
+            return Response({'people': []})
+        words = q.split()
+        found = User.objects.filter(is_active=True, type=User.Type.ADULT).exclude(pk=me.pk)
+        for word in words:
+            found = found.filter(
+                Q(first_name__istartswith=word) | Q(last_name__istartswith=word) | Q(username__istartswith=word.lower())
+            )
+        found = found.order_by('first_name', 'last_name')[:MAX_FOUND]
+        return Response({'people': [{'user': public_json(u), 'about': []} for u in found]})
+    known = {}
+    for team in my_team_chats(me).select_related('league'):
+        for user, role in team_people(team).items():
+            if user != me:
+                known.setdefault(user, []).append(f'{ROLE_LABELS[role]}, {team.name}')
+    families = []
+    for youth in families_of(me).order_by('first_name', 'last_name'):
+        guardians = [u for u in guardians_of(youth).order_by('first_name', 'last_name') if u != me]
+        if guardians:
+            families.append({'player': public_json(youth), 'guardians': [public_json(u) for u in guardians]})
+    return Response({
+        'people': [
+            {'user': public_json(u), 'about': about}
+            for u, about in sorted(known.items(), key=lambda p: (p[0].full_name.lower(), p[0].pk))
+        ],
+        'families': families,
+    })
