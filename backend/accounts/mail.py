@@ -6,17 +6,20 @@ import urllib.error
 import urllib.request
 
 from django.conf import settings
-from django.core.mail import EmailMessage
+from django.core.mail import EmailMultiAlternatives
 from django.core.mail.backends.base import BaseEmailBackend
 from django.core.mail.backends.console import EmailBackend as BaseConsoleBackend
 
+from .email_layout import email_html
+
 
 def send(subject, body, to, email_type, triggered_by=None, secret=None, headers=None):
-    """Sends a plain text email to one address. email_type is a SentEmail.Type; triggered_by is the user whose
+    """Sends an email to one address. email_type is a SentEmail.Type; triggered_by is the user whose
     action sent it, or None for the system. Both are saved with the email, not sent with it. secret is a part of
     the body, like a login code, that the saved copy hides outside of development. headers are extra email headers,
-    like List-Unsubscribe."""
-    message = EmailMessage(subject, body, None, [to], headers=headers)
+    like List-Unsubscribe. An HTML version, with the logo, goes with the text (email_layout.py)."""
+    message = EmailMultiAlternatives(subject, body, None, [to], headers=headers)
+    message.attach_alternative(email_html(subject, body, secret), 'text/html')
     message.email_type = email_type
     message.triggered_by = triggered_by
     message.secret = secret

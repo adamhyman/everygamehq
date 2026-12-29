@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 10 112 78">
+  <!-- EveryGameHQ: an E made of a calendar page and a G made of a basketball. -->
+  <defs>
+    <path id="e" d="M12,22 H50 Q54,22 54,26 V36 H25 V45 H48 V59 H25 V68 H50 Q54,68 54,72 V78 Q54,82 50,82 H12 Q8,82 8,78 V26 Q8,22 12,22 Z"/>
+    <path id="g" d="M106.98,37.00 A30,30 0 1 0 111,52 V48.7 H81 V60 H93.09 A14.5,14.5 0 1 1 93.56,44.75 Z"/>
+    <clipPath id="e-clip"><use href="#e"/></clipPath>
+    <clipPath id="g-clip"><use href="#g"/></clipPath>
+  </defs>
+  <g clip-path="url(#g-clip)">
+    <rect x="40" y="10" width="80" height="80" fill="#f47b20"/>
+    <g fill="none" stroke="#111" stroke-width="2" stroke-linecap="round">
+      <path d="M74,22 Q51,52 74,82"/>
+      <path d="M50,52 H81"/>
+      <path d="M57,35 Q62,44 70,42 Q83,32 98,27"/>
+      <path d="M57,69 Q62,60 70,62 Q84,72 103,73"/>
+    </g>
+  </g>
+  <use href="#g" fill="none" stroke="#111" stroke-width="3" stroke-linejoin="round"/>
+  <use href="#e" fill="#fff"/>
+  <g clip-path="url(#e-clip)">
+    <rect x="0" y="20" width="60" height="9" fill="#f47b20"/>
+    <g fill="#c9d3de">
+      <rect x="13" y="38" width="5" height="5" rx="1"/>
+      <rect x="13" y="49" width="5" height="5" rx="1"/><rect x="21" y="49" width="5" height="5" rx="1"/><rect x="29" y="49" width="5" height="5" rx="1"/><rect x="37" y="49" width="5" height="5" rx="1"/>
+      <rect x="13" y="60.5" width="5" height="5" rx="1"/>
+      <rect x="13" y="72" width="5" height="5" rx="1"/><rect x="21" y="72" width="5" height="5" rx="1"/>
+      <rect x="29" y="72" width="5" height="5" rx="1"/><rect x="45" y="72" width="5" height="5" rx="1"/>
+    </g>
+    <rect x="37" y="72" width="5" height="5" rx="1" fill="#f47b20"/>
+  </g>
+  <use href="#e" fill="none" stroke="#111" stroke-width="3" stroke-linejoin="round"/>
+  <rect x="16" y="16" width="5" height="11" rx="2.5" fill="#fff"/>
+  <rect x="39" y="16" width="5" height="11" rx="2.5" fill="#fff"/>
+</svg>

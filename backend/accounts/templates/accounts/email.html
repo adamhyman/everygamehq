@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="supported-color-schemes" content="light dark">
+  <title>{{ subject }}</title>
+  <style>
+    /* Apple Mail and other apps that follow the phone's dark mode. Gmail makes its own dark version. */
+    @media (prefers-color-scheme: dark) {
+      .page { background: #16191d !important; }
+      .card { background: #202428 !important; }
+      .text, .word { color: #f1f3f5 !important; }
+      .small { color: #9aa5b1 !important; }
+      .text a { color: #74c0fc !important; }
+    }
+  </style>
+</head>
+<body class="page" style="margin:0;padding:0;background:#f1f3f5">
+  <table role="presentation" class="page" width="100%" cellpadding="0" cellspacing="0" style="background:#f1f3f5">
+    <tr>
+      <td align="center" style="padding:24px 12px">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px">
+          <tr>
+            <td style="padding:0 4px 16px">
+              <table role="presentation" cellpadding="0" cellspacing="0">
+                <tr>
+                  {% if logo %}
+                  <td style="padding-right:10px;vertical-align:middle">
+                    <picture>
+                      <source srcset="{{ logo_dark }}" media="(prefers-color-scheme: dark)">
+                      <img src="{{ logo }}" width="69" height="48" alt="" style="display:block;border:0">
+                    </picture>
+                  </td>
+                  {% endif %}
+                  <td class="word" style="vertical-align:middle;font:800 22px/1 -apple-system,'Segoe UI',Helvetica,Arial,sans-serif;letter-spacing:-0.5px;color:#111111">
+                    EveryGame<span style="color:#f47b20">HQ</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td class="card" style="background:#ffffff;border-radius:14px;padding:28px">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                {% for html in main %}
+                <tr><td class="text" style="padding:0 0 16px;font:16px/1.5 -apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#111111">{{ html }}</td></tr>
+                {% endfor %}
+                {% if button %}
+                <tr><td style="padding:4px 0 8px">{{ button }}</td></tr>
+                {% endif %}
+              </table>
+            </td>
+          </tr>
+          {% if small_print %}
+          <tr>
+            <td style="padding:16px 8px 0">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                {% for html in small_print %}
+                <tr><td class="small" style="padding:0 0 10px;font:13px/1.5 -apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#6b7280">{{ html }}</td></tr>
+                {% endfor %}
+              </table>
+            </td>
+          </tr>
+          {% endif %}
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

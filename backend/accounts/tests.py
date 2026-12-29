@@ -33,6 +33,7 @@ from .models import (
     VerificationCode,
     public_json,
 )
+from .mail import send
 from .photos import add_photo
 
 PASSWORD = 'free-throw-line-15'
@@ -1200,6 +1201,60 @@ class SentEmailTests(TestCase):
             ('login_code', 'kim@example.com', 0),
             ('parent_invite', 'other-parent@example.com', parent),
         ])
+
+
+@override_settings(WEB_APP_URL='https://web.example.com')
+class EmailLayoutTests(TestCase):
+    def send(self, body, secret=None):
+        mail.outbox.clear()
+        send('Hi', body, 'pat@example.com', SentEmail.Type.OTHER, secret=secret)
+        [email] = mail.outbox
+        return email.body, email.alternatives[0][0]
+
+    def test_every_email_has_an_html_version_with_the_logo(self):
+        text, html = self.send('Pat changed Practice.')
+        self.assertEqual(text, 'Pat changed Practice.')
+        self.assertIn('src="https://web.example.com/email/logo.png"', html)
+        self.assertIn('srcset="https://web.example.com/email/logo-dark.png" media="(prefers-color-scheme: dark)"', html)
+        self.assertIn('Pat changed Practice.', html)
+
+    def test_the_first_link_is_a_button_and_what_follows_is_small_print(self):
+        _, html = self.send(
+            'Pat invited you to Camp.\n\nSee it and sign up: https://web.example.com/events/4\n\n'
+            'You get these emails about messages from coaches. To change what you get, go to your notification '
+            'settings: https://web.example.com/account/notifications'
+        )
+        self.assertRegex(html, r'<a href="https://web.example.com/events/4" style="[^"]*background:#d9480f[^"]*">See it and sign up</a>')
+        small = html[html.index('class="small"'):]
+        self.assertIn('You get these emails about messages from coaches. <a href="https://web.example.com/account/notifications" '
+                      'style="color:inherit">To change what you get, go to your notification settings</a>.', small)
+
+    def test_a_long_reason_for_a_link_stays_as_text_above_the_button(self):
+        _, html = self.send("Open this link to connect your account to Ezra's and follow their practice:\nhttps://x.example.com/i/1/")
+        self.assertIn("Open this link to connect your account to Ezra&#x27;s and follow their practice.</p>", html)
+        self.assertIn('>Open EveryGameHQ</a>', html)
+
+    def test_lists_link_each_item(self):
+        _, html = self.send('Photos and videos\n- Sam tagged Kim in a photo.\n  https://web.example.com/photos/7\n- Lee left.')
+        self.assertIn('font-weight:700">Photos and videos</p>', html)
+        self.assertIn('<li style="margin:0 0 6px"><a href="https://web.example.com/photos/7" style="color:#1971c2">Sam tagged Kim in a photo.</a></li>', html)
+        self.assertIn('<li style="margin:0 0 6px">Lee left.</li>', html)
+
+    def test_codes_are_large_and_hidden_in_the_saved_copy(self):
+        recording = {'default': {'BACKEND': 'accounts.mail.ConsoleBackend', 'OPTIONS': {'stream': io.StringIO()}}}
+        with override_settings(MAILERS=recording, DEBUG=False):
+            send('Your code', 'Your login code is 482913.', 'pat@example.com', SentEmail.Type.LOGIN_CODE, secret='482913')
+        saved = SentEmail.objects.get()
+        self.assertIn('letter-spacing:6px', saved.html)
+        self.assertNotIn('482913', saved.html + saved.body)
+
+    def test_what_people_write_is_escaped(self):
+        _, html = self.send('<b>Hi</b> & welcome')
+        self.assertIn('&lt;b&gt;Hi&lt;/b&gt; &amp; welcome', html)
+
+    @override_settings(WEB_APP_URL='')
+    def test_no_logo_without_a_website(self):
+        self.assertNotIn('<img', self.send('Hi')[1])
 
 
 class UsernameTests(TestCase):
