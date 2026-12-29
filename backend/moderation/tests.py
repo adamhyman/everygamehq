@@ -4,12 +4,13 @@ from unittest import mock
 from django.test import TestCase
 from django.utils import timezone
 
-from accounts.models import Link, User
+from accounts import push
+from accounts.models import Link, Notification, PushDevice, User
 from accounts.test_coaching import coach_team
 from gallery.models import AbuseReport, Media
 from gallery.tests import GalleryTestCase, client_for
 from sync.models import next_version
-from teams.models import Team
+from teams.models import Team, TeamMedia, TeamStaff
 
 from .models import StaffAction
 from .views import FILE_LINK_SECONDS
@@ -89,7 +90,7 @@ class ReportsPageTests(GalleryTestCase):
         self.assertEqual(self.act('dance', expect=400)['error'], 'Choose show it again, keep it removed, or turn off their account.')
 
 
-class MessageReportTests(TestCase):
+class ChatReportTestCase(TestCase):
     def setUp(self):
         self.staff = User.objects.create_user('ann@everygamehq.com', None, first_name='Ann', is_moderator=True)
         self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', is_coach=True)
@@ -121,6 +122,8 @@ class MessageReportTests(TestCase):
         self.assertEqual(res.status_code, 200, res.data)
         return res.data
 
+
+class MessageReportTests(ChatReportTestCase):
     def test_one_report_hides_it_from_who_reported_it_and_two_from_everyone(self):
         self.assertEqual(self.report(self.mom, 400, details='Mean')['error'], "Choose why you're reporting it.")
         self.assertTrue(self.report(self.mom)['youReported'])
@@ -173,3 +176,52 @@ class MessageReportTests(TestCase):
         self.act('turnOff')
         self.coach.refresh_from_db()
         self.assertFalse(self.coach.is_active)
+
+
+class WhoIsToldTests(ChatReportTestCase):
+    def kinds(self, user):
+        return list(Notification.objects.filter(user=user).values_list('kind', flat=True))
+
+    def test_whoever_runs_the_team_hears_of_reports_in_its_chat_but_not_who_made_them(self):
+        manager = User.objects.create_user('max@example.com', None, first_name='Max')
+        TeamStaff.objects.create(team=Team.objects.get(), user=manager, role=TeamStaff.Role.MANAGER)
+        self.report(self.mom)
+        self.report(self.dad)
+        # Pat sent it and Sam reported it, so only Max is told, once.
+        self.assertEqual(self.kinds(manager), ['team_chat_reported'])
+        self.assertEqual((self.kinds(self.coach), self.kinds(self.mom)), ([], []))
+        note = client_for(manager).get('/api/notifications/').data['notifications'][0]
+        self.assertEqual((note['chatMessage']['sender']['firstName'], note['chatMessage']['text']), ('Pat', ''))
+        self.assertNotIn('Sam', str(note))
+
+    def test_a_safety_report_is_pushed_to_staff(self):
+        PushDevice.objects.create(user=self.staff, token='ExponentPushToken[ann]', platform='ios')
+        push.outbox.clear()
+        self.report(self.mom, reason='safety')
+        self.assertEqual([p['body'] for p in push.outbox], ["Safety report: a message in Pat's team's chat. Open Reports to look at it."])
+
+    def test_reporters_hear_it_was_looked_into_and_the_sender_hears_it_was_removed(self):
+        self.report(self.mom)
+        self.report(self.dad)
+        self.act('remove')
+        self.assertEqual((self.kinds(self.mom), self.kinds(self.dad)), (['report_reviewed'], ['report_reviewed']))
+        self.assertEqual(self.kinds(self.coach), ['message_removed'])
+        note = client_for(self.coach).get('/api/notifications/').data['notifications'][0]
+        self.assertEqual(note['chatMessage']['text'], 'Something rude')
+
+    def test_left_up_the_sender_hears_nothing(self):
+        self.report(self.mom)
+        self.act('keep')
+        self.assertEqual((self.kinds(self.mom), self.kinds(self.coach)), (['report_reviewed'], []))
+
+
+class TeamPhotoReportTests(GalleryTestCase):
+    def test_whoever_runs_the_team_hears_of_a_reported_photo_on_its_page(self):
+        staff = User.objects.create_user('ann@everygamehq.com', None, first_name='Ann', is_moderator=True)
+        media = Media.objects.get(pk=self.upload(self.sam)['id'])
+        TeamMedia.objects.create(team=Team.objects.get(), media=media, status=TeamMedia.Status.APPROVED)
+        client_for(self.riley).post(f'/api/media/{media.id}/report/', {'reason': 'spam'}, format='json')
+        self.assertEqual(list(Notification.objects.filter(user=self.coach).values_list('kind', flat=True)), ['team_media_reported'])
+        client_for(staff).post(f'/api/staff/media/{media.id}/', {'action': 'keep'}, format='json')
+        self.assertIn('media_removed', Notification.objects.filter(user=self.sam).values_list('kind', flat=True))
+        self.assertEqual(list(Notification.objects.filter(user=self.riley).values_list('kind', flat=True)), ['report_reviewed'])

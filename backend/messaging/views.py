@@ -14,6 +14,7 @@ from rest_framework.response import Response
 
 from accounts.models import User, public_json
 from accounts.profiles import parse_id
+from moderation.alerts import message_reported
 from moderation.models import MessagingBan
 from moderation.reasons import parse_reason
 from teams.models import Team
@@ -501,9 +502,11 @@ def report(request, message_id):
     except ValueError as e:
         return error(str(e))
     with transaction.atomic():
-        Report.objects.get_or_create(
+        _, made = Report.objects.get_or_create(
             message=found, reported_by=request.user, resolved_at=None, defaults={'category': category, 'reason': details},
         )
+        if made:
+            message_reported(found, request.user, category)
         open_reports = found.reports.filter(resolved_at__isnull=True).values('reported_by').distinct().count()
         if open_reports >= HIDE_AFTER_REPORTS and found.hidden_at is None and found.removed_at is None:
             found.hidden_at = found.changed_at = timezone.now()

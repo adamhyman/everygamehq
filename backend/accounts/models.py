@@ -529,6 +529,16 @@ class Notification(models.Model):
         # invite to one of their events. coach_message is what they sent.
         COACH_MESSAGE = 'coach_message', 'Message from a coach'
         EVENT_INVITE = 'event_invite', 'Invite to an event'
+        # To whoever runs a team (its coaches and manager, and its admins), but not who reported it or whose it is: a
+        # message in its chat (chat_message), or a photo or video on its page (team_media), was reported.
+        TEAM_CHAT_REPORTED = 'team_chat_reported', "Message in your team's chat reported"
+        TEAM_MEDIA_REPORTED = 'team_media_reported', "Photo on your team's page reported"
+        # To someone who reported something: EveryGameHQ staff looked into it. Never what they decided.
+        REPORT_REVIEWED = 'report_reviewed', 'Report reviewed'
+        # To whoever sent a message (chat_message) or added a photo or video (media): EveryGameHQ removed it after it
+        # was reported.
+        MESSAGE_REMOVED = 'message_removed', 'Message removed by EveryGameHQ'
+        MEDIA_REMOVED = 'media_removed', 'Photo or video removed by EveryGameHQ'
 
     class Answer(models.TextChoices):
         ACCEPTED = 'accepted'
@@ -566,6 +576,8 @@ class Notification(models.Model):
     event_ask = models.ForeignKey('EventAsk', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     coach_message = models.ForeignKey('outreach.CoachMessage', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    chat_message = models.ForeignKey('messaging.Message', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    media = models.ForeignKey('gallery.Media', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
     read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -608,6 +620,20 @@ class Notification(models.Model):
             # stopped: whether they stopped messages from whoever sent it since.
             'coachMessage': self.coach_message.to_json() | {'stopped': self.coach_message.stopped_by(self.user)}
             if self.coach_message else None,
+            'chatMessage': self.chat_message_json() if self.chat_message else None,
+            'media': {'id': self.media.id, 'kind': self.media.kind, 'caption': self.media.caption} if self.media else None,
+        }
+
+    def chat_message_json(self):
+        """A message in a conversation, and which. Only whoever sent it is shown what it said."""
+        m = self.chat_message
+        team = m.conversation.team
+        return {
+            'id': m.id,
+            'conversationId': m.conversation_id,
+            'team': {'id': team.id, 'name': team.name} if team else None,
+            'sender': public_json(m.sender) if m.sender and m.sender.is_active else None,
+            'text': m.text if m.sender_id == self.user_id else '',
         }
 
     def organization_staff_json(self):

@@ -114,6 +114,13 @@ CATEGORIES = (
         NOW, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}),
     ),
     Category(
+        'reports', 'Reports',
+        'Messages and photos reported on teams you run, word that EveryGameHQ looked into something you reported, and '
+        'anything of yours EveryGameHQ removed.',
+        NOW,
+        frozenset({K.TEAM_CHAT_REPORTED, K.TEAM_MEDIA_REPORTED, K.REPORT_REVIEWED, K.MESSAGE_REMOVED, K.MEDIA_REMOVED}),
+    ),
+    Category(
         'photos', 'Team photos', "Photos and videos added to your teams' pages, and answers about the ones you added.",
         OFF, frozenset({K.TEAM_MEDIA_SUBMITTED, K.TEAM_MEDIA_ANSWERED}),
     ),
@@ -489,6 +496,18 @@ def describe(n):
     def accepted(status):
         return 'accepted' if status == 'accepted' else 'turned down'
 
+    if n.kind == K.REPORT_REVIEWED:
+        return "We looked into what you reported. Thanks for telling us.", inbox
+    if n.kind == K.MEDIA_REMOVED and n.media:
+        return f'EveryGameHQ removed your {n.media.kind} after it was reported.', inbox
+    if (chat := n.chat_message) and n.kind in (K.TEAM_CHAT_REPORTED, K.MESSAGE_REMOVED):
+        where = f"{chat.conversation.team.name}'s chat" if chat.conversation.team_id else 'a conversation'
+        if n.kind == K.MESSAGE_REMOVED:
+            return f'EveryGameHQ removed your message in {where} after it was reported.', f'/messages/{chat.conversation_id}'
+        who = chat.sender.full_name if chat.sender and chat.sender.is_active else 'someone'
+        return f"A message from {who} in {where} was reported. EveryGameHQ will look into it.", f'/messages/{chat.conversation_id}'
+    if n.kind == K.TEAM_MEDIA_REPORTED and (tm := n.team_media):
+        return f"A {tm.media.kind} on {tm.team.name}'s page was reported. It's hidden while EveryGameHQ looks into it.", _team_link({'id': tm.team_id})
     if m := n.coach_message:
         if m.event_id:
             return f'{m.from_name()} invited you to {m.event.title} on {_day(m.event.date)}.', m.event.page_path()

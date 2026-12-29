@@ -411,7 +411,12 @@ export type AppNotification = {
     | 'organization_staff'
     | 'organization_event_coaching'
     | 'coach_message'
-    | 'event_invite';
+    | 'event_invite'
+    | 'team_chat_reported'
+    | 'team_media_reported'
+    | 'report_reviewed'
+    | 'message_removed'
+    | 'media_removed';
   read: boolean;
   createdAt: number;
   mediaTag: MediaTag | null;
@@ -436,6 +441,10 @@ export type AppNotification = {
   // role is what you are there now: null once you're off its staff.
   organizationStaff: { organization: OrganizationRef; addedBy: ApiUser | null; role: OrganizationRole | null } | null;
   coachMessage: CoachMessage | null;
+  // A message in a conversation that was reported, or that EveryGameHQ removed. text is only for whoever sent it.
+  chatMessage: { id: number; conversationId: number; team: { id: number; name: string } | null; sender: ApiUser | null; text: string } | null;
+  // A photo or video of yours that EveryGameHQ removed.
+  media: { id: number; kind: 'photo' | 'video'; caption: string } | null;
 };
 
 // Who a message is from: a coach, or an organization (sent by one of its admins).

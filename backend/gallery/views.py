@@ -368,6 +368,7 @@ def media_tag(request, tag_id):
 def media_report(request, media_id):
     """POST {reason, details}: reports a photo or video as abuse, with why (moderation/reasons.py) and maybe more in
     their own words. It's hidden from everyone until EveryGameHQ staff review it."""
+    from moderation.alerts import media_reported
     from moderation.reasons import parse_reason
 
     try:
@@ -379,6 +380,7 @@ def media_report(request, media_id):
         if found is None:
             return error('No such photo or video.', status.HTTP_404_NOT_FOUND)
         AbuseReport.objects.create(media=found, reported_by=request.user, category=category, reason=details)
+        media_reported(found, request.user, category)
         found.hidden = True
         found.save()
     return Response({'detail': "Thanks for telling us. It's hidden while we review it."}, status=status.HTTP_201_CREATED)

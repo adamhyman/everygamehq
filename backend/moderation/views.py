@@ -14,6 +14,7 @@ from accounts.models import PushDevice, public_json
 from gallery.models import AbuseReport, Media
 from messaging.models import Conversation, Message, Report
 
+from .alerts import reviewed
 from .models import MessagingBan, StaffAction
 from .reasons import Reason
 
@@ -215,7 +216,10 @@ def media_action(request, media_id):
         return error('No such photo or video.', status.HTTP_404_NOT_FOUND)
     now = timezone.now()
     with transaction.atomic():
-        AbuseReport.objects.filter(media=media, reviewed=False).update(reviewed=True, reviewed_at=now)
+        open_reports = AbuseReport.objects.filter(media=media, reviewed=False)
+        reporters = {r.reported_by for r in open_reports.select_related('reported_by')}
+        open_reports.update(reviewed=True, reviewed_at=now)
+        reviewed(reporters, removed_from=None if action == 'show' else media.uploaded_by, media=media)
         log = {'staff': request.user, 'media': media, 'person': media.uploaded_by}
         if action == 'show':
             media.hidden = False
@@ -275,7 +279,11 @@ def message_action(request, message_id):
     now = timezone.now()
     log = {'staff': request.user, 'message': message, 'person': sender}
     with transaction.atomic():
-        Report.objects.filter(message=message, resolved_at__isnull=True).update(resolved_at=now)
+        open_reports = Report.objects.filter(message=message, resolved_at__isnull=True)
+        reporters = {r.reported_by for r in open_reports.select_related('reported_by')}
+        open_reports.update(resolved_at=now)
+        removed = action != 'keep' and message.removed_at is None
+        reviewed(reporters, removed_from=sender if removed else None, chat_message=message)
         if action == 'keep':
             message.hidden_at = None
             StaffAction.objects.create(action=StaffAction.Action.KEEP_MESSAGE, **log)

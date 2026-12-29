@@ -538,7 +538,53 @@ function Item({
     );
   }
 
+  // Reports: on a team you run, answers to what you reported, and what EveryGameHQ removed.
+  const link = (label: string, path: string) => (
+    <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => openPage(path)}>
+      {label}
+    </Text>
+  );
+  if (n.kind === 'report_reviewed') return <Text style={body}>We looked into what you reported. Thanks for telling us.</Text>;
+  const chat = n.chatMessage;
+  if (chat && (n.kind === 'team_chat_reported' || n.kind === 'message_removed')) {
+    const where = chat.team ? `${chat.team.name}'s chat` : 'a conversation';
+    if (n.kind === 'message_removed')
+      return (
+        <>
+          <Text style={body}>
+            EveryGameHQ removed your message in <Bold>{where}</Bold> after it was reported:
+          </Text>
+          <Text style={{ color: t.mutedStrong, fontStyle: 'italic' }}>"{chat.text}"</Text>
+          {link('Open the conversation', `/messages/${chat.conversationId}`)}
+        </>
+      );
+    return (
+      <>
+        <Text style={body}>
+          A message from <Bold>{chat.sender ? fullName(chat.sender) : 'someone'}</Bold> in <Bold>{where}</Bold> was reported. EveryGameHQ will
+          look into it, and you can remove it yourself.
+        </Text>
+        {link('Open the chat', `/messages/${chat.conversationId}`)}
+      </>
+    );
+  }
+  if (n.kind === 'media_removed' && n.media)
+    return (
+      <Text style={body}>
+        EveryGameHQ removed your {n.media.kind}
+        {n.media.caption ? ` "${n.media.caption}"` : ''} after it was reported.
+      </Text>
+    );
   const tm = n.teamMedia;
+  if (tm && n.kind === 'team_media_reported')
+    return (
+      <>
+        <Text style={body}>
+          A {tm.media.kind} on <Bold>{tm.team.name}</Bold>'s page was reported. It's hidden while EveryGameHQ looks into it.
+        </Text>
+        {link('Open the team', `/team/${tm.team.id}`)}
+      </>
+    );
   if (tm && n.kind === 'team_media_submitted') {
     return (
       <>

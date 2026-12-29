@@ -285,6 +285,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
           'To leave a group, open it and choose **Leave**.',
         ],
       },
+      { p: 'If you run a team, you\'re told when a message in its chat or a photo on its page is reported, but not who reported it. When you report something, you\'re told once EveryGameHQ has looked into it. If EveryGameHQ removes something you posted, you\'re told that too.' },
       { h: 'Hearing about new messages' },
       { p: 'New messages show a number next to **Messages** (in the app, in **Inbox**). They\'re also sent to your phone if you have the app, and you get one email a day at 6:00 PM about conversations with new messages. To change that, go to **Account**, open **Notifications**, and find **Messages**.' },
     ],
