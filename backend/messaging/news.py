@@ -56,13 +56,15 @@ def tell(message):
 
 
 def tell_now(message_id):
-    message = Message.objects.select_related('conversation__team', 'conversation__player', 'sender').get(pk=message_id)
+    message = Message.objects.select_related('conversation__team', 'conversation__player', 'sender', 'poll').get(pk=message_id)
     conversation, sender = message.conversation, message.sender
     people = people_in(conversation)
     states = {m.user_id: m for m in conversation.members.all()}
     text = re.sub(r'\s+', ' ', message.text).strip()
     path = path_of(conversation)
     link = page(path)
+    poll = getattr(message, 'poll', None)
+    options = [o.text for o in poll.options.all()] if poll else []
     for user, role in people.items():
         state = states.get(user.pk)
         if user == sender or (state and state.muted):
@@ -73,22 +75,30 @@ def tell_now(message_id):
         title = title_for(conversation, user, people)
         where = '' if conversation.kind == Conversation.Kind.DIRECT else f' in {title}'
         name = name_of(sender)
-        # One email a conversation until they've read it, and one line in their daily summary.
-        email = not unread_before(user, message) and not PendingDelivery.objects.filter(
-            user=user, category=MESSAGES.key, link=link or '',
-        ).exists()
         # Blank lines would split it into paragraphs of the email's layout, and a quote can't end in a link.
         quoted = '"' + re.sub(r'\n\s*\n+', '\n', message.text.strip())[:EMAIL_LENGTH] + '"'
-        parts = [f'{name} wrote{where}:', quoted]
-        if link:
-            parts.append(f'Reply on EveryGameHQ: {link}')
+        if poll:
+            # A question waiting for their answer is always worth telling them about, as they chose.
+            email = True
+            parts = [f'{name} asked{where}:', quoted, '\n'.join(f'- {o}' for o in options)]
+            if link:
+                parts.append(f'Answer on EveryGameHQ: {link}')
+            subject, line = f'{name} asked{where}: {text[:80]}', f'{name} asked{where}: {text[:ALERT_LENGTH]}'
+            alert = line
+        else:
+            # One email a conversation until they've read it, and one line in their daily summary.
+            email = not unread_before(user, message) and not PendingDelivery.objects.filter(
+                user=user, category=MESSAGES.key, link=link or '',
+            ).exists()
+            parts = [f'{name} wrote{where}:', quoted]
+            if link:
+                parts.append(f'Reply on EveryGameHQ: {link}')
+            subject = f'{name} sent you a message' if not where else f'{name} posted{where}'
+            line = f'New messages from {name}' if not where else f'New messages{where}'
+            alert = f'{name}{where}: {text[:ALERT_LENGTH]}'
         parts.append('To stop hearing about this conversation, open it and choose Mute.')
         parts.append(settings_note(MESSAGES))
         deliver(
-            user, MESSAGES,
-            subject=f'{name} sent you a message' if not where else f'{name} posted{where}',
-            body='\n\n'.join(parts),
-            line=f'New messages from {name}' if not where else f'New messages{where}',
-            alert=f'{name}{where}: {text[:ALERT_LENGTH]}',
+            user, MESSAGES, subject=subject, body='\n\n'.join(parts), line=line, alert=alert,
             link=link, path=path, email=email,
         )

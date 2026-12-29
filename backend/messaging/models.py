@@ -78,12 +78,61 @@ class Message(models.Model):
     # Removed messages show as removed, but what they said is kept, in case someone reported it.
     removed_at = models.DateTimeField(null=True, blank=True)
     removed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    # When it last changed after it was sent: removed, or its poll voted on or closed. Open conversations ask for
+    # what changed since they last looked.
+    changed_at = models.DateTimeField(null=True, blank=True, db_index=True)
 
     class Meta:
         ordering = ['id']
 
     def __str__(self):
         return f'{self.sender}: {self.text[:40]}'
+
+
+class Poll(models.Model):
+    """A question in a team's chat, asked by whoever runs the team, with one answer for each player on it: an adult
+    player answers for themselves, and a youth's parents and guardians for them. The message's text is the question."""
+
+    message = models.OneToOneField(Message, on_delete=models.CASCADE, related_name='poll')
+    # When it stops taking answers, if it does.
+    closes_at = models.DateTimeField(null=True, blank=True)
+    # When whoever runs the team closed it early.
+    closed_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return self.message.text[:60]
+
+    def closed(self, now):
+        return bool(self.closed_at or (self.closes_at and self.closes_at <= now))
+
+
+class PollOption(models.Model):
+    poll = models.ForeignKey(Poll, on_delete=models.CASCADE, related_name='options')
+    text = models.CharField(max_length=100)
+    position = models.PositiveSmallIntegerField()
+
+    class Meta:
+        ordering = ['position', 'id']
+
+    def __str__(self):
+        return self.text
+
+
+class PollVote(models.Model):
+    """A player's answer, and who gave it: the player, or one of their parents or guardians. Answering again changes it."""
+
+    poll = models.ForeignKey(Poll, on_delete=models.CASCADE, related_name='votes')
+    option = models.ForeignKey(PollOption, on_delete=models.CASCADE, related_name='votes')
+    player = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    # Kept when their account is deleted, without them.
+    voted_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['poll', 'player'], name='one_vote_per_player')]
+
+    def __str__(self):
+        return f'{self.player}: {self.option}'
 
 
 class Block(models.Model):

@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Block, Conversation, Member, Message, Report
+from .models import Block, Conversation, Member, Message, Poll, PollOption, PollVote, Report
 
 
 @admin.register(Conversation)
@@ -37,3 +37,21 @@ class ReportAdmin(admin.ModelAdmin):
     @admin.display(description='Message')
     def message_text(self, report):
         return report.message.text[:100]
+
+
+class PollOptionInline(admin.TabularInline):
+    model = PollOption
+    extra = 0
+
+
+@admin.register(Poll)
+class PollAdmin(admin.ModelAdmin):
+    list_display = ['message', 'closes_at', 'closed_at']
+    raw_id_fields = ['message']
+    inlines = [PollOptionInline]
+
+
+@admin.register(PollVote)
+class PollVoteAdmin(admin.ModelAdmin):
+    list_display = ['poll', 'player', 'option', 'voted_by', 'updated_at']
+    raw_id_fields = ['poll', 'option', 'player', 'voted_by']

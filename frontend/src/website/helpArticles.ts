@@ -272,6 +272,9 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { h: 'Team chats' },
       { p: 'Every team has a chat for its coaches and team manager, its adult players, and the parents and guardians of its players. People join and leave it as they join and leave the team. Open it from **Messages**, or choose **Team chat** on the team\'s page. The admins of the organization or league the team plays in can read it and post in it too.' },
       { p: 'Coaches can choose **Only coaches post**, so the chat is for announcements; everyone else can still read it. Coaches can also remove messages in their team\'s chat.' },
+      { h: 'Polls' },
+      { p: 'Coaches and admins can ask the team a question in its chat: choose **New poll**, write the question and the answers to choose from, and choose whether it closes at a time or when you close it. Then choose **Ask the team**.' },
+      { p: 'Each player on the team gets one answer. Adult players answer for themselves, and any of a player\'s parents or guardians answers for them, so a parent with two children on the team answers for each. Choose an answer under **Answer for** your child\'s name; choose it again to take it back, or another to change it. Everyone in the chat sees who answered what, like **Kim Kay (Dan Kay)** when Dan answered for Kim, and who hasn\'t answered yet.' },
       { h: 'Mute, remove, report, and block' },
       {
         list: [

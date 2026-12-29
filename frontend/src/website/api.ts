@@ -494,6 +494,22 @@ export type ChatMessage = {
   text: string;
   removed: boolean;
   createdAt: number;
+  // Whether it's a poll, whose question is its text. poll is only sent with an opened conversation's messages.
+  hasPoll: boolean;
+  poll?: ChatPoll | null;
+};
+
+// A question in a team's chat with one answer for each player on the team, given by the player or, for a youth, any of
+// their parents and guardians. votedBy is who answered for them, when it wasn't them. yours: the players you answer
+// for, and what each answered (null for not yet), while it's open.
+export type ChatPoll = {
+  id: number;
+  options: { id: number; text: string; votes: { player: ApiUser; votedBy: ApiUser | null }[] }[];
+  notVoted: ApiUser[];
+  yours: { player: ApiUser; optionId: number | null }[];
+  closesAt: number | null;
+  closed: boolean;
+  canClose: boolean;
 };
 
 // In a team's chat, who someone is there. Elsewhere role is null.
@@ -524,7 +540,14 @@ export type Conversation = {
 
 // An opened conversation: its newest messages, oldest first, and whether there are older ones (null when asking for
 // new ones).
-export type ConversationPage = { conversation: Conversation; messages: ChatMessage[]; more: boolean | null };
+// changed: older messages removed, or whose polls were answered or closed, since the checkedAt sent as since.
+export type ConversationPage = {
+  conversation: Conversation;
+  messages: ChatMessage[];
+  more: boolean | null;
+  changed: ChatMessage[];
+  checkedAt: number;
+};
 
 // Who to message: people found by name, or the people in your team chats, with who they are on which team, and the
 // youth whose parents and guardians you can message as a group.
@@ -1669,10 +1692,13 @@ export const api = {
   startConversation: (start: NewConversation) => call<Conversation>('/api/conversations/', start),
   // Without a query, the people in your team chats and the families you can message.
   messagePeople: (q = '') => call<MessagePeople>(`/api/conversations/people/${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  // The newest messages, or with before the ones before that message, or with after the ones since.
-  conversation: (id: number, page: { before?: number; after?: number } = {}) =>
+  // The newest messages, or with before the ones before that message, or with after the ones since, and with since
+  // (the last checkedAt) the older ones that changed.
+  conversation: (id: number, page: { before?: number; after?: number; since?: number } = {}) =>
     call<ConversationPage>(
-      `/api/conversations/${id}/${page.before ? `?before=${page.before}` : page.after ? `?after=${page.after}` : ''}`,
+      `/api/conversations/${id}/${
+        page.before ? `?before=${page.before}` : page.after !== undefined ? `?after=${page.after}${page.since ? `&since=${page.since}` : ''}` : ''
+      }`,
     ),
   teamChat: (teamId: number) => call<ConversationPage>(`/api/conversations/team/${teamId}/`),
   changeConversation: (id: number, change: { muted?: boolean; coachesOnly?: boolean; name?: string }) =>
@@ -1682,6 +1708,13 @@ export const api = {
   readConversation: (id: number, messageId: number) => call<{ lastRead: number }>(`/api/conversations/${id}/read/`, { messageId }),
   leaveConversation: (id: number) => call<void>(`/api/conversations/${id}/leave/`, {}),
   addToConversation: (id: number, userIds: number[]) => call<Conversation>(`/api/conversations/${id}/members/`, { userIds }),
+  // closesAt: milliseconds, or null for a poll that stays open until it's closed.
+  askPoll: (conversationId: number, poll: { question: string; options: string[]; closesAt: number | null }) =>
+    call<ChatMessage>(`/api/conversations/${conversationId}/polls/`, poll),
+  // optionId null takes the player's answer back.
+  answerPoll: (pollId: number, playerId: number, optionId: number | null) =>
+    call<ChatMessage>(`/api/polls/${pollId}/vote/`, { playerId, optionId }),
+  closePoll: (pollId: number) => call<ChatMessage>(`/api/polls/${pollId}/close/`, {}),
   removeChatMessage: (id: number) => call<ChatMessage>(`/api/messages/${id}/`, undefined, 'DELETE'),
   reportChatMessage: (id: number, reason: string) => call<{ detail: string }>(`/api/messages/${id}/report/`, { reason }),
   messageBlocks: () => call<{ blocked: ApiUser[] }>('/api/message-blocks/'),

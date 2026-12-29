@@ -16,6 +16,7 @@ import {
   type MessagePeople,
   type NewConversation,
 } from './api';
+import { PollCard, PollForm } from './Polls';
 import { Button, Card, confirm, Field, Message } from './ui';
 
 // How often an open conversation, and the list, check for new messages.
@@ -142,7 +143,7 @@ export function MessagesScreen({ user, goTo }: { user: ApiUser; goTo: (path: str
                 : 'No messages yet.'
               : last.removed
                 ? 'Message removed'
-                : `${last.sender?.id === user.id ? 'You' : last.sender?.firstName || 'Former member'}: ${last.text}`;
+                : `${last.sender?.id === user.id ? 'You' : last.sender?.firstName || 'Former member'}: ${last.hasPoll ? 'Poll: ' : ''}${last.text}`;
             return (
               <Pressable
                 key={c.id}
@@ -208,10 +209,14 @@ export function ConversationScreen({
   const [selected, setSelected] = useState<number | null>(null);
   const [showMembers, setShowMembers] = useState(false);
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   // Whether the newest messages are showing, so new ones scroll into view without pulling someone back from older ones.
   const atBottom = useRef(true);
   const lastRead = useRef(0);
+  // When the server last looked, so the next check also gets older messages that changed since: removed, or whose
+  // polls were answered or closed.
+  const checkedAt = useRef(0);
 
   const newest = messages[messages.length - 1];
 
@@ -223,7 +228,12 @@ export function ConversationScreen({
     api.readConversation(conversation.id, last.id).then(tellRead, () => {});
   };
 
+  // Puts a message that changed in place of the one showing.
+  const replace = (changed: ChatMessage[]) =>
+    setMessages((prev) => prev.map((p) => changed.find((c) => c.id === p.id) ?? p));
+
   const show = (page: ConversationPage) => {
+    checkedAt.current = page.checkedAt;
     setConvo(page.conversation);
     setMessages(page.messages);
     setMore(!!page.more);
@@ -243,8 +253,10 @@ export function ConversationScreen({
   const check = async () => {
     if (!convo) return;
     try {
-      const page = await api.conversation(convo.id, { after: newest?.id ?? 0 });
+      const page = await api.conversation(convo.id, { after: newest?.id ?? 0, since: checkedAt.current });
+      checkedAt.current = page.checkedAt;
       setConvo(page.conversation);
+      if (page.changed.length) replace(page.changed);
       if (page.messages.length) {
         setMessages((prev) => [...prev, ...page.messages.filter((m) => !prev.some((p) => p.id === m.id))]);
         markRead(page.conversation, page.messages);
@@ -299,8 +311,7 @@ export function ConversationScreen({
   const remove = async (m: ChatMessage) => {
     if (!(await confirm('Remove this message? Everyone will see that a message was removed.', 'Remove'))) return;
     try {
-      const removed = await api.removeChatMessage(m.id);
-      setMessages((prev) => prev.map((p) => (p.id === m.id ? removed : p)));
+      replace([await api.removeChatMessage(m.id)]);
       setSelected(null);
     } catch (e) {
       setNote({ text: errorText(e), kind: 'error' });
@@ -403,10 +414,24 @@ export function ConversationScreen({
             onPress={() => change(() => api.changeConversation(convo.id, { coachesOnly: !convo.coachesOnly }))}
           />
         )}
+        {convo.runsChat && convo.canPost && <Button label="New poll" kind="secondary" onPress={() => setAsking(true)} />}
         {convo.kind === 'group' && <Button label="Rename" kind="secondary" onPress={() => setRenaming(convo.name)} />}
         {convo.kind === 'group' && <Button label="Leave" kind="secondary" onPress={leave} />}
         {other && <Button label={convo.blocked ? 'Unblock' : 'Block'} kind="secondary" onPress={block} />}
       </View>
+
+      {asking && (
+        <PollForm
+          conversationId={convo.id}
+          onCancel={() => setAsking(false)}
+          onAsked={(asked) => {
+            setAsking(false);
+            atBottom.current = true;
+            lastRead.current = asked.id;
+            setMessages((prev) => [...prev, asked]);
+          }}
+        />
+      )}
 
       {renaming !== null && (
         <Card>
@@ -489,27 +514,38 @@ export function ConversationScreen({
                   {role ? ` · ${role}` : ''}
                 </Text>
               )}
-              <Pressable
-                onPress={() => setSelected(selected === m.id ? null : m.id)}
-                accessibilityHint="Shows what you can do with this message"
-                style={{
-                  maxWidth: '80%',
-                  paddingVertical: 8,
-                  paddingHorizontal: 12,
-                  borderRadius: 16,
-                  backgroundColor: m.removed ? 'transparent' : mine ? '#1971c2' : t.chip,
-                  borderWidth: m.removed ? 1 : 0,
-                  borderColor: t.grid,
-                }}
-              >
-                {m.removed ? (
-                  <Text style={{ color: t.muted, fontStyle: 'italic' }}>Message removed</Text>
-                ) : (
-                  <Text selectable style={{ color: mine ? '#fff' : t.text, fontSize: 15 }}>
-                    {m.text}
-                  </Text>
-                )}
-              </Pressable>
+              {m.poll && !m.removed ? (
+                <>
+                  <PollCard message={m} user={user} onChanged={(changed) => replace([changed])} />
+                  {(canRemove || canReport) && (
+                    <Pressable onPress={() => setSelected(selected === m.id ? null : m.id)} accessibilityRole="button" hitSlop={6}>
+                      <Text style={{ color: t.accent, fontSize: 12, marginTop: 4, marginHorizontal: 4 }}>{open ? 'Less' : 'More'}</Text>
+                    </Pressable>
+                  )}
+                </>
+              ) : (
+                <Pressable
+                  onPress={() => setSelected(selected === m.id ? null : m.id)}
+                  accessibilityHint="Shows what you can do with this message"
+                  style={{
+                    maxWidth: '80%',
+                    paddingVertical: 8,
+                    paddingHorizontal: 12,
+                    borderRadius: 16,
+                    backgroundColor: m.removed ? 'transparent' : mine ? '#1971c2' : t.chip,
+                    borderWidth: m.removed ? 1 : 0,
+                    borderColor: t.grid,
+                  }}
+                >
+                  {m.removed ? (
+                    <Text style={{ color: t.muted, fontStyle: 'italic' }}>Message removed</Text>
+                  ) : (
+                    <Text selectable style={{ color: mine ? '#fff' : t.text, fontSize: 15 }}>
+                      {m.text}
+                    </Text>
+                  )}
+                </Pressable>
+              )}
               <Text style={{ color: t.muted, fontSize: 11, marginTop: 2, marginHorizontal: 4 }}>{when(m.createdAt)}</Text>
               {open && (
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>

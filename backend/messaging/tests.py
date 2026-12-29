@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.utils import timezone
@@ -12,7 +14,7 @@ from organizations.models import Organization, OrganizationStaff
 from sync.models import next_version
 from teams.models import Team, TeamMember, TeamStaff
 
-from .models import Conversation, Message, Report
+from .models import Conversation, Message, Poll, Report
 
 
 def client_for(user):
@@ -270,3 +272,93 @@ class MessagingTests(TestCase):
         self.assertTrue(res['conversation']['runsChat'])
         labels = {m['user']['firstName']: m['roleLabel'] for m in res['conversation']['members']}
         self.assertEqual((labels['Ann'], labels['Lou']), ('Organization admin', 'League admin'))
+
+
+@override_settings(WEB_APP_URL='https://web.example.com')
+class PollTests(TestCase):
+    def setUp(self):
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Lee', is_coach=True)
+        self.mom = User.objects.create_user('sam@example.com', None, first_name='Sam', last_name='Kay', is_parent=True, email_verified=True)
+        self.dad = User.objects.create_user('dan@example.com', None, first_name='Dan', last_name='Kay', is_parent=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', last_name='Kay', type=User.Type.YOUTH)
+        self.lee = User.objects.create_user(None, None, first_name='Lee', last_name='Kay', type=User.Type.YOUTH)
+        self.ash = User.objects.create_user('ash@example.com', None, first_name='Ash', last_name='Moe', is_player=True)
+        for child in (self.kim, self.lee):
+            link(self.mom, child)
+        link(self.dad, self.kim)
+        self.team = coach_team(self.coach, self.kim, self.lee, self.ash)
+        self.chat_id = client_for(self.coach).get(f'/api/conversations/team/{self.team.id}/').data['conversation']['id']
+
+    def ask(self, user=None, expect=201, **data):
+        data = {'question': 'Can you make Saturday?', 'options': ['Yes', 'No'], **data}
+        with self.captureOnCommitCallbacks(execute=True):
+            res = client_for(user or self.coach).post(f'/api/conversations/{self.chat_id}/polls/', data, format='json')
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def answer(self, user, poll, player, option, expect=200):
+        option_id = None if option is None else next(o['id'] for o in poll['options'] if o['text'] == option)
+        res = client_for(user).post(f'/api/polls/{poll["id"]}/vote/', {'playerId': player.id, 'optionId': option_id}, format='json')
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def test_each_player_gets_one_answer_given_by_them_or_their_parents(self):
+        poll = self.ask()['poll']
+        self.assertEqual([p['firstName'] for p in poll['notVoted']], ['Ash', 'Kim', 'Lee'])
+        # Sam answers for both of her children, and Ash for himself.
+        self.assertEqual([y['player']['firstName'] for y in self.answer(self.mom, poll, self.kim, 'Yes')['poll']['yours']], ['Kim', 'Lee'])
+        self.answer(self.mom, poll, self.lee, 'No')
+        self.answer(self.ash, poll, self.ash, 'Yes')
+        # Dan changes Kim's answer.
+        poll = self.answer(self.dad, poll, self.kim, 'No')['poll']
+        votes = {o['text']: [(v['player']['firstName'], v['votedBy'] and v['votedBy']['firstName']) for v in o['votes']] for o in poll['options']}
+        self.assertEqual(votes, {'Yes': [('Ash', None)], 'No': [('Kim', 'Dan'), ('Lee', 'Sam')]})
+        self.assertEqual(poll['notVoted'], [])
+        # Taking an answer back.
+        poll = self.answer(self.ash, poll, self.ash, None)['poll']
+        self.assertEqual([p['firstName'] for p in poll['notVoted']], ['Ash'])
+
+    def test_nobody_answers_for_someone_elses_player(self):
+        poll = self.ask()['poll']
+        self.answer(self.ash, poll, self.kim, 'Yes', expect=403)
+        self.answer(self.dad, poll, self.lee, 'Yes', expect=403)
+        self.answer(self.coach, poll, self.ash, 'Yes', expect=403)
+
+    def test_only_whoever_runs_the_team_asks_and_closes(self):
+        self.assertIn("coaches and admins", self.ask(self.mom, expect=403)['error'])
+        self.assertEqual(self.ask(options=['Yes'], expect=400)['error'], 'Give 2 to 10 answers to choose from.')
+        self.assertEqual(self.ask(options=['Yes', 'yes'], expect=400)['error'], 'Each answer has to be different.')
+        poll = self.ask()['poll']
+        self.assertTrue(poll['canClose'])
+        self.assertEqual(client_for(self.mom).post(f'/api/polls/{poll["id"]}/close/').status_code, 403)
+        closed = client_for(self.coach).post(f'/api/polls/{poll["id"]}/close/').data['poll']
+        self.assertTrue(closed['closed'])
+        self.assertEqual(self.answer(self.mom, poll, self.kim, 'Yes', expect=400)['error'], 'This poll is closed.')
+
+    def test_a_poll_closes_at_its_closing_time(self):
+        soon = timezone.now() + timedelta(minutes=5)
+        poll = self.ask(closesAt=round(soon.timestamp() * 1000))['poll']
+        self.assertFalse(poll['closed'])
+        Poll.objects.filter(pk=poll['id']).update(closes_at=timezone.now() - timedelta(seconds=1))
+        self.answer(self.mom, poll, self.kim, 'Yes', expect=400)
+        past = round((timezone.now() - timedelta(hours=1)).timestamp() * 1000)
+        self.assertIn("hasn't passed", self.ask(closesAt=past, expect=400)['error'])
+
+    def test_answers_and_removals_reach_open_conversations(self):
+        poll = self.ask()
+        first = client_for(self.mom).get(f'/api/conversations/{self.chat_id}/', {'after': poll['id']}).data
+        self.answer(self.ash, poll['poll'], self.ash, 'Yes')
+        later = client_for(self.mom).get(f'/api/conversations/{self.chat_id}/', {'after': poll['id'], 'since': first['checkedAt']}).data
+        self.assertEqual(later['messages'], [])
+        [changed] = later['changed']
+        self.assertEqual(changed['poll']['options'][0]['votes'][0]['player']['firstName'], 'Ash')
+
+    def test_everyone_is_told_about_a_poll(self):
+        self.mom.notification_settings = {'email': {'messages': 'now'}}
+        self.mom.save()
+        self.ask()
+        [email] = mail.outbox
+        self.assertEqual(email.subject, "Pat Lee asked in Pat's team: Can you make Saturday?")
+        self.assertIn('- Yes\n- No', email.body)
+        listed = client_for(self.mom).get('/api/conversations/').data['conversations'][0]
+        self.assertTrue(listed['lastMessage']['hasPoll'])

@@ -2,7 +2,8 @@
 with any adult, unless that person blocked them. Clients ask for new messages every few seconds while a conversation is
 open (?after=), and for their conversations and unread count less often."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from datetime import timezone as dt_timezone
 
 from django.db import transaction
 from django.db.models import Q
@@ -21,6 +22,7 @@ from .members import (
     my_team_chats, people_in, ROLE_ORDER, runs_chat, state_of, team_labels, team_people,
 )
 from .models import Block, Conversation, Member, Message, Report
+from .polls import add_poll, poll_json
 
 MAX_TEXT = 5000
 MAX_NAME = 60
@@ -63,16 +65,23 @@ def person_json(user):
     return public_json(user) if user and user.is_active else None
 
 
-def message_json(message):
+def message_json(message, viewer=None):
+    """A message. With viewer, a poll's answers as that person sees them; without, only whether it's a poll, as the
+    list of conversations shows the newest message."""
     removed = message.removed_at is not None
-    return {
+    poll = getattr(message, 'poll', None) if not removed else None
+    data = {
         'id': message.id,
         'conversationId': message.conversation_id,
         'sender': person_json(message.sender),
         'text': '' if removed else message.text,
         'removed': removed,
         'createdAt': millis(message.created_at),
+        'hasPoll': poll is not None,
     }
+    if viewer is not None:
+        data['poll'] = poll_json(poll, viewer) if poll else None
+    return data
 
 
 def unread_count(user, conversation, state):
@@ -92,7 +101,7 @@ def conversation_json(user, conversation, full=False):
     team = conversation.team
     # A team's chat in the list needs nothing from its roster, which takes the longest to work out.
     people = people_in(conversation) if full or not team else None
-    last = conversation.messages.select_related('sender').last()
+    last = conversation.messages.select_related('sender', 'poll').last()
     cant_post = can_post(user, conversation)
     data = {
         'id': conversation.id,
@@ -287,12 +296,20 @@ def team_chat(request, team_id):
 
 def messages_page(request, conversation):
     """The conversation, full, with its newest messages, oldest first. ?before=<message id> gets the ones before
-    that instead, and ?after=<message id> the ones since. more: whether there are older ones than these."""
+    that instead, and ?after=<message id> the ones since. more: whether there are older ones than these.
+    ?since=<checkedAt from before> adds changed: older messages removed, or whose polls were answered or closed, since
+    then. checkedAt is when this was looked up, for the next ?since."""
     state_of(request.user, conversation)
+    now = timezone.now()
     query = request.query_params
-    found = conversation.messages.select_related('sender')
+    found = conversation.messages.select_related('sender', 'poll')
+    changed = []
     if query.get('after'):
-        found = found.filter(pk__gt=an_id(query['after']) or 0)
+        after = an_id(query['after']) or 0
+        if since := an_id(query.get('since')):
+            moment = datetime.fromtimestamp(since / 1000, tz=dt_timezone.utc)
+            changed = list(found.filter(pk__lte=after, changed_at__gt=moment))
+        found = found.filter(pk__gt=after)
         listed_, more = list(found[:PAGE * 4]), None
     else:
         if query.get('before'):
@@ -302,8 +319,10 @@ def messages_page(request, conversation):
         listed_ = newest[:PAGE][::-1]
     return Response({
         'conversation': conversation_json(request.user, conversation, full=True),
-        'messages': [message_json(m) for m in listed_],
+        'messages': [message_json(m, request.user) for m in listed_],
         'more': more,
+        'changed': [message_json(m, request.user) for m in changed],
+        'checkedAt': millis(now),
     })
 
 
@@ -341,13 +360,15 @@ def conversation(request, conversation_id):
     return Response(conversation_json(request.user, found, full=True))
 
 
-def post_message(user, conversation, text):
-    """Sends it, or returns an error response."""
+def post_message(user, conversation, text, poll=None):
+    """Sends it, or returns an error response. poll: {options, closes_at} makes it a poll, with text its question."""
     cant = can_post(user, conversation)
     if cant:
         return error(cant, status.HTTP_403_FORBIDDEN)
     with transaction.atomic():
         message = Message.objects.create(conversation=conversation, sender=user, text=text)
+        if poll:
+            add_poll(message, poll['options'], poll['closes_at'])
         conversation.last_message_at = message.created_at
         conversation.save(update_fields=['last_message_at'])
         state = state_of(user, conversation)
@@ -370,7 +391,7 @@ def send(request, conversation_id):
     sent = post_message(request.user, found, text)
     if isinstance(sent, Response):
         return sent
-    return Response(message_json(sent), status=status.HTTP_201_CREATED)
+    return Response(message_json(sent, request.user), status=status.HTTP_201_CREATED)
 
 
 @api_view(['POST'])
@@ -446,8 +467,9 @@ def message(request, message_id):
         return error('You can only remove your own messages.', status.HTTP_403_FORBIDDEN)
     if found.removed_at is None:
         found.removed_at, found.removed_by = timezone.now(), request.user
-        found.save(update_fields=['removed_at', 'removed_by'])
-    return Response(message_json(found))
+        found.changed_at = found.removed_at
+        found.save(update_fields=['removed_at', 'removed_by', 'changed_at'])
+    return Response(message_json(found, request.user))
 
 
 @api_view(['POST'])
