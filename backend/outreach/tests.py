@@ -141,7 +141,7 @@ class OutreachTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             res = APIClient().post('/api/outreach/stop/', {'token': token}, format='json')
         self.assertEqual(res.data['stopped'], True)
-        self.assertEqual(BlockedSender.objects.get().user, self.mom)
+        self.assertEqual((BlockedSender.objects.get().user, BlockedSender.objects.get().how), (self.mom, 'link'))
         # Sam is told, in case it wasn't them.
         [told] = mail.outbox
         self.assertEqual((told.to, told.subject), (['sam@example.com'], 'You stopped messages from Pat Lee'))
@@ -172,7 +172,15 @@ class OutreachTests(TestCase):
         coach_block = BlockedSender.objects.get(coach=self.coach)
         self.assertEqual(client_for(self.dad).delete(f'/api/outreach/blocked/{coach_block.id}/').data['blocked'], [])
         self.assertEqual(len(sam.delete(f'/api/outreach/blocked/{coach_block.id}/').data['blocked']), 1)
+        self.assertFalse(stopped())
         self.assertEqual(sam.post('/api/outreach/blocked/', {'coachId': self.mom.id}, format='json').status_code, 404)
+        # Stopping and starting again are kept, and stopping them again is a new row.
+        coach_block.refresh_from_db()
+        self.assertEqual(coach_block.how, 'settings')
+        self.assertIsNotNone(coach_block.restarted_at)
+        sam.post('/api/outreach/blocked/', {'coachId': self.coach.id}, format='json')
+        self.assertTrue(stopped())
+        self.assertEqual(BlockedSender.objects.filter(coach=self.coach).count(), 2)
 
     def test_its_own_notification_category(self):
         self.mom.notification_settings = {'email': {'coach_messages': 'off'}}
@@ -194,7 +202,7 @@ class OutreachTests(TestCase):
         self.assertFalse(BlockedSender.objects.exists())
         res = self.client.post(path, 'List-Unsubscribe=One-Click', content_type='application/x-www-form-urlencoded')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(BlockedSender.objects.get().coach, self.coach)
+        self.assertEqual((BlockedSender.objects.get().coach, BlockedSender.objects.get().how), (self.coach, 'one_click'))
         self.assertEqual(self.client.post(path.replace('stop/', 'stop/x')).status_code, 400)
 
     @override_settings(API_URL='')

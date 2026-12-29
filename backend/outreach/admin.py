@@ -10,4 +10,4 @@ class CoachMessageAdmin(admin.ModelAdmin):
 
 @admin.register(BlockedSender)
 class BlockedSenderAdmin(admin.ModelAdmin):
-    list_display = ['user', 'coach', 'organization', 'created_at']
+    list_display = ['user', 'coach', 'organization', 'how', 'created_at', 'restarted_at']

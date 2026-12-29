@@ -43,7 +43,7 @@ class CoachMessage(models.Model):
     def stopped_by(self, user):
         """Whether this person stopped messages from whoever sent it."""
         sender = {'organization': self.organization_id} if self.organization_id else {'coach': self.sender_id}
-        return BlockedSender.objects.filter(user=user, **sender).exists()
+        return BlockedSender.objects.stopped().filter(user=user, **sender).exists()
 
     def to_json(self):
         return {
@@ -57,13 +57,31 @@ class CoachMessage(models.Model):
         }
 
 
+class BlockedSenderQuerySet(models.QuerySet):
+    def stopped(self):
+        """The ones still stopped, not started again."""
+        return self.filter(restarted_at__isnull=True)
+
+
 class BlockedSender(models.Model):
-    """Someone who stopped getting messages and event invites from a coach or an organization."""
+    """Someone who stopped getting messages and event invites from a coach or an organization. Starting them again
+    keeps the row, so there's a record of when they were stopped and started, and how; stopping them again adds one."""
+
+    class How(models.TextChoices):
+        LINK = 'link', 'The stop link in an email'
+        ONE_CLICK = 'one_click', "Their email app's Unsubscribe button"
+        SETTINGS = 'settings', 'Notifications or notification settings'
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='blocked_senders')
     coach = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # How they stopped them. Blank for ones stopped before this was kept.
+    how = models.CharField(max_length=20, choices=How.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    # When they started getting them again, from their notification settings.
+    restarted_at = models.DateTimeField(null=True, blank=True)
+
+    objects = BlockedSenderQuerySet.as_manager()
 
     class Meta:
         ordering = ['-created_at', '-id']
@@ -71,8 +89,13 @@ class BlockedSender(models.Model):
             models.CheckConstraint(
                 condition=models.Q(coach__isnull=True) ^ models.Q(organization__isnull=True), name='blocks_a_coach_or_an_organization'
             ),
-            models.UniqueConstraint(fields=['user', 'coach'], name='block_a_coach_once'),
-            models.UniqueConstraint(fields=['user', 'organization'], name='block_an_organization_once'),
+            models.UniqueConstraint(
+                fields=['user', 'coach'], condition=models.Q(restarted_at__isnull=True), name='block_a_coach_once'
+            ),
+            models.UniqueConstraint(
+                fields=['user', 'organization'], condition=models.Q(restarted_at__isnull=True),
+                name='block_an_organization_once',
+            ),
         ]
 
     def __str__(self):

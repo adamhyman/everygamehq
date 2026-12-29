@@ -9,6 +9,7 @@ from django.conf import settings
 from django.core import signing
 from django.db import transaction
 from django.http import HttpResponse, HttpResponseBadRequest
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 from rest_framework import status
@@ -79,7 +80,7 @@ def audience(sender, organization=None, event=None):
     for link in Link.objects.filter(member__in=youth, deleted=False, manager__is_active=True).select_related('manager'):
         families.setdefault(link.member_id, []).append(link.manager)
     left_out = {sender.pk} | set(
-        BlockedSender.objects.filter(**({'organization': organization} if organization else {'coach': sender}))
+        BlockedSender.objects.stopped().filter(**({'organization': organization} if organization else {'coach': sender}))
         .values_list('user_id', flat=True)
     )
     if event:
@@ -177,13 +178,16 @@ def messages(request):
 
 
 def block_json(user):
-    found = BlockedSender.objects.filter(user=user).select_related('coach', 'organization')
+    found = BlockedSender.objects.stopped().filter(user=user).select_related('coach', 'organization')
     return {'blocked': [b.to_json() for b in found]}
 
 
-def block(user, coach=None, organization=None):
+def block(user, how, coach=None, organization=None):
     """Whether they were getting them until now."""
-    return BlockedSender.objects.get_or_create(user=user, coach=coach, organization=organization)[1]
+    found = BlockedSender.objects.stopped().get_or_create(
+        user=user, coach=coach, organization=organization, defaults={'how': how}
+    )
+    return found[1]
 
 
 @api_view(['GET', 'POST'])
@@ -195,19 +199,19 @@ def blocked(request):
             org = Organization.objects.filter(pk=parse_id(data.get('organizationId'))).first()
             if org is None:
                 return error('No such organization.', status.HTTP_404_NOT_FOUND)
-            block(request.user, organization=org)
+            block(request.user, BlockedSender.How.SETTINGS, organization=org)
         else:
             coach = User.objects.filter(pk=parse_id(data.get('coachId')), is_coach=True).first()
             if coach is None:
                 return error('No such coach.', status.HTTP_404_NOT_FOUND)
-            block(request.user, coach=coach)
+            block(request.user, BlockedSender.How.SETTINGS, coach=coach)
     return Response(block_json(request.user))
 
 
 @api_view(['DELETE'])
 def blocked_one(request, block_id):
     """Gets messages from that coach or organization again."""
-    BlockedSender.objects.filter(pk=block_id, user=request.user).delete()
+    BlockedSender.objects.stopped().filter(pk=block_id, user=request.user).update(restarted_at=timezone.now())
     return Response(block_json(request.user))
 
 
@@ -233,7 +237,7 @@ def stop_one_click(request, token):
         user, coach, org = stopping(token)
     except ValueError:
         return HttpResponseBadRequest('This link is wrong or no longer works.')
-    block(user, coach=coach, organization=org)
+    block(user, BlockedSender.How.ONE_CLICK, coach=coach, organization=org)
     return HttpResponse('You won\'t get these messages anymore.', content_type='text/plain')
 
 
@@ -267,9 +271,9 @@ def stop(request):
     except ValueError:
         return error('This link is wrong or no longer works. You can stop messages on your Notifications page.')
     name = org.name if org else coach.full_name or 'This coach'
-    if request.method == 'POST' and block(user, coach=coach, organization=org):
+    if request.method == 'POST' and block(user, BlockedSender.How.LINK, coach=coach, organization=org):
         tell_stopped(user, name)
-    stopped = BlockedSender.objects.filter(user=user, coach=coach, organization=org).exists()
+    stopped = BlockedSender.objects.stopped().filter(user=user, coach=coach, organization=org).exists()
     # Whose messages: whoever the email was forwarded to can open the link too.
     return Response({'name': name, 'to': hidden_address(user), 'stopped': stopped})
 
