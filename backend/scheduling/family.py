@@ -1,7 +1,7 @@
 """A person's family on calendars: them and the players they're a parent or guardian of, the events they signed up
 for, and their teams' practices, games, and other events."""
 
-from accounts.models import Link, User
+from accounts.models import User
 from teams.models import TeamEvent, TeamMember, TeamStaff
 
 from .models import EventSignup
@@ -11,7 +11,7 @@ def family(user):
     """The user and the players they're a parent or guardian of: who they can sign up for events. A player's
     coaches can't sign them up; that's for their parents."""
     kids = User.objects.filter(
-        manager_links__manager=user, manager_links__role=Link.Role.PARENT, manager_links__deleted=False,
+        manager_links__manager=user, manager_links__deleted=False,
     ).order_by('first_name', 'last_name')
     return [user, *kids]
 
@@ -21,7 +21,7 @@ def told_about(person):
     if person.type != User.Type.YOUTH:
         return [person]
     return list(User.objects.filter(
-        member_links__member=person, member_links__role=Link.Role.PARENT, member_links__deleted=False,
+        member_links__member=person, member_links__deleted=False,
     ).distinct())
 
 

@@ -9,6 +9,8 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
+from accounts.test_coaching import coach_team
+from teams.models import TeamMember
 from accounts.models import Link, Notification, User
 from sync.models import next_version
 
@@ -35,8 +37,8 @@ def client_for(user):
     return client
 
 
-def link(manager, member, role):
-    Link.objects.create(manager=manager, member=member, role=role, updated_at=timezone.now(), version=next_version())
+def link(manager, member):
+    Link.objects.create(manager=manager, member=member, updated_at=timezone.now(), version=next_version())
 
 
 def kinds(user):
@@ -57,8 +59,8 @@ class GalleryTestCase(TestCase):
         self.coach = User.objects.create_user('coach@example.com', None, first_name='Cam', is_coach=True)
         self.kid = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, username='kim')
         self.riley = User.objects.create_user('riley@example.com', None, first_name='Riley', is_player=True, username='riley')
-        link(self.sam, self.kid, Link.Role.PARENT)
-        link(self.coach, self.kid, Link.Role.COACH)
+        link(self.sam, self.kid)
+        coach_team(self.coach, self.kid)
 
     def upload(self, user, data=JPEG, name='photo.jpg', tags=(), expect=201, caption='', sport=None):
         """tags are users, or (user, role) to tag someone as a player or a coach."""
@@ -194,7 +196,7 @@ class MediaTests(GalleryTestCase):
     def test_photos_show_on_the_page_for_the_role_they_were_tagged_as(self):
         both = User.objects.create_user('pat@example.com', None, first_name='Pat', is_player=True, is_coach=True, username='pat', birth_date=date(1990, 1, 1))
         # Pat coaches Sam's child, so Sam can tag Pat as a coach.
-        link(both, self.kid, Link.Role.COACH)
+        coach_team(both, self.kid)
         as_coach = self.upload(self.sam, tags=[both], caption='Coaching')
         page = lambda role: [m['caption'] for m in APIClient().get(f'/api/people/{role}/pat/').data['photos']]
         # Not until Pat accepts.
@@ -219,7 +221,7 @@ class MediaTests(GalleryTestCase):
         self.coach.save()
         self.assertIn("child's coach", self.upload(self.sam, tags=[(self.coach, 'player')], expect=400)['error'])
         # Not once they stop coaching the child.
-        Link.objects.filter(manager=self.coach).update(deleted=True)
+        TeamMember.objects.filter(player=self.kid).update(left_at=timezone.now())
         self.upload(self.sam, tags=[self.coach], expect=400)
 
     def test_photos_have_a_sport_and_only_people_in_it_can_be_tagged(self):
@@ -264,7 +266,7 @@ class MediaTests(GalleryTestCase):
 
     def test_youth_without_a_parent_cant_be_tagged(self):
         lone = User.objects.create_user(None, None, first_name='Lou', type=User.Type.YOUTH)
-        link(self.coach, lone, Link.Role.COACH)
+        coach_team(self.coach, lone)
         res = self.upload(self.coach, tags=[lone], expect=400)
         self.assertIn('parent', res['error'])
 

@@ -1,5 +1,4 @@
-"""People's own pages (/player/<username> and /coach/<username> on the website), parents asking coaches to coach
-their children, players under 19 asking someone to be their parent or guardian, and the notifications those
+"""People's own pages (/player/<username> and /coach/<username> on the website), players under 19 asking someone to be their parent or guardian, and the notifications those
 requests make."""
 
 from django.conf import settings
@@ -17,9 +16,9 @@ from scheduling.times import upcoming
 from sync.models import next_version
 from teams.history import coaching_history, shared_history
 
-from .models import CoachRequest, GuardianRequest, Link, Notification, ProfilePhoto, User, public_json
+from .coaching import active_players, is_active_coach
+from .models import GuardianRequest, Link, Notification, ProfilePhoto, User, public_json
 from .photos import photo_url
-from .profiles import parse_id
 
 # How many upcoming events a coach's page lists.
 COACH_PAGE_EVENTS = 20
@@ -37,12 +36,8 @@ def parents_children(user):
     """The players this user is a parent or guardian of: youth they added or were invited to, and players who
     added them."""
     return User.objects.filter(
-        manager_links__manager=user, manager_links__role=Link.Role.PARENT, manager_links__deleted=False,
+        manager_links__manager=user, manager_links__deleted=False,
     ).order_by('first_name', 'last_name')
-
-
-def coaches(coach, youth):
-    return Link.objects.filter(manager=coach, member=youth, deleted=False).exists()
 
 
 @api_view(['GET'])
@@ -51,7 +46,7 @@ def profile_page(request, role, username):
     """GET /api/people/player/<username>/ or /api/people/coach/<username>/: what that page shows. Anyone can see
     it, but only adults of 18 or over have one (see User.has_public_page). Both show their profile picture, and photos and videos they're tagged in as that role. A coach's page lists their upcoming events
     and the public teams they've coached, and for a logged-in parent, their children and whether this coach coaches
-    them or has been asked to. Logged-in visitors also see the teams they shared with them (see teams.history). Logged-in
+    them now (accounts/coaching.py). Logged-in visitors also see the teams they shared with them (see teams.history). Logged-in
     visitors also see a coach's email and phone number, if the coach chose to show them."""
     if role not in ('player', 'coach'):
         return error('No such page.', status.HTTP_404_NOT_FOUND)
@@ -73,12 +68,13 @@ def profile_page(request, role, username):
         data['sharedTeams'] = shared_history(person, role, viewer)
     if role == 'player':
         link = Link.objects.filter(manager=viewer, member=person, deleted=False).first() if viewer.is_authenticated else None
-        # Their stats stay private: only they and their coaches and parents can open them.
-        data['canSeeStats'] = viewer.is_authenticated and (viewer == person or link is not None)
-        # How the viewer is linked to them, if they coach or are family to them.
-        data['yourLink'] = (
-            {'role': link.role, 'relationship': link.relationship or None, 'alsoCoach': link.also_coach} if link else None
-        )
+        coach = is_active_coach(viewer, person)
+        # Their stats stay private: only they, their parents and guardians, and their active coaches can open them.
+        data['canSeeStats'] = viewer.is_authenticated and (viewer == person or link is not None or coach)
+        # How the viewer is related to them, if they're family.
+        data['yourLink'] = {'relationship': link.relationship or None} if link else None
+        # Whether the viewer coaches them now.
+        data['youCoach'] = coach
         return Response(data)
 
     # Canceled ones are only on the calendars of the people who signed up.
@@ -92,95 +88,12 @@ def profile_page(request, role, username):
         if person.coach_page_phone and person.phone:
             data['phone'] = person.phone
     if viewer.is_authenticated and viewer.is_parent and viewer != person:
-        pending = {
-            r.youth_id: r.id
-            for r in CoachRequest.objects.filter(coach=person, requested_by=viewer, status=CoachRequest.Status.PENDING)
-        }
-        coached = set(
-            Link.objects.filter(manager=person, deleted=False, member__in=parents_children(viewer)).values_list(
-                'member_id', flat=True
-            )
-        )
+        coached = active_players(person)
         data['children'] = [
-            {
-                'id': kid.id,
-                'name': kid.full_name or 'No name',
-                'coached': kid.id in coached,
-                'requestId': pending.get(kid.id),
-            }
+            {'id': kid.id, 'name': kid.full_name or 'No name', 'coached': kid.id in coached}
             for kid in parents_children(viewer)
         ]
     return Response(data)
-
-
-@api_view(['POST'])
-def coach_request_create(request):
-    """POST {coachId, youthId}: a parent asks a coach to coach their youth player. The coach gets a notification
-    to accept or deny."""
-    parent = request.user
-    youth = parents_children(parent).filter(pk=parse_id(request.data.get('youthId'))).first()
-    if youth is None:
-        return error('You can only ask for a coach for your own children.', status.HTTP_403_FORBIDDEN)
-    coach = User.objects.filter(pk=parse_id(request.data.get('coachId')), is_coach=True, is_active=True).first()
-    if coach is None:
-        return error('No such coach.', status.HTTP_404_NOT_FOUND)
-    name = youth.first_name or 'Your child'
-    if coach == parent:
-        return error("You can't ask yourself.")
-    if coaches(coach, youth):
-        return error(f'{coach.full_name or "This coach"} already coaches {name}.')
-    try:
-        with transaction.atomic():
-            found = CoachRequest.objects.create(coach=coach, youth=youth, requested_by=parent)
-            Notification.objects.create(user=coach, kind=Notification.Kind.COACH_REQUEST, coach_request=found)
-    except IntegrityError:
-        return error(f'You already asked about {name}.', status.HTTP_409_CONFLICT)
-    return Response(found.to_json(), status=status.HTTP_201_CREATED)
-
-
-@api_view(['POST', 'DELETE'])
-def coach_request(request, request_id):
-    """POST {answer: "accept" or "deny"}: the coach answers a request. Accepting links them to the youth as their
-    coach. The parent who asked gets a notification either way. DELETE: the parent who asked takes it back."""
-    with transaction.atomic():
-        found = CoachRequest.objects.select_for_update().filter(pk=request_id).first()
-        if found is None or request.user.pk not in (found.coach_id, found.requested_by_id):
-            return error('No such request.', status.HTTP_404_NOT_FOUND)
-        if found.status != CoachRequest.Status.PENDING:
-            return error(f'This request was already {found.status}.', status.HTTP_409_CONFLICT)
-
-        if request.method == 'DELETE':
-            if request.user.pk != found.requested_by_id:
-                return error('Only the parent who asked can cancel it.', status.HTTP_403_FORBIDDEN)
-            found.status = CoachRequest.Status.CANCELED
-            found.answered_at = timezone.now()
-            found.save()
-            # The coach has nothing left to answer.
-            Notification.objects.filter(coach_request=found, kind=Notification.Kind.COACH_REQUEST).delete()
-            return Response(found.to_json())
-
-        if request.user.pk != found.coach_id:
-            return error('Only the coach can answer it.', status.HTTP_403_FORBIDDEN)
-        answer = request.data.get('answer')
-        if answer not in ('accept', 'deny'):
-            return error('answer must be accept or deny.')
-        if answer == 'accept':
-            # They may have been linked some other way since, like adding the youth themselves.
-            if not coaches(found.coach, found.youth):
-                Link.objects.create(
-                    manager=found.coach, member=found.youth, role=Link.Role.COACH, updated_at=timezone.now(),
-                    version=next_version(),
-                )
-            found.status = CoachRequest.Status.ACCEPTED
-        else:
-            found.status = CoachRequest.Status.DENIED
-        found.answered_at = timezone.now()
-        found.save()
-        Notification.objects.filter(coach_request=found, kind=Notification.Kind.COACH_REQUEST).update(read=True)
-        Notification.objects.create(
-            user=found.requested_by, kind=Notification.Kind.COACH_REQUEST_ANSWERED, coach_request=found
-        )
-    return Response(found.to_json())
 
 
 @api_view(['GET', 'POST'])
@@ -212,7 +125,7 @@ def guardian_requests(request):
     name = parent.first_name or 'They'
     if parent == player:
         return error("You can't add yourself.")
-    if Link.objects.filter(manager=parent, member=player, role=Link.Role.PARENT, deleted=False).exists():
+    if Link.objects.filter(manager=parent, member=player, deleted=False).exists():
         return error(f'{name} is already your parent or guardian here.')
     try:
         with transaction.atomic():
@@ -255,17 +168,11 @@ def guardian_request(request, request_id):
             if not parent.is_parent:
                 parent.is_parent = True
                 parent.save(update_fields=['is_parent'])
-            link = Link.objects.filter(manager=parent, member=found.player, deleted=False).first()
-            if link is None:
+            if not Link.objects.filter(manager=parent, member=found.player, deleted=False).exists():
                 Link.objects.create(
-                    manager=parent, member=found.player, role=Link.Role.PARENT, relationship=found.relationship,
+                    manager=parent, member=found.player, relationship=found.relationship,
                     updated_at=timezone.now(), version=next_version(),
                 )
-            elif link.role == Link.Role.COACH:
-                # Their coach is family too, like an aunt who coaches their team.
-                link.role, link.relationship, link.also_coach = Link.Role.PARENT, found.relationship, True
-                link.updated_at, link.version = timezone.now(), next_version()
-                link.save()
             found.status = GuardianRequest.Status.ACCEPTED
         else:
             found.status = GuardianRequest.Status.DENIED
@@ -283,8 +190,7 @@ def waiting_for_answer():
     kind = Notification.Kind
     today = timezone.localdate()
     return (
-        Q(kind=kind.COACH_REQUEST, coach_request__status=CoachRequest.Status.PENDING)
-        | Q(kind=kind.MEDIA_TAG, media_tag__status='pending')
+        Q(kind=kind.MEDIA_TAG, media_tag__status='pending')
         | Q(kind=kind.GUARDIAN_REQUEST, guardian_request__status=GuardianRequest.Status.PENDING)
         | Q(kind=kind.PARENT_INVITE, answer='', parent_invite__expires_at__gt=timezone.now())
         | Q(kind=kind.TEAM_INVITE, team_invite__status='pending')
@@ -306,7 +212,6 @@ def notifications(request):
     waiting for your answer."""
     # A tag on a photo or video that's since been deleted has nothing left to show.
     mine = Notification.objects.filter(user=request.user).exclude(media_tag__media__deleted=True).select_related(
-        'coach_request__coach', 'coach_request__youth', 'coach_request__requested_by',
         'media_tag__person', 'media_tag__tagged_by', 'media_tag__media__uploaded_by',
         'guardian_request__player', 'guardian_request__parent',
         'youth', 'invited_by', 'parent_invite__youth',

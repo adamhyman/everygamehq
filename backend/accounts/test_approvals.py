@@ -11,7 +11,9 @@ from rest_framework.test import APIClient
 
 from sync.models import next_version
 
-from .models import CoachRequest, Link, ProfilePhoto, User
+from .coaching import active_players
+from .models import Link, ProfilePhoto, User
+from .test_coaching import coach_team
 from .tests import MEDIA_ROOT, photo_at
 
 T = 2_000_000_000_000
@@ -23,8 +25,8 @@ def client_for(user):
     return client
 
 
-def link(manager, member, role=Link.Role.PARENT):
-    Link.objects.create(manager=manager, member=member, role=role, updated_at=timezone.now(), version=next_version())
+def link(manager, member):
+    Link.objects.create(manager=manager, member=member, updated_at=timezone.now(), version=next_version())
 
 
 def photo(color='red'):
@@ -153,12 +155,8 @@ class JuniorCoachTests(TestCase):
         # Under 18 they have no public coach page.
         self.assertEqual(APIClient().get('/api/people/coach/tess/').status_code, 404)
 
-    def test_parents_ask_them_to_coach_but_they_cant_add_players(self):
+    def test_they_cant_add_players(self):
         self.approve()
-        res = client_for(self.other_parent).post('/api/coach-requests/', {'coachId': self.teen.pk, 'youthId': self.little.pk}, format='json')
-        self.assertEqual(res.status_code, 201)
-        self.teen_client.post(f'/api/coach-requests/{res.data["id"]}/', {'answer': 'accept'}, format='json')
-        self.assertTrue(Link.objects.filter(manager=self.teen, member=self.little, role='coach', deleted=False).exists())
         res = self.teen_client.post('/api/auth/youth/', {'firstName': 'New', 'birthDate': '2016-01-01'}, format='json')
         self.assertEqual(res.status_code, 403)
 
@@ -176,14 +174,13 @@ class JuniorCoachTests(TestCase):
 
     def test_turning_it_off_ends_their_coaching(self):
         self.approve()
-        link(self.teen, self.little, Link.Role.COACH)
-        CoachRequest.objects.create(coach=self.teen, youth=self.little, requested_by=self.other_parent)
+        coach_team(self.teen, self.little, role='assistant')
+        self.assertEqual(active_players(self.teen), {self.little.pk})
         # A parent can turn it off too.
         client_for(self.parent).delete(f'/api/auth/junior-coach/?userId={self.teen.pk}')
         self.teen.refresh_from_db()
         self.assertFalse(self.teen.is_junior_coach or self.teen.is_coach)
-        self.assertFalse(Link.objects.filter(manager=self.teen, deleted=False).exists())
-        self.assertEqual(CoachRequest.objects.get().status, 'canceled')
+        self.assertEqual(active_players(self.teen), set())
         self.assertEqual(client_for(self.other_parent).delete(f'/api/auth/junior-coach/?userId={self.teen.pk}').status_code, 404)
 
 

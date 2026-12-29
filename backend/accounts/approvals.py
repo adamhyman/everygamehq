@@ -11,9 +11,8 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from sync.models import next_version
 
-from .models import CoachRequest, EventAsk, JuniorCoachRequest, Link, Notification, PendingProfilePhoto, ProfilePhoto, User
+from .models import EventAsk, JuniorCoachRequest, Notification, PendingProfilePhoto, ProfilePhoto, User
 from .photos import add_photo, replace_photo
 from .profiles import parse_id
 
@@ -27,7 +26,7 @@ def error(message, code=status.HTTP_400_BAD_REQUEST):
 
 def parents_of(youth):
     return list(User.objects.filter(
-        member_links__member=youth, member_links__role=Link.Role.PARENT, member_links__deleted=False, is_active=True,
+        member_links__member=youth, member_links__deleted=False, is_active=True,
     ).distinct())
 
 
@@ -100,16 +99,12 @@ def find_junior(request):
 
 
 def stop_coaching(youth):
-    """Turns Junior Coach off: they stop coaching the players they coached, leave their teams' staff, and coach
-    requests to them are taken back."""
+    """Turns Junior Coach off: they leave their teams' staff, and stop coaching anyone (accounts/coaching.py only
+    counts coaches)."""
     from teams.models import TeamStaff
 
     now = timezone.now()
-    for link in Link.objects.filter(manager=youth, role=Link.Role.COACH, deleted=False):
-        link.deleted, link.updated_at, link.version = True, now, next_version()
-        link.save()
     TeamStaff.objects.filter(user=youth).delete()
-    CoachRequest.objects.filter(coach=youth, status=CoachRequest.Status.PENDING).update(status=CoachRequest.Status.CANCELED, answered_at=now)
     youth.is_coach = youth.is_junior_coach = False
     youth.updated_at = now
     youth.save()

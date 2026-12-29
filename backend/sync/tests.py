@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 from accounts.invites import accept, create_invite, find_invite
 from accounts.tests import years_ago
 from accounts.models import Link, Notification, User
+from accounts.test_coaching import coach_team
 from tracker.models import PracticeLocation, PracticeSession, Stat
 
 from .models import next_version
@@ -26,7 +27,8 @@ def shot(client_id, player, updated_at=T, **fields):
 
 class SyncTests(TestCase):
     def setUp(self):
-        self.coach = User.objects.create_user('coach@example.com', 'pw-12345678', is_coach=True)
+        # A coach who is also a parent, so they add their own children.
+        self.coach = User.objects.create_user('coach@example.com', 'pw-12345678', is_coach=True, is_parent=True)
         self.other = User.objects.create_user('other@example.com', 'pw-12345678', is_coach=True)
 
     def client_for(self, user):
@@ -155,6 +157,26 @@ class SyncTests(TestCase):
         self.assertEqual(res['rejected'], [])
         self.assertEqual(Stat.objects.count(), 0)
 
+    def test_coaches_see_and_record_for_the_players_they_coach_now(self):
+        kid = self.add_player(self.coach)
+        self.sync(self.coach, {'stats': [shot('a1', kid)]})
+        self.assertEqual(self.sync(self.other)['changes']['stats'], [])
+        self.assertEqual(self.sync(self.other, {'stats': [shot('b1', kid)]})['rejected'][0]['clientId'], 'b1')
+        team = coach_team(self.other, User.objects.get(pk=kid))
+        res = self.sync(self.other, {'stats': [shot('b1', kid)]})
+        self.assertEqual(res['rejected'], [])
+        self.assertEqual({s['clientId'] for s in res['changes']['stats']}, {'a1', 'b1'})
+        # The player hears who follows them.
+        youth = User.objects.get(pk=kid)
+        self.assertEqual({u['id'] for u in self.sync(youth)['changes']['followers']}, {self.coach.pk, self.other.pk})
+        # But coaches can't change their profile.
+        res = self.sync(self.other, {'users': [{'id': kid, 'firstName': 'X', 'type': 'youth', 'updatedAt': T}]})
+        self.assertEqual(res['rejected'][0]['reason'], 'Not allowed.')
+        # Once the player leaves the team, the coach no longer sees them.
+        team.members.update(left_at=timezone.now())
+        res = self.sync(self.other)
+        self.assertEqual((res['changes']['stats'], [u['id'] for u in res['changes']['users']]), ([], [self.other.pk]))
+
     def test_removing_a_link_stops_access(self):
         kid = self.add_player(self.coach)
         link_id = Link.objects.get(member_id=kid).pk
@@ -167,8 +189,8 @@ class SyncTests(TestCase):
         mom = User.objects.create_user('mom@example.com', 'pw-12345678', is_parent=True, first_name='Mo')
         dad = User.objects.create_user('dad@example.com', 'pw-12345678', is_parent=True)
         kid = self.add_player(mom)
-        for manager, role in [(dad, Link.Role.PARENT), (self.coach, Link.Role.COACH)]:
-            Link.objects.create(manager=manager, member_id=kid, role=role, updated_at=timezone.now(), version=next_version())
+        Link.objects.create(manager=dad, member_id=kid, updated_at=timezone.now(), version=next_version())
+        coach_team(self.other, User.objects.get(pk=kid))
         link_id = Link.objects.get(manager=mom).pk
         self.sync(mom, {'links': [{'id': link_id, 'updatedAt': T + 1, 'deleted': True}]})
         # Sending the removal again doesn't tell them twice.
@@ -178,20 +200,12 @@ class SyncTests(TestCase):
         note = self.client_for(dad).get('/api/notifications/').data['notifications'][0]
         self.assertEqual(note['parentRemoved']['removedBy']['firstName'], 'Mo')
 
-    def test_a_coach_removing_a_youth_tells_nobody(self):
-        kid = self.add_player(self.coach)
-        parent = User.objects.create_user('p@example.com', 'pw-12345678', is_parent=True)
-        Link.objects.create(manager=parent, member_id=kid, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
-        link_id = Link.objects.get(manager=self.coach).pk
-        self.sync(self.coach, {'links': [{'id': link_id, 'updatedAt': T + 1, 'deleted': True}]})
-        self.assertFalse(Notification.objects.exists())
-
     def test_a_player_of_18_can_remove_a_parent(self):
         mom = User.objects.create_user('mom@example.com', 'pw-12345678', is_parent=True)
         dad = User.objects.create_user('dad@example.com', 'pw-12345678', is_parent=True)
         player = User.objects.create_user('p@example.com', 'pw-12345678', is_player=True, birth_date=date.fromisoformat(years_ago(18)))
         for parent in [mom, dad]:
-            Link.objects.create(manager=parent, member=player, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+            Link.objects.create(manager=parent, member=player, updated_at=timezone.now(), version=next_version())
         link_id = Link.objects.get(manager=mom).pk
         res = self.sync(player, {'links': [{'id': link_id, 'updatedAt': T + 1, 'deleted': True}]})
         self.assertEqual(res['rejected'], [])
@@ -205,18 +219,11 @@ class SyncTests(TestCase):
         res = self.sync(player, {'links': [{'id': dad_link, 'relationship': 'grandmother', 'updatedAt': T + 1}]})
         self.assertEqual(len(res['rejected']), 1)
 
-    def test_a_player_under_18_cant_remove_a_parent_or_a_coach(self):
+    def test_a_player_under_18_cant_remove_a_parent(self):
         mom = User.objects.create_user('mom@example.com', 'pw-12345678', is_parent=True)
         player = User.objects.create_user('p@example.com', 'pw-12345678', is_player=True, birth_date=date.fromisoformat(years_ago(18, days=-1)))
-        link = Link.objects.create(manager=mom, member=player, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
-        coach_link = Link.objects.create(
-            manager=self.coach, member=player, role=Link.Role.COACH, updated_at=timezone.now(), version=next_version()
-        )
+        link = Link.objects.create(manager=mom, member=player, updated_at=timezone.now(), version=next_version())
         res = self.sync(player, {'links': [{'id': link.pk, 'updatedAt': T + 1, 'deleted': True}]})
-        self.assertEqual(len(res['rejected']), 1)
-        User.objects.filter(pk=player.pk).update(birth_date=years_ago(18))
-        player.refresh_from_db()
-        res = self.sync(player, {'links': [{'id': coach_link.pk, 'updatedAt': T + 1, 'deleted': True}]})
         self.assertEqual(len(res['rejected']), 1)
         self.assertFalse(Link.objects.filter(deleted=True).exists())
         self.assertFalse(Notification.objects.exists())
@@ -224,15 +231,15 @@ class SyncTests(TestCase):
     def test_links_can_only_be_deleted_by_syncing(self):
         kid = self.add_player(self.coach)
         link = Link.objects.get(member_id=kid)
-        res = self.sync(self.coach, {'links': [{'id': link.pk, 'role': 'parent', 'updatedAt': T + 1}]})
+        res = self.sync(self.coach, {'links': [{'id': link.pk, 'memberId': self.other.pk, 'updatedAt': T + 1}]})
         self.assertEqual(len(res['rejected']), 1)
         link.refresh_from_db()
-        self.assertEqual(link.role, 'coach')
+        self.assertEqual(link.member_id, kid)
 
     def test_family_can_change_their_relationship(self):
         kid = self.add_player(self.coach)
         link = Link.objects.get(member_id=kid)
-        link.role, link.relationship = Link.Role.PARENT, Link.Relationship.MOTHER
+        link.relationship = Link.Relationship.MOTHER
         link.save()
         res = self.sync(self.coach, {'links': [{'id': link.pk, 'relationship': 'grandmother', 'updatedAt': T + 1}]})
         self.assertEqual(res['rejected'], [])
@@ -241,14 +248,6 @@ class SyncTests(TestCase):
         self.assertEqual(len(res['rejected']), 1)
         link.refresh_from_db()
         self.assertEqual(link.relationship, 'grandmother')
-
-    def test_coaches_have_no_relationship_to_change(self):
-        kid = self.add_player(self.coach)
-        link = Link.objects.get(member_id=kid)
-        res = self.sync(self.coach, {'links': [{'id': link.pk, 'relationship': 'father', 'updatedAt': T + 1}]})
-        self.assertEqual(len(res['rejected']), 1)
-        link.refresh_from_db()
-        self.assertEqual(link.relationship, '')
 
     def test_newly_linked_manager_gets_the_players_whole_history(self):
         kid = self.add_player(self.coach)
@@ -418,7 +417,7 @@ class SyncTests(TestCase):
 
         # The kid's parent doesn't have the beta: they only get basketball, and can't touch the soccer field.
         parent = User.objects.create_user('parent@example.com', 'pw-12345678', is_parent=True)
-        Link.objects.create(manager=parent, member_id=kid, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+        Link.objects.create(manager=parent, member_id=kid, updated_at=timezone.now(), version=next_version())
         res = self.sync(parent)
         self.assertEqual([l['name'] for l in res['changes']['practiceLocations']], ['Gym'])
         self.assertEqual(res['changes']['practiceSessions'], [])

@@ -133,6 +133,6 @@ def apply_profile(user, data, editor):
     if user.pk is not None and 'canRsvp' in data and data['canRsvp'] != user.can_rsvp:
         if not isinstance(data['canRsvp'], bool):
             raise ValidationError('Choose whether they can sign up and RSVP themselves.')
-        if not Link.objects.filter(manager=editor, member=user, role=Link.Role.PARENT, deleted=False).exists():
+        if not Link.objects.filter(manager=editor, member=user, deleted=False).exists():
             raise ValidationError('Only their parents and guardians can change whether they sign up and RSVP themselves.')
         user.can_rsvp = data['canRsvp']

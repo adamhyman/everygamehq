@@ -15,6 +15,7 @@ from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
+from accounts.coaching import active_coaches, active_players
 from accounts.models import Link, Notification, User
 from accounts.profiles import parse_id
 from tracker.sports import BASKETBALL, SPORTS
@@ -36,7 +37,7 @@ def first_name(user):
 
 
 def parents_of(user):
-    return list(User.objects.filter(member_links__member=user, member_links__role=Link.Role.PARENT, member_links__deleted=False))
+    return list(User.objects.filter(member_links__member=user, member_links__deleted=False))
 
 
 def answerers(user):
@@ -79,16 +80,19 @@ def kind_of(head):
     return None
 
 
+def children(user):
+    return set(Link.objects.filter(manager=user, deleted=False).values_list('member_id', flat=True))
+
+
 def childrens_coaches(user):
-    """Ids of the coaches of this user's children."""
-    children = Link.objects.filter(manager=user, role=Link.Role.PARENT, deleted=False).values_list('member_id', flat=True)
-    return set(Link.objects.filter(member__in=children, role=Link.Role.COACH, deleted=False).values_list('manager_id', flat=True))
+    """Ids of the active coaches of this user's children."""
+    return active_coaches(children(user))
 
 
 def own_and_managed(user):
-    """Ids of themselves, their children, and youth players they coach."""
-    managed = Link.objects.filter(manager=user, deleted=False, member__type=User.Type.YOUTH).values_list('member_id', flat=True)
-    return {user.pk, *managed}
+    """Ids of themselves, their children, and youth players they coach now."""
+    youth = User.objects.filter(pk__in=children(user) | active_players(user), type=User.Type.YOUTH)
+    return {user.pk, *youth.values_list('pk', flat=True)}
 
 
 def only_as_coach(user):
@@ -223,7 +227,7 @@ def media_list(request):
     me = request.user
     if request.method == 'GET':
         uploads = Media.objects.filter(uploaded_by=me, deleted=False).select_related('uploaded_by')
-        family = [me.pk, *Link.objects.filter(manager=me, role=Link.Role.PARENT, deleted=False).values_list('member_id', flat=True)]
+        family = [me.pk, *Link.objects.filter(manager=me, deleted=False).values_list('member_id', flat=True)]
         tagged = (
             Media.objects.filter(tags__person__in=family, tags__status=MediaTag.Status.ACCEPTED, deleted=False, hidden=False)
             .exclude(uploaded_by=me).select_related('uploaded_by').distinct()

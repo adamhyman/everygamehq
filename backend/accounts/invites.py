@@ -62,7 +62,7 @@ def notify(invite):
     parent = account_for(email=invite.email, phone=invite.phone)
     if parent is None or parent.pk in (invite.youth_id, invite.invited_by_id):
         return
-    if Link.objects.filter(manager=parent, member=invite.youth, role=Link.Role.PARENT, deleted=False).exists():
+    if Link.objects.filter(manager=parent, member=invite.youth, deleted=False).exists():
         return
     kind = Notification.Kind.PARENT_INVITE
     Notification.objects.filter(user=parent, kind=kind, youth=invite.youth, answer='').delete()
@@ -142,7 +142,7 @@ def accept(invite, user):
         user.save(update_fields=['is_parent'])
     if not Link.objects.filter(manager=user, member=youth, deleted=False).exists():
         Link.objects.create(
-            manager=user, member=youth, role=Link.Role.PARENT, relationship=invite.relationship,
+            manager=user, member=youth, relationship=invite.relationship,
             updated_at=timezone.now(), version=next_version(),
         )
 

@@ -10,8 +10,10 @@ from accounts.models import Link, User
 from leagues.models import League
 from organizations.models import Organization, OrganizationStaff
 from sync.models import next_version
+from teams.models import Team, TeamMember, TeamStaff
 
-# Who they are, and how they're connected: the coach coaches the youth, and the parent is the youth's parent. The
+# Who they are, and how they're connected: the coach coaches the youth on the coach's team, and the parent is the
+# youth's parent. The
 # player isn't linked to anyone. Grandparent is the youth's grandparent, managing them like a parent. Parent2 is only Youth2's parent, with no coach. CoachMS is a
 # coach with the multi-sport beta, and no players yet. ParentMS is YouthMS's and YouthMS2's parent, and all three have the
 # multi-sport beta.
@@ -39,14 +41,18 @@ ACCOUNTS = [
     {'key': 'JuniorCoach', 'first_name': 'JuniorCoach', 'last_name': 'Test', 'username': 'juniorcoach',
      'type': User.Type.YOUTH, 'birth_date': date(2010, 1, 15), 'is_coach': True, 'is_junior_coach': True},
 ]
+# Parents and guardians, their players, and how they're related.
 LINKS = [
-    ('parent', 'kid', Link.Role.PARENT, Link.Relationship.MOTHER),
-    ('grandparent', 'kid', Link.Role.PARENT, Link.Relationship.GRANDMOTHER),
-    ('coach', 'kid', Link.Role.COACH, ''),
-    ('parent2', 'youth2', Link.Role.PARENT, Link.Relationship.FATHER),
-    ('ParentMS', 'YouthMS', Link.Role.PARENT, Link.Relationship.MOTHER),
-    ('ParentMS', 'YouthMS2', Link.Role.PARENT, Link.Relationship.MOTHER),
-    ('parent', 'JuniorCoach', Link.Role.PARENT, Link.Relationship.MOTHER),
+    ('parent', 'kid', Link.Relationship.MOTHER),
+    ('grandparent', 'kid', Link.Relationship.GRANDMOTHER),
+    ('parent2', 'youth2', Link.Relationship.FATHER),
+    ('ParentMS', 'YouthMS', Link.Relationship.MOTHER),
+    ('ParentMS', 'YouthMS2', Link.Relationship.MOTHER),
+    ('parent', 'JuniorCoach', Link.Relationship.MOTHER),
+]
+# Coaches' own teams: the head coach, and the players on it.
+TEAMS = [
+    {'name': 'Test Coach Team', 'coach': 'coach', 'players': ['kid']},
 ]
 # Leagues, and who runs each: a basketball league, a soccer one (a beta league) run by the multi-sport coach, and one
 # where coaches' own teams apply to play.
@@ -65,7 +71,7 @@ def email_of(spec):
 class Command(BaseCommand):
     help = (
         f'While developing, adds test accounts that log in with the code {TEST_LOGIN_CODE}, and links them: '
-        'a coach, a parent and grandparent, their youth player, and an adult player. Safe to run '
+        'a coach, a parent and grandparent, their youth player on the coach\'s team, and an adult player. Safe to run '
         'again: it only adds what is missing. Does nothing when DEBUG is off, so they never exist on the real server.'
     )
 
@@ -75,12 +81,21 @@ class Command(BaseCommand):
             return
         with transaction.atomic():
             users = {spec['key']: self.account(spec) for spec in ACCOUNTS}
-            for manager, member, role, relationship in LINKS:
+            for manager, member, relationship in LINKS:
                 if not Link.objects.filter(manager=users[manager], member=users[member], deleted=False).exists():
                     Link.objects.create(
-                        manager=users[manager], member=users[member], role=role, updated_at=timezone.now(),
+                        manager=users[manager], member=users[member], updated_at=timezone.now(),
                         relationship=relationship, version=next_version(),
                     )
+            for spec in TEAMS:
+                coach = users[spec['coach']]
+                team = Team.objects.filter(name=spec['name'], staff__user=coach).first()
+                if team is None:
+                    team = Team.objects.create(name=spec['name'], timezone=coach.timezone, created_by=coach)
+                    TeamStaff.objects.create(team=team, user=coach, role=TeamStaff.Role.HEAD_COACH, added_by=coach)
+                for key in spec['players']:
+                    if not team.members.filter(player=users[key], left_at__isnull=True).exists():
+                        TeamMember.objects.create(team=team, player=users[key])
             for spec in LEAGUES:
                 league = League.objects.filter(slug=spec['slug']).first()
                 if league is None:

@@ -12,7 +12,7 @@ export const BRAND_NAME = APP_NAME;
 // Where people send privacy questions, help requests, and deletion requests.
 export const CONTACT_EMAIL = 'CONTACT EMAIL NOT SET';
 
-const EFFECTIVE_DATE = 'November 30, 2026';
+const EFFECTIVE_DATE = 'December 28, 2026';
 
 export type LegalPage = 'privacy' | 'terms';
 
@@ -74,15 +74,16 @@ function PrivacyPolicy() {
         store only secure one-way hashes of those codes.
       </Li>
       <Li>
-        <B>Youth account information:</B> when a coach or parent adds a youth player, they enter the youth's name, date of
-        birth, and optionally the youth's email and phone number and a parent's email and phone number.
+        <B>Youth account information:</B> when a parent or guardian adds a youth player, they enter the youth's name, date
+        of birth, and optionally the youth's email and phone number and another parent's email and phone number.
       </Li>
       <Li>
         <B>Basketball activity:</B> shots (where on the court, made or missed, fouls), free throws, rebounds, practice
         locations, and practice sessions, with the dates they were recorded and who recorded them.
       </Li>
       <Li>
-        <B>Connections:</B> which coaches and parents are linked to which players.
+        <B>Connections:</B> which parents and guardians are linked to which players, and the teams and events players are
+        on or signed up for, which is how we know who coaches them.
       </Li>
       <Li>
         <B>Verification and SMS records:</B> whether your email or phone number is verified, and if you agree to receive
@@ -96,7 +97,7 @@ function PrivacyPolicy() {
       <H2>How we use your information</H2>
       <Li>To create and run your account and log you in.</Li>
       <Li>To save your basketball activity and sync it across your devices.</Li>
-      <Li>To show stats, charts, and heat maps to you and to the coaches and parents linked to your account.</Li>
+      <Li>To show stats, charts, and heat maps to you, your parents and guardians, and the coaches who coach you now.</Li>
       <Li>
         To send messages you need to use the service by email or text message, such as verification codes, invitations
         for a parent to follow a youth player, one-time login links, and account notices.
@@ -118,8 +119,10 @@ function PrivacyPolicy() {
       <H2>How we share information</H2>
       <P>We don't sell your personal information. We share it only:</P>
       <Li>
-        <B>With people you're connected to:</B> coaches and parents linked to a player can see that player's profile and
-        activity. Players can see the names of the coaches and parents linked to them.
+        <B>With people you're connected to:</B> a player's parents and guardians can see their profile and activity. A
+        coach can see a player's activity while they coach them: while the player is on a team they coach, and for six
+        weeks after an event of theirs the player went to. Players can see the names of their parents, guardians, and
+        the coaches who coach them now.
       </Li>
       <Li>
         <B>With service providers that run the service for us:</B> hosting and database providers, an email delivery
@@ -131,15 +134,16 @@ function PrivacyPolicy() {
 
       <H2>Children</H2>
       <P>
-        Youth accounts are created and managed by a parent or coach, who provides the youth's information. We collect only
-        what's needed to track the youth's basketball activity and let their parents and coaches see it. A parent can ask
-        us to review or delete their child's information at any time by contacting us.
+        Youth accounts are created and managed by a parent or guardian, who provides the youth's information. We collect
+        only what's needed to track the youth's basketball activity and let their parents and the coaches who coach them
+        see it. Coaches can't create youth accounts or change a youth's profile. A parent can ask us to review or delete
+        their child's information at any time by contacting us.
       </P>
 
       <H2>Keeping and deleting information</H2>
       <P>
         We keep your information while your account is active. You can ask us to delete your account and its information
-        by contacting us. A coach or parent can remove a player from their list at any time.
+        by contacting us. A parent or guardian can remove a player from their list at any time.
       </P>
 
       <H2>Security</H2>
@@ -171,10 +175,13 @@ function TermsOfService() {
       <Li>Keep your email and phone secure, and don't share login codes or links. You're responsible for what happens under your account.</Li>
       <Li>Give accurate information, and keep your email and phone number up to date.</Li>
       <Li>
-        Youth accounts are created by a parent or coach, who is responsible for the youth's use of {APP_NAME} and for
-        having permission to add them. At 18, a youth can switch to their own account.
+        Youth accounts are created by a parent or guardian, who is responsible for the youth's use of {APP_NAME}. At 18, a
+        youth can switch to their own account.
       </Li>
-      <Li>Coaches and parents may only add and record for players they actually coach or parent.</Li>
+      <Li>
+        Only add a youth player you're the parent or guardian of. Coaches may only record for the players they actually
+        coach.
+      </Li>
 
       <H2>Using {APP_NAME}</H2>
       <P>Don't misuse the service. For example, don't:</P>
@@ -185,7 +192,8 @@ function TermsOfService() {
       <H2>Your data</H2>
       <P>
         The information and activity you add stays yours. You let us store and display it as needed to run {APP_NAME},
-        including showing it to the coaches and parents linked to a player, as described in our Privacy Policy.
+        including showing it to a player's parents and guardians and the coaches who coach them, as described in our
+        Privacy Policy.
       </P>
 
       <H2>SMS Terms</H2>

@@ -33,7 +33,6 @@ from .models import (
     User,
     VerificationCode,
     check_timezone,
-    family_decides,
     normalize_email,
     normalize_phone,
     public_json,
@@ -283,7 +282,7 @@ def notification_settings(request, youth_id=None):
     person = request.user
     if youth_id is not None:
         person = User.objects.filter(pk=youth_id, type=User.Type.YOUTH).first()
-        parent = person and Link.objects.filter(manager=request.user, member=person, role=Link.Role.PARENT, deleted=False).exists()
+        parent = person and Link.objects.filter(manager=request.user, member=person, deleted=False).exists()
         if not parent:
             return error('Only their parents and guardians can see how they get notifications.', status.HTTP_404_NOT_FOUND)
     can_change = person.type != User.Type.YOUTH or person.pk != request.user.pk
@@ -375,7 +374,6 @@ def login_link_create(request):
         pk=parse_id(request.data.get('userId')),
         type=User.Type.YOUTH,
         manager_links__manager=request.user,
-        manager_links__role=Link.Role.PARENT,
         manager_links__deleted=False,
     ).first()
     if youth is None:
@@ -406,7 +404,7 @@ def login_link_use(request):
 
 
 def managed_youth(user, youth_id):
-    """The youth with this id if the user manages them as a coach or parent, else None."""
+    """The youth with this id if the user is their parent or guardian, else None."""
     return User.objects.filter(
         pk=parse_id(youth_id), type=User.Type.YOUTH, manager_links__manager=user, manager_links__deleted=False
     ).first()
@@ -414,33 +412,19 @@ def managed_youth(user, youth_id):
 
 @api_view(['POST'])
 def youth_create(request):
-    """A coach or parent adds a youth player, who is linked to them. Takes firstName, lastName,
-    birthDate (YYYY-MM-DD), email and phone. Their parents are invited afterwards, with parent-invites/.
-    roles says whether you're their coach, their parent or guardian, or both (older apps send one role). A coach can
-    be family too, which adds Parent to their account. A parent or guardian can say how they're related
-    (relationship, from Link.Relationship)."""
+    """A parent or guardian adds a youth player, who is linked to them as family. Takes firstName, lastName,
+    birthDate (YYYY-MM-DD), email and phone, and how they're related (relationship, from Link.Relationship, or left
+    off). Their other parents are invited afterwards, with parent-invites/. Coaches can't add players: who they coach
+    comes from their teams and events."""
     user = request.user
-    if user.is_junior_coach:
-        return error("Junior Coaches can't add players. A parent can ask you to coach their child from your coach page.", status.HTTP_403_FORBIDDEN)
-    mine = [role for role in (Link.Role.PARENT, Link.Role.COACH) if getattr(user, f'is_{role}')]
-    if not mine:
-        return error('Only coaches and parents can add youth players.', status.HTTP_403_FORBIDDEN)
-    wanted = request.data.get('roles')
-    if wanted is None:
-        role = request.data.get('role') or (mine[0] if len(mine) == 1 else None)
-        wanted = [role] if role else []
-    if not isinstance(wanted, list) or not wanted or any(r not in Link.Role.values for r in wanted):
-        return error("Choose whether you're their coach, their parent or guardian, or both.")
-    if Link.Role.COACH in wanted and not user.is_coach:
-        return error('Only coaches can add a player as their coach.')
-    # Family can do more than a coach, so someone who is both is linked as family who also coaches.
-    role = Link.Role.PARENT if Link.Role.PARENT in wanted else Link.Role.COACH
-    also_coach = role == Link.Role.PARENT and Link.Role.COACH in wanted
-    relationship = ''
-    if role == Link.Role.PARENT:
-        relationship = request.data.get('relationship') or ''
-        if relationship and relationship not in Link.Relationship.values:
-            return error('Choose how you are related to them.')
+    if user.type == User.Type.YOUTH or not user.is_parent:
+        return error(
+            'Only parents and guardians can add youth players. To add your child, add Parent to your account.',
+            status.HTTP_403_FORBIDDEN,
+        )
+    relationship = request.data.get('relationship') or ''
+    if relationship and relationship not in Link.Relationship.values:
+        return error('Choose how you are related to them.')
     # They most likely live where the adult adding them does.
     youth = User(type=User.Type.YOUTH, created_by=user, timezone=user.timezone)
     # They log in with a login link from a parent, or with a code to their own email or phone.
@@ -456,12 +440,8 @@ def youth_create(request):
             youth.save()
         except IntegrityError:
             return error('That email or phone number belongs to another account.', status.HTTP_409_CONFLICT)
-        if role == Link.Role.PARENT and not user.is_parent:
-            user.is_parent = True
-            user.save(update_fields=['is_parent'])
         link = Link.objects.create(
-            manager=user, member=youth, role=role, relationship=relationship, also_coach=also_coach,
-            updated_at=timezone.now(), version=next_version(),
+            manager=user, member=youth, relationship=relationship, updated_at=timezone.now(), version=next_version(),
         )
     return Response({'user': youth.to_json(), 'link': link.to_json()}, status=status.HTTP_201_CREATED)
 
@@ -469,40 +449,31 @@ def youth_create(request):
 
 @api_view(['GET'])
 def youth_people(request, youth_id):
-    """GET: a youth player's parents and coaches, with their email and phone so they can reach each other, for
-    anyone who is one of them. Family come first. Family see everyone; a coach sees only the family."""
+    """GET: a youth player's parents and guardians, with their email and phone so they can reach each other, for
+    any of them."""
     youth = managed_youth(request.user, youth_id)
     if youth is None:
-        return error('You can only see who follows your own players.', status.HTTP_404_NOT_FOUND)
+        return error('You can only see the family of your own players.', status.HTTP_404_NOT_FOUND)
     links = Link.objects.filter(member=youth, deleted=False, manager__is_active=True).select_related('manager')
-    if not links.filter(manager=request.user, role=Link.Role.PARENT).exists():
-        links = links.filter(role=Link.Role.PARENT)
     people = [
         {
             'user': public_json(link.manager),
             'email': link.manager.email or None,
             'phone': link.manager.phone or None,
-            'role': link.role,
             'relationship': link.relationship or None,
-            'alsoCoach': link.also_coach,
             'you': link.manager_id == request.user.pk,
         }
         for link in links
     ]
-    people.sort(key=lambda p: (p['role'] != Link.Role.PARENT, p['user']['firstName'].lower(), p['user']['lastName'].lower()))
+    people.sort(key=lambda p: (p['user']['firstName'].lower(), p['user']['lastName'].lower()))
     return Response({'people': people})
+
 
 def invitable_youth(request, youth_id):
     """(youth, None) if this person may invite the youth's parents and see their invites, else (None, error)."""
     youth = managed_youth(request.user, youth_id)
     if youth is None:
-        return None, error('You can only invite parents of youth players you manage.', status.HTTP_403_FORBIDDEN)
-    if not family_decides(youth, request.user):
-        return None, error(
-            f'{youth.first_name or "This player"} already has a parent or guardian, so only their family can invite '
-            'someone else.',
-            status.HTTP_403_FORBIDDEN,
-        )
+        return None, error('You can only invite parents of your own youth players.', status.HTTP_403_FORBIDDEN)
     return youth, None
 
 
@@ -548,7 +519,7 @@ def parent_invite_create(request):
         if address in ({'email': youth.email}, {'phone': youth.phone}):
             return error(f"That is {kid}'s own email or phone number.")
         parent = invites.account_for(**address)
-        if parent and Link.objects.filter(manager=parent, member=youth, role=Link.Role.PARENT, deleted=False).exists():
+        if parent and Link.objects.filter(manager=parent, member=youth, deleted=False).exists():
             return error(f"{parent.full_name or 'They'} already follows {kid} as family.")
         if ParentInvite.objects.filter(youth=youth).count() >= invites.MOST_PER_YOUTH:
             return error(f'{kid} has {invites.MOST_PER_YOUTH} invites out. Cancel one before inviting someone else.')
@@ -647,8 +618,7 @@ def parent_invite_page(request, token):
 def photo(request):
     """GET {photo}: your profile picture's address (see photos.py), or null. PUT multipart {photo} sets it from an
     uploaded photo; a youth's own new picture waits for a parent to approve it instead, and the answer has
-    {waiting: true}. DELETE removes it. ?userId= does the same for a youth player you coach or parent; once they have
-    a parent or guardian, only family can change it. While youth profile pictures are off (YOUTH_PROFILE_PHOTOS), a
+    {waiting: true}. DELETE removes it. ?userId= does the same for a youth player you're a parent or guardian of. While youth profile pictures are off (YOUTH_PROFILE_PHOTOS), a
     youth's is always null and can't be changed."""
     user = request.user
     user_id = request.query_params.get('userId')
@@ -661,10 +631,6 @@ def photo(request):
         ).first()
         if user is None:
             return error('No such player.', status.HTTP_404_NOT_FOUND)
-        if request.method != 'GET' and not family_decides(user, request.user):
-            return error(
-                f"Only {user.first_name or 'this player'}'s family can change their photo.", status.HTTP_403_FORBIDDEN
-            )
     if not user.can_have_profile_photo:
         if request.method != 'GET':
             return error("Youth players don't have profile pictures.", status.HTTP_403_FORBIDDEN)

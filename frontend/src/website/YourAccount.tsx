@@ -44,7 +44,7 @@ function youthNeeds(user: ApiUser) {
   const age = user.birthDate ? ageOn(user.birthDate) : null;
   const verified = !!(user.email && user.emailVerified) || !!(user.phone && user.phoneVerified);
   const needs: string[] = [];
-  if (age === null) needs.push('your coach or parent to add your date of birth');
+  if (age === null) needs.push('your parent to add your date of birth');
   else if (age < ADULT_ACCOUNT_AGE) needs.push(`to be ${ADULT_ACCOUNT_AGE}`);
   if (!verified) needs.push(user.email ? 'to verify your email (below)' : 'a parent to add your email address, for you to verify');
   return needs;
@@ -354,7 +354,7 @@ function JuniorCoach({ user, onChanged }: { user: ApiUser; onChanged: (user: Api
         <>
           <Text style={line}>You're a Junior Coach.</Text>
           <Text style={muted}>
-            Parents can ask you to coach their children from your coach page, and teams can add you as an assistant coach.
+            Teams can add you as an assistant coach.
           </Text>
           <View style={{ flexDirection: 'row', marginTop: 8 }}>
             <Button label="Stop being a Junior Coach" kind="secondary" onPress={turnOff} busy={busy} />
@@ -518,7 +518,8 @@ function VerifyEmail({ user, onVerified }: { user: ApiUser; onVerified: (user: A
   );
 }
 
-// The coaches and parents following you. From 18, with your own adult account, you can remove a parent or guardian.
+// Your parents and guardians, and the coaches who coach you now. From 18, with your own adult account, you can remove
+// a parent or guardian.
 function Followers({ user }: { user: ApiUser }) {
   const { t } = useTheme();
   const [followers, setFollowers] = useState<ApiUser[] | null>(null);
@@ -561,10 +562,10 @@ function Followers({ user }: { user: ApiUser }) {
     <Card title="Following you">
       {note && <Message text={note.text} kind={note.kind} />}
       <Text style={{ color: t.mutedStrong, marginBottom: 8, lineHeight: 20 }}>
-        These coaches and parents can see your stats and record for you.
+        Your parents and guardians, and the coaches who coach you now, can see your stats and record for you.
       </Text>
       {followers?.map((f) => {
-        const family = canRemove ? links.find((l) => l.managerId === f.id && l.role === 'parent') : undefined;
+        const family = canRemove ? links.find((l) => l.managerId === f.id) : undefined;
         return (
           <View key={f.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
             <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>

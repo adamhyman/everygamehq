@@ -276,7 +276,7 @@ class CoachEvent(EventTimes, models.Model):
 
 
 class EventSignup(models.Model):
-    """Someone going to an event. A parent or coach can sign up a youth player they manage."""
+    """Someone going to an event. A parent or guardian signs up a youth player."""
 
     event = models.ForeignKey(CoachEvent, on_delete=models.CASCADE, related_name='signups')
     person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='event_signups')

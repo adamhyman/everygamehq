@@ -237,11 +237,8 @@ class RegistrationTests(TestCase):
         self.coach = User.objects.create_user('cam@example.com', None, first_name='Cam', is_coach=True)
         self.kid = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
         self.kid2 = User.objects.create_user(None, None, first_name='Lee', type=User.Type.YOUTH, birth_date=date(2015, 1, 1))
-        for manager, member, role in [
-            (self.parent, self.kid, Link.Role.PARENT), (self.grandma, self.kid, Link.Role.PARENT),
-            (self.parent, self.kid2, Link.Role.PARENT), (self.coach, self.kid, Link.Role.COACH),
-        ]:
-            Link.objects.create(manager=manager, member=member, role=role, updated_at=timezone.now(), version=next_version())
+        for manager, member in [(self.parent, self.kid), (self.grandma, self.kid), (self.parent, self.kid2)]:
+            Link.objects.create(manager=manager, member=member, updated_at=timezone.now(), version=next_version())
         self.league = League.objects.create(organization=Organization.objects.create(name='Westside Hoops'), name='Westside Hoops', slug='westside')
         self.league.admins.add(self.admin)
         self.season = self.league.seasons.create(
@@ -274,6 +271,9 @@ class RegistrationTests(TestCase):
 
     def test_who_can_sign_up_whom(self):
         # Coaches can't sign up the players they coach, and parents who don't play can't sign up themselves.
+        from accounts.test_coaching import coach_team
+
+        coach_team(self.coach, self.kid)
         self.register(self.coach, self.kid, expect=403)
         self.register(self.parent, self.parent, expect=403)
         player = User.objects.create_user('pat@example.com', None, first_name='Pat', is_player=True)
@@ -423,7 +423,7 @@ class MembersSeeTests(TestCase):
         self.parent = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True)
         self.outsider = User.objects.create_user('out@example.com', None, first_name='Oz', is_parent=True)
         kid = User.objects.create_user(None, None, first_name='Kim', last_name='Park', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
-        Link.objects.create(manager=self.parent, member=kid, role='parent', updated_at=timezone.now(), version=next_version())
+        Link.objects.create(manager=self.parent, member=kid, updated_at=timezone.now(), version=next_version())
         self.league = League.objects.create(organization=Organization.objects.create(name='Westside Hoops'), name='Westside Hoops', slug='westside')
         self.league.admins.add(self.admin)
         season = self.league.seasons.create(name='Winter', start_date=date(2027, 1, 9), end_date=date(2027, 3, 20), age_cutoff=date(2026, 8, 31))

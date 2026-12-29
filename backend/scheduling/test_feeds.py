@@ -31,8 +31,7 @@ class CalendarFeedTests(TestCase):
         self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Coach', is_coach=True)
         self.parent = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True)
         self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
-        for manager, role in ((self.parent, Link.Role.PARENT), (self.coach, Link.Role.COACH)):
-            Link.objects.create(manager=manager, member=self.kim, role=role, updated_at=timezone.now(), version=next_version())
+        Link.objects.create(manager=self.parent, member=self.kim, updated_at=timezone.now(), version=next_version())
         self.team = Team.objects.create(name='Westside', timezone='America/Denver', created_by=self.coach)
         TeamStaff.objects.create(team=self.team, user=self.coach, role='head_coach')
         TeamMember.objects.create(team=self.team, player=self.kim)

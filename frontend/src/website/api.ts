@@ -23,7 +23,7 @@ const TOKEN_KEY = 'portal-token';
 
 export type UserType = 'adult' | 'youth';
 
-// An adult can be any or all of these. A youth is a player, added by a coach or parent.
+// An adult can be any or all of these. A youth is a player, added by a parent or guardian.
 export type Role = 'player' | 'coach' | 'parent';
 export const ROLES: { key: Role; label: string }[] = [
   { key: 'player', label: 'Player' },
@@ -115,31 +115,27 @@ export const RELATIONSHIPS: { key: Relationship; label: string; their: string }[
 // The relationship dropdown, which starts on "Choose one" until they pick.
 export const RELATIONSHIP_OPTIONS: { key: Relationship | ''; label: string }[] = [{ key: '', label: 'Choose one' }, ...RELATIONSHIPS];
 
-// "You are their coach", or for family, how they're related, like "You are their coach and grandparent".
-export function yourLinkText(link: Pick<ApiLink, 'role' | 'relationship' | 'alsoCoach'>) {
-  if (link.role === 'coach') return 'You are their coach';
+// How family is related to them, like "You are their grandparent".
+export function yourLinkText(link: Pick<ApiLink, 'relationship'>) {
   const their = RELATIONSHIPS.find((r) => r.key === link.relationship)?.their ?? 'parent or guardian';
-  if (link.alsoCoach) return `You are their coach and ${their}`;
   return their === 'family' ? 'You are family' : `You are their ${their}`;
 }
 
-// One of a youth player's parents or coaches.
-export type YouthPerson = Pick<ApiLink, 'role' | 'relationship' | 'alsoCoach'> & {
+// One of a youth player's parents or guardians.
+export type YouthPerson = Pick<ApiLink, 'relationship'> & {
   user: ApiUser;
   email: string | null;
   phone: string | null;
   you: boolean;
 };
 
+// A parent or guardian (manager) of a player (member). Coaches aren't linked: who they coach comes from their teams
+// and events.
 export type ApiLink = {
   id: number;
   managerId: number;
   memberId: number;
-  // parent means parent or guardian.
-  role: 'coach' | 'parent';
   relationship: Relationship | null;
-  // Family who also coaches them.
-  alsoCoach: boolean;
   updatedAt: number;
   deleted: boolean;
 };
@@ -165,7 +161,7 @@ export type SyncData = {
   drillSessions: ApiDrillSession[];
   practiceLocations: ApiPracticeLocation[];
   practiceSessions: ApiPracticeSession[];
-  // The coaches and parents following you.
+  // Your parents and guardians, and the coaches who coach you now.
   followers: ApiUser[];
 };
 
@@ -211,7 +207,7 @@ export type YouthFields = {
   phone: string;
 };
 
-// An invite out to a youth's parent or guardian that hasn't been accepted, as their coach or parent sees it.
+// An invite out to a youth's parent or guardian that hasn't been accepted, as their other parents see it.
 export type ParentInvite = {
   id: number;
   // One of the two: where the invite went.
@@ -259,10 +255,12 @@ export type ProfilePage = {
   role: PageRole;
   // Their profile picture's address (see mediaUrl), or null.
   photo: string | null;
-  // Player pages: whether you can open their stats (you, or you coach or parent them).
+  // Player pages: whether you can open their stats (you, their parents and guardians, and coaches who coach them now).
   canSeeStats?: boolean;
-  // Player pages: how you're linked to them, if you coach or are family to them.
-  yourLink?: Pick<ApiLink, 'role' | 'relationship' | 'alsoCoach'> | null;
+  // Player pages: how you're related to them, if you're family.
+  yourLink?: Pick<ApiLink, 'relationship'> | null;
+  // Player pages: whether you coach them now, on a team or at your events in the last six weeks.
+  youCoach?: boolean;
   // Coach pages: their upcoming events.
   events?: CoachEvent[];
   // Coach pages: teams with public pages they've coached. Newest first.
@@ -272,20 +270,11 @@ export type ProfilePage = {
   sharedTeams?: (HistoryTeam & { you: { name: string | null; role: TeamRole | 'player' }[] })[];
   // Photos and videos they're tagged in as this role, once the tag is accepted. Newest first.
   photos: Media[];
-  // Coach pages, for a logged-in parent: their children, whether this coach coaches them, and any request waiting.
-  children?: { id: number; name: string; coached: boolean; requestId: number | null }[];
+  // Coach pages, for a logged-in parent: their children, and whether this coach coaches them now.
+  children?: { id: number; name: string; coached: boolean }[];
   // Coach pages, for people logged in: how to reach them, if they chose to show it.
   email?: string;
   phone?: string;
-};
-
-export type CoachRequest = {
-  id: number;
-  status: 'pending' | 'accepted' | 'denied' | 'canceled';
-  coach: ApiUser;
-  youth: ApiUser;
-  requestedBy: ApiUser;
-  createdAt: number;
 };
 
 // A player under GUARDIAN_REQUEST_AGE asking someone to be their parent or guardian here.
@@ -334,10 +323,9 @@ export const mediaUrl = (path: string) => API_URL + path;
 export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRole[]; sports: Sport[] };
 
 // Something to answer, or news about something you asked. Each kind fills in one of the objects.
-// coach_request: a parent asks you to coach their child. coach_request_answered: the coach answered you.
 // media_tag: someone tagged you (or your child) in a photo or video.
 // guardian_request: a player asks you to be their parent or guardian. guardian_request_answered: they answered you.
-// parent_invite: a coach or parent listed your email or phone as a youth's parent's.
+// parent_invite: a parent or guardian listed your email or phone as a youth's parent's.
 // parent_removed: another of your youth's parents or guardians removed them from their players.
 // removed_by_player: a player of 18 or older removed you as their parent or guardian.
 // league_*: about your (or your child's) league sign-up: signed up, on the waitlist, let in from it, moved to another
@@ -373,8 +361,6 @@ export type NbaGame = {
 export type AppNotification = {
   id: number;
   kind:
-    | 'coach_request'
-    | 'coach_request_answered'
     | 'media_tag'
     | 'guardian_request'
     | 'guardian_request_answered'
@@ -415,7 +401,6 @@ export type AppNotification = {
     | 'organization_event_coaching';
   read: boolean;
   createdAt: number;
-  coachRequest: CoachRequest | null;
   mediaTag: MediaTag | null;
   guardianRequest: GuardianRequest | null;
   parentInvite: ParentInviteNotice | null;
@@ -1341,7 +1326,7 @@ export const api = {
     call<NotificationSettings>(notificationSettingsPath(youthId), changes, 'PUT'),
   // Once, on an adult account made before everyone was asked for a date of birth.
   setBirthDate: (birthDate: string) => call<ApiUser>('/api/auth/me/', { birthDate }, 'PUT'),
-  // Your profile picture as a data URI, or null. With a userId, a youth player's you coach or parent.
+  // Your profile picture as a data URI, or null. With a userId, your child's, if they're a youth.
   photo: (userId?: number) => call<{ photo: string | null }>(photoPath(userId)),
   // A youth's own new picture waits for a parent: waiting is true, and photo is still their current one.
   setPhoto: (photo: FormData, userId?: number) => call<{ photo: string | null; waiting?: boolean }>(photoPath(userId), photo, 'PUT'),
@@ -1365,10 +1350,9 @@ export const api = {
   // Saves changes and answers with everything this user can see, as saved.
   save: (changes: Partial<Record<'users' | 'links' | 'practiceLocations' | 'practiceSessions' | 'drillSessions', object[]>>) => call<SyncResponse>('/api/sync/', { cursor: 0, changes }),
   // Accounts can only be made online, so a youth gets their id from the server right away.
-  // role: whether you're their coach or parent, if you're both.
-  // roles: whether you're their coach, family (parent), or both. relationship: how family is related to them.
-  addYouth: (fields: YouthFields, roles: ApiLink['role'][], relationship?: Relationship) =>
-    call<{ user: ApiUser; link: ApiLink }>('/api/auth/youth/', { ...fields, roles, relationship }),
+  // Only parents and guardians add youth. relationship: how they're related to them.
+  addYouth: (fields: YouthFields, relationship?: Relationship) =>
+    call<{ user: ApiUser; link: ApiLink }>('/api/auth/youth/', { ...fields, relationship }),
   // Invites, or invites again, a youth's parent or guardian at one address.
   // With no relationship, sending again keeps the one chosen before.
   inviteParent: (youthId: number, address: { email: string } | { phone: string }, relationship?: Relationship) =>
@@ -1538,10 +1522,6 @@ export const api = {
     call<CalendarFeed>('/api/calendar-feed/', { sportEmoji, ...(personId ? { person: personId } : {}) }, 'PATCH'),
   holidays: (year: number) => call<HolidayOption[]>(`/api/coach-schedule/holidays/?year=${year}`),
   profilePage: (role: PageRole, username: string) => call<ProfilePage>(`/api/people/${role}/${encodeURIComponent(username)}/`),
-  // A parent asks a coach to coach their youth player; the coach answers on their Notifications page.
-  requestCoach: (coachId: number, youthId: number) => call<CoachRequest>('/api/coach-requests/', { coachId, youthId }),
-  answerCoachRequest: (id: number, answer: 'accept' | 'deny') => call<CoachRequest>(`/api/coach-requests/${id}/`, { answer }),
-  cancelCoachRequest: (id: number) => call<CoachRequest>(`/api/coach-requests/${id}/`, undefined, 'DELETE'),
   // A player under 19 asks someone, by username, to be their parent or guardian; they answer on Notifications.
   guardianRequests: () => call<{ requests: GuardianRequest[] }>('/api/guardian-requests/'),
   requestGuardian: (username: string, relationship: Relationship) =>

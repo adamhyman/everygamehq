@@ -1,5 +1,4 @@
-// Your notifications: things to answer, like a parent asking you to coach their child, a player asking you to be
-// their parent or guardian, an invite to follow a youth you were listed as the parent of, or a tag in a photo, and news about what you asked or about your child, like another parent removing them, or a coach canceling an event they signed up for. A youth's parent gets and answers the youth's.
+// Your notifications: things to answer, like a player asking you to be their parent or guardian, an invite to follow a youth you were listed as the parent of, or a tag in a photo, and news about what you asked or about your child, like another parent removing them, or a coach canceling an event they signed up for. A youth's parent gets and answers the youth's.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
 
@@ -200,28 +199,6 @@ function Item({
     </View>
   );
 
-  const r = n.coachRequest;
-  if (r && n.kind === 'coach_request') {
-    return (
-      <>
-        <Text style={body}>
-          <Bold>{fullName(r.requestedBy)}</Bold> asked you to coach their child <Bold>{fullName(r.youth)}</Bold>.
-        </Text>
-        {r.status === 'pending'
-          ? buttons('Accept', 'Deny', () => api.answerCoachRequest(r.id, 'accept'), () => api.answerCoachRequest(r.id, 'deny'))
-          : done(r.status === 'accepted', r.status === 'accepted' ? `Accepted. ${r.youth.firstName} is on your Account page.` : 'Denied.')}
-      </>
-    );
-  }
-  if (r) {
-    return (
-      <Text style={body}>
-        <Bold>{fullName(r.coach)}</Bold> {r.status === 'accepted' ? 'accepted' : 'turned down'} your request to coach{' '}
-        <Bold>{fullName(r.youth)}</Bold>.
-      </Text>
-    );
-  }
-
   const g = n.guardianRequest;
   if (g && n.kind === 'guardian_request') {
     const their = RELATIONSHIPS.find((r) => r.key === g.relationship)?.their ?? 'parent or guardian';
@@ -371,7 +348,7 @@ function Item({
     return (
       <Text style={body}>
         {junior.status === 'approved'
-          ? "Your parent approved: you're a Junior Coach. Parents can now ask you to coach their children."
+          ? "Your parent approved: you're a Junior Coach. Teams can now add you as an assistant coach."
           : "Your parent didn't approve you being a Junior Coach for now."}
       </Text>
     );

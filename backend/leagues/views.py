@@ -10,7 +10,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts.models import Link, Notification, User, check_timezone, public_json
+from accounts.models import Notification, User, check_timezone, public_json
 from accounts.photos import GROUP_PHOTO_SIDE, photo_url, read_photo, replace_photo
 from accounts.profiles import parse_id
 from scheduling.views import age_on, parse_date, parse_price, text_field
@@ -432,7 +432,7 @@ def registerable(user):
     """Who this user can sign up: themselves, if they're an adult player, and the players they're family to. Coaches
     can't sign up the players they coach; that's for their families."""
     children = User.objects.filter(
-        manager_links__manager=user, manager_links__role=Link.Role.PARENT, manager_links__deleted=False, is_active=True,
+        manager_links__manager=user, manager_links__deleted=False, is_active=True,
     ).order_by('first_name', 'last_name')
     me = [user] if user.type == User.Type.ADULT and user.is_player else []
     return [*me, *children]
@@ -443,7 +443,7 @@ def family_of(player):
     if player.type != User.Type.YOUTH:
         return [player]
     return list(User.objects.filter(
-        member_links__member=player, member_links__role=Link.Role.PARENT, member_links__deleted=False,
+        member_links__member=player, member_links__deleted=False,
     ).distinct())
 
 

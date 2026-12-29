@@ -3,11 +3,13 @@ players, and a youth's family (or an adult player) says yes before they join. It
 division, where teams apply; the league's admins approve or decline, in the order applications came in."""
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from accounts.coaching import coached_players
 from accounts.models import Link, Notification, User, public_json
 from accounts.profiles import parse_id
 from leagues.models import Division, League
@@ -113,20 +115,21 @@ def find_own_team(request, team_id):
 
 @api_view(['GET'])
 def invitable(request, team_id):
-    """For a head coach of their own team: the players they could invite without typing a name, the players they
-    coach and their own children, who aren't on the team or invited already."""
+    """For a head coach of their own team: the players they could invite without typing a name, the players they've
+    coached in the last year (accounts/coaching.py) and their own children, who aren't on the team or invited
+    already."""
     found, refused = find_own_team(request, team_id)
     if refused:
         return refused
-    links = Link.objects.filter(manager=request.user, deleted=False, member__is_active=True).select_related('member')
+    children = Link.objects.filter(manager=request.user, deleted=False).values_list('member_id', flat=True)
     taken = set(found.members.filter(left_at__isnull=True).values_list('player_id', flat=True)) | set(
         found.invites.filter(status=TeamInvite.Status.PENDING).values_list('player_id', flat=True)
     )
-    people = {link.member.id: link.member for link in links if link.member_id not in taken}
-    return Response([
-        {'id': p.id, 'name': p.full_name or 'No name', 'player': public_json(p)}
-        for p in sorted(people.values(), key=lambda p: (p.first_name, p.last_name))
-    ])
+    people = User.objects.filter(
+        Q(type=User.Type.YOUTH) | Q(is_player=True), pk__in=(set(children) | coached_players(request.user)) - taken,
+        is_active=True,
+    ).order_by('first_name', 'last_name')
+    return Response([{'id': p.id, 'name': p.full_name or 'No name', 'player': public_json(p)} for p in people])
 
 
 @api_view(['POST'])

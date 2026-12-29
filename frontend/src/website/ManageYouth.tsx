@@ -34,23 +34,17 @@ import { Button, Card, Checkbox, confirm, copy, Dropdown, Field, Message, NameLi
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
-// Adds a youth, or edits one this user manages. The server links a new youth to whoever added them.
-// Their parents are invited from the youth's page afterwards.
+// A parent or guardian adds their child, or edits one of their children. The server links a new youth to whoever
+// added them. Their other parents are invited from the youth's page afterwards.
 export function YouthForm({
   youth,
   link,
-  isCoach = false,
-  isParent = false,
   onSaved,
   onCancel,
 }: {
   youth?: ApiUser;
-  // When editing, how this user is linked to the youth. Family can change how they're related.
+  // When editing, how this user is linked to the youth, which says how they're related.
   link?: ApiLink;
-  // The adder's account roles. A coach says whether they're the player's coach, family, or both; a parent who
-  // isn't a coach is family.
-  isCoach?: boolean;
-  isParent?: boolean;
   onSaved: (data: SyncData, id: number) => void;
   onCancel?: () => void;
 }) {
@@ -65,11 +59,7 @@ export function YouthForm({
   const [canRsvp, setCanRsvp] = useState(youth?.canRsvp ?? false);
   // Youth trying out more than one sport say which they play. A new youth doesn't have the beta yet.
   const chooseSports = hasBeta(youth ?? null, 'multisport');
-  // A coach starts as just their coach (or family, if they're a parent too); anyone else is family.
-  const [asCoach, setAsCoach] = useState(isCoach && !isParent);
-  const [asFamily, setAsFamily] = useState(!isCoach || isParent);
   const [relationship, setRelationship] = useState<Relationship | ''>(link?.relationship ?? '');
-  const asParent = youth ? link?.role === 'parent' : asFamily;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -84,11 +74,7 @@ export function YouthForm({
     }
     setError(null);
     setBusy(true);
-    if (!youth && !asCoach && !asFamily) {
-      setError("Check whether you're their coach, family, or both.");
-      return;
-    }
-    if (!youth && asParent && !relationship) {
+    if (!youth && !relationship) {
       setError("Choose how you're related to them.");
       return;
     }
@@ -99,13 +85,13 @@ export function YouthForm({
     }
     const fields = { firstName, lastName, username, birthDate: isoBirthDate, email, phone, ...(chooseSports && { sports }) };
     // Only their parents change it, once the player is added.
-    const rsvpField = youth && asParent ? { canRsvp } : {};
+    const rsvpField = youth ? { canRsvp } : {};
     try {
       let id: number;
       let res;
       if (youth) {
         id = youth.id;
-        const relationshipChanged = link && asParent && relationship && relationship !== link.relationship;
+        const relationshipChanged = link && relationship && relationship !== link.relationship;
         res = await api.save({
           users: [{ id, type: 'youth', ...fields, ...rsvpField, updatedAt: Date.now() }],
           ...(relationshipChanged && { links: [{ id: link.id, relationship, updatedAt: Date.now() }] }),
@@ -116,8 +102,7 @@ export function YouthForm({
           return;
         }
       } else {
-        const roles: ApiLink['role'][] = [...(asCoach ? ['coach' as const] : []), ...(asFamily ? ['parent' as const] : [])];
-        id = (await api.addYouth(fields, roles, asParent ? relationship || undefined : undefined)).user.id;
+        id = (await api.addYouth(fields, relationship || undefined)).user.id;
         res = await api.load();
       }
       onSaved(res.changes, id);
@@ -131,24 +116,10 @@ export function YouthForm({
   return (
     <View>
       <Message text={error} />
-      {!youth && isCoach && (
-        <View style={{ marginBottom: 12 }}>
-          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 2 }}>I'm their (check all that apply)</Text>
-          <Checkbox checked={asCoach} label="Coach" onPress={() => setAsCoach((v) => !v)} />
-          <Checkbox
-            checked={asFamily}
-            label="Family (parent or guardian)"
-            detail="Family can approve their tags, sign them up for events, and make login links."
-            onPress={() => setAsFamily((v) => !v)}
-          />
-        </View>
-      )}
-      {asParent && (
-        <View style={{ marginBottom: 12 }}>
-          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>How are you related to them?</Text>
-          <Dropdown options={RELATIONSHIP_OPTIONS} value={relationship} onChange={setRelationship} label="How are you related to them?" />
-        </View>
-      )}
+      <View style={{ marginBottom: 12 }}>
+        <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 6 }}>How are you related to them?</Text>
+        <Dropdown options={RELATIONSHIP_OPTIONS} value={relationship} onChange={setRelationship} label="How are you related to them?" />
+      </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
         <Field label="First name" value={firstName} onChangeText={setFirstName} />
         <Field label="Last name" value={lastName} onChangeText={setLastName} />
@@ -193,7 +164,7 @@ export function YouthForm({
           <SportCheckboxes value={sports} onChange={setSports} />
         </>
       )}
-      {youth && asParent && (
+      {youth && (
         <View style={{ marginBottom: 12 }}>
           <Checkbox
             checked={canRsvp}
@@ -211,14 +182,12 @@ export function YouthForm({
   );
 }
 
-// How someone is linked to a youth, like "Grandparent", "Parent and coach", or "Coach".
+// How someone is related to a youth, like "Grandparent".
 function linkText(person: YouthPerson) {
-  if (person.role === 'coach') return 'Coach';
-  const label = RELATIONSHIPS.find((r) => r.key === person.relationship)?.label ?? 'Parent or guardian';
-  return person.alsoCoach ? `${label} and coach` : label;
+  return RELATIONSHIPS.find((r) => r.key === person.relationship)?.label ?? 'Parent or guardian';
 }
 
-// Everyone who follows this youth as family or as their coach, you included, and how to reach them.
+// This youth's parents and guardians, you included, and how to reach them.
 function YouthPeople({ people, error, empty }: { people: YouthPerson[] | null; error: string | null; empty?: string }) {
   const { t } = useTheme();
   if (error) return <Message text={error} />;
@@ -451,10 +420,6 @@ export function ManageYouth({
     );
   }, [youth.id, link.updatedAt]);
 
-  // Family can always invite a parent and change the youth's profile. A coach only can until the youth has a
-  // parent or guardian.
-  const familyDecides = link.role === 'parent' || (people !== null && !people.some((p) => p.role === 'parent'));
-
   const run = async (key: string, action: () => Promise<void>) => {
     setNote(null);
     setBusy(key);
@@ -482,7 +447,7 @@ export function ManageYouth({
 
   const remove = async () => {
     // The youth's other parents and guardians are told when one of them removes the youth.
-    const otherFamily = link.role === 'parent' && !!people?.some((p) => p.role === 'parent' && !p.you);
+    const otherFamily = !!people?.some((p) => !p.you);
     const told = otherFamily ? ` ${kid}'s other parents and guardians will be notified that you removed them.` : '';
     if (!(await confirm(`Remove ${fullName(youth)} from your players? Their stats are kept.${told}`, 'Remove'))) return;
     run('remove', async () => {
@@ -502,7 +467,7 @@ export function ManageYouth({
       {note && <Message text={note.text} kind={note.kind} />}
 
       <Text style={[sectionTitle, { marginTop: 0 }]}>Profile</Text>
-      {showsProfilePhoto(youth) && <ProfilePhoto user={youth} managed canChange={familyDecides} />}
+      {showsProfilePhoto(youth) && <ProfilePhoto user={youth} managed canChange />}
       {editing ? (
         <YouthForm
           youth={youth}
@@ -529,94 +494,67 @@ export function ManageYouth({
             {(youth.sports?.length ?? 0) > 1 && `\nPlays ${sportsLabel(youth.sports)}`}
             {youth.juniorCoach && `\n${kid} is a Junior Coach.`}
           </Text>
-          {youth.juniorCoach && link.role === 'parent' && (
+          {youth.juniorCoach && (
             <View style={{ flexDirection: 'row', marginBottom: 12 }}>
               <Button label="Turn off Junior Coach" kind="secondary" onPress={stopJuniorCoach} busy={busy === 'junior'} />
             </View>
           )}
           {youth.claimed ? (
             <Text style={body}>{kid} has set up their own account, so only they can change their profile.</Text>
-          ) : familyDecides ? (
-            <Button label="Edit" kind="secondary" onPress={() => setEditing(true)} />
           ) : (
-            people && <Text style={body}>{kid} has a parent or guardian, so only their family can change their profile.</Text>
+            <Button label="Edit" kind="secondary" onPress={() => setEditing(true)} />
           )}
         </>
       )}
 
-      {link.role === 'parent' && (
+      <Text style={sectionTitle}>Notifications</Text>
+      <Text style={body}>
+        Choose which notifications {kid} is also emailed and texted, and the silent hours when texts wait until morning.
+      </Text>
+      <View style={{ flexDirection: 'row' }}>
+        <Button label="Notification settings" kind="secondary" onPress={() => goTo(`/account/notifications/${youth.id}`)} />
+      </View>
+
+      <Text style={sectionTitle}>Parents and guardians</Text>
+      <YouthPeople people={people} error={peopleError} />
+
+      <Text style={sectionTitle}>Log {kid} in on their device</Text>
+      <Text style={body}>
+        Make a one-time link and send it to {kid}. It logs them in to the app, works once, and expires in 7 days.
+      </Text>
+      <Button label="Make a login link" kind="secondary" onPress={makeLoginLink} busy={busy === 'login'} />
+      {loginUrl && (
         <>
-          <Text style={sectionTitle}>Notifications</Text>
-          <Text style={body}>
-            Choose which notifications {kid} is also emailed and texted, and the silent hours when texts wait until morning.
+          <Text selectable style={[quote, { marginTop: 10 }]}>
+            {loginUrl}
           </Text>
-          <View style={{ flexDirection: 'row' }}>
-            <Button label="Notification settings" kind="secondary" onPress={() => goTo(`/account/notifications/${youth.id}`)} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Button label="Copy link" onPress={() => copy(loginUrl).then(copied)} />
+            {youth.email && (
+              <Button
+                label={`Email to ${kid}`}
+                kind="secondary"
+                onPress={() =>
+                  Linking.openURL(
+                    `mailto:${youth.email}?subject=${encodeURIComponent('Your EveryGameHQ login')}&body=${encodeURIComponent(
+                      `Open this link on your phone to log in to EveryGameHQ:\n${loginUrl}`,
+                    )}`,
+                  )
+                }
+              />
+            )}
           </View>
         </>
       )}
 
-      {/* Family see their family and coaches apart, and coaches only see the family. Someone who is family and
-          also coaches is listed as family. */}
-      <Text style={sectionTitle}>Parents and guardians</Text>
-      <YouthPeople people={people && people.filter((p) => p.role === 'parent')} error={peopleError} />
-      {link.role === 'parent' && !peopleError && (
-        <>
-          <Text style={sectionTitle}>Coaches</Text>
-          <YouthPeople
-            people={people && people.filter((p) => p.role === 'coach')}
-            error={null}
-            empty={youth.firstName ? `${youth.firstName} has no coaches yet.` : 'No coaches yet.'}
-          />
-        </>
-      )}
+      <Text style={sectionTitle}>A calendar link just for {kid}</Text>
+      <Text style={body}>
+        Your own calendar link, on the Calendar page, already has {kid}'s schedule. This one has only theirs, for {kid}'s phone or
+        another family member.
+      </Text>
+      <CalendarFeedLinks person={youth} child />
 
-      {link.role === 'parent' && (
-        <>
-          <Text style={sectionTitle}>Log {kid} in on their device</Text>
-          <Text style={body}>
-            Make a one-time link and send it to {kid}. It logs them in to the app, works once, and expires in 7 days.
-          </Text>
-          <Button label="Make a login link" kind="secondary" onPress={makeLoginLink} busy={busy === 'login'} />
-          {loginUrl && (
-            <>
-              <Text selectable style={[quote, { marginTop: 10 }]}>
-                {loginUrl}
-              </Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Button label="Copy link" onPress={() => copy(loginUrl).then(copied)} />
-                {youth.email && (
-                  <Button
-                    label={`Email to ${kid}`}
-                    kind="secondary"
-                    onPress={() =>
-                      Linking.openURL(
-                        `mailto:${youth.email}?subject=${encodeURIComponent('Your EveryGameHQ login')}&body=${encodeURIComponent(
-                          `Open this link on your phone to log in to EveryGameHQ:\n${loginUrl}`,
-                        )}`,
-                      )
-                    }
-                  />
-                )}
-              </View>
-            </>
-          )}
-        </>
-      )}
-
-      {link.role === 'parent' && (
-        <>
-          <Text style={sectionTitle}>A calendar link just for {kid}</Text>
-          <Text style={body}>
-            Your own calendar link, on the Calendar page, already has {kid}'s schedule. This one has only theirs, for {kid}'s phone or
-            another family member.
-          </Text>
-          <CalendarFeedLinks person={youth} child />
-        </>
-      )}
-
-      {/* Family can always invite a parent or guardian. A coach only can until the youth has one. */}
-      {familyDecides && <ParentInvites youth={youth} titleStyle={sectionTitle} />}
+      <ParentInvites youth={youth} titleStyle={sectionTitle} />
 
       <Text style={sectionTitle}>Remove</Text>
       <Text style={body}>Stop seeing {kid} in your players. Their stats stay on their account.</Text>

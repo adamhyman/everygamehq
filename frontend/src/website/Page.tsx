@@ -56,7 +56,6 @@ export function Page({
         role={route.role}
         username={route.username}
         user={user}
-        onSignedIn={setUser}
         goTo={goTo}
         onOpenAccount={() => goTo(SECTION_PATHS.account)}
       />

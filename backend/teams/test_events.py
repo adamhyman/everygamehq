@@ -17,8 +17,8 @@ def client_for(user):
     return client
 
 
-def link(manager, member, role=Link.Role.PARENT):
-    Link.objects.create(manager=manager, member=member, role=role, updated_at=timezone.now(), version=next_version())
+def link(manager, member):
+    Link.objects.create(manager=manager, member=member, updated_at=timezone.now(), version=next_version())
 
 
 class TeamEventTests(TestCase):

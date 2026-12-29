@@ -3,7 +3,7 @@ from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.forms import UserChangeForm, UserCreationForm
 
-from .models import CoachRequest, Link, Notification, ParentInvite, PendingDelivery, PushDevice, SentEmail, SentText, User
+from .models import Link, Notification, ParentInvite, PendingDelivery, PushDevice, SentEmail, SentText, User
 
 
 class UserAddForm(UserCreationForm):
@@ -55,14 +55,8 @@ class UserAdmin(BaseUserAdmin):
 
 @admin.register(Link)
 class LinkAdmin(admin.ModelAdmin):
-    list_display = ['manager', 'member', 'role', 'deleted']
-    list_filter = ['role', 'deleted']
-
-
-@admin.register(CoachRequest)
-class CoachRequestAdmin(admin.ModelAdmin):
-    list_display = ['coach', 'youth', 'requested_by', 'status', 'created_at', 'answered_at']
-    list_filter = ['status']
+    list_display = ['manager', 'member', 'relationship', 'deleted']
+    list_filter = ['deleted']
 
 
 @admin.register(Notification)

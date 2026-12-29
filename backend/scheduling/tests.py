@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import Link, Notification, User
+from accounts.test_coaching import coach_team
 from teams.models import Team, TeamEvent, TeamMember, TeamStaff
 
 from .holidays import HOLIDAYS, days_off, easter, holiday_dates, orthodox_easter, rosh_hashana
@@ -537,7 +538,7 @@ class EventSignupTests(TestCase):
         self.kid = User.objects.create_user(type='youth', first_name='Kim', birth_date=date(2014, 6, 1))
         self.no_birthday = User.objects.create_user(type='youth', first_name='Lee')
         for kid in (self.kid, self.no_birthday):
-            Link.objects.create(manager=self.parent, member=kid, role='parent', updated_at=timezone.now(), version=0)
+            Link.objects.create(manager=self.parent, member=kid, updated_at=timezone.now(), version=0)
         self.client = APIClient()
         self.client.force_authenticate(self.parent)
 
@@ -712,7 +713,7 @@ class EventSignupTests(TestCase):
         kim.force_authenticate(self.kid)
         self.assertEqual([e['title'] for e in kim.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['events']], ['Skills Clinic'])
         # A coach of the child doesn't see it on their own schedule.
-        Link.objects.create(manager=self.coach, member=self.kid, role='coach', updated_at=timezone.now(), version=0)
+        coach_team(self.coach, self.kid)
         self.assertEqual(self.coach_client.get('/api/schedule/?start=2099-06-01&end=2099-06-30').data['events'], [])
 
     def test_my_schedule_has_my_teams_events(self):
@@ -791,7 +792,7 @@ class EventSignupTests(TestCase):
 
         # Not the youth, or their coach: only their parents.
         self.assertEqual(sync(kid, True, 2_000_000_000_000)[0]['reason'], 'Ask a parent to let you sign up and RSVP yourself.')
-        Link.objects.create(manager=self.coach, member=self.kid, role='coach', updated_at=timezone.now(), version=0)
+        coach_team(self.coach, self.kid)
         self.assertTrue(sync(self.coach_client, True, 2_000_000_000_001))
         self.assertEqual(sync(self.client, True, 2_000_000_000_002), [])
         self.kid.refresh_from_db()
@@ -803,7 +804,7 @@ class EventSignupTests(TestCase):
     def test_only_players_sign_themselves_up(self):
         event = self.add_event()
         mom = User.objects.create_user('mom@example.com', 'pw-12345678', is_parent=True, first_name='Mo')
-        Link.objects.create(manager=mom, member=self.kid, role='parent', updated_at=timezone.now(), version=0)
+        Link.objects.create(manager=mom, member=self.kid, updated_at=timezone.now(), version=0)
         client = APIClient()
         for person in (mom, self.coach):
             client.force_authenticate(person)
@@ -818,7 +819,7 @@ class EventSignupTests(TestCase):
     def test_coaches_cant_sign_up_the_youth_they_coach(self):
         event = self.add_event()
         their_coach = User.objects.create_user('c2@example.com', 'pw-12345678', is_coach=True, first_name='Jo')
-        Link.objects.create(manager=their_coach, member=self.kid, role='coach', updated_at=timezone.now(), version=0)
+        coach_team(their_coach, self.kid)
         client = APIClient()
         client.force_authenticate(their_coach)
         page = client.get(f'/api/events/{event["id"]}/page/').data

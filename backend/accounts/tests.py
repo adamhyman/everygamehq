@@ -22,7 +22,6 @@ from rest_framework.test import APIClient
 from sync.models import next_version
 
 from .models import (
-    CoachRequest,
     Link,
     LoginLink,
     Notification,
@@ -276,13 +275,13 @@ class SeedTestUsersTests(TestCase):
         from leagues.models import League
         self.assertEqual(list(League.objects.get(slug='test-soccer').admins.values_list('first_name', flat=True)), ['CoachMS'])
         youth2 = Link.objects.get(manager__email='parent2@everygamehq.test')
-        self.assertEqual((youth2.member.first_name, youth2.role, youth2.relationship), ('Youth2', 'parent', 'father'))
+        self.assertEqual((youth2.member.first_name, youth2.relationship), ('Youth2', 'father'))
         kid = User.objects.get(email='kid@everygamehq.test')
-        # Their coach, their parent, and their grandparent, who manages them like a parent.
-        self.assertEqual(
-            sorted(Link.objects.filter(member=kid).values_list('role', 'relationship')),
-            [('coach', ''), ('parent', 'grandmother'), ('parent', 'mother')],
-        )
+        # Their parent, and their grandparent, who manages them like a parent.
+        self.assertEqual(sorted(Link.objects.filter(member=kid).values_list('relationship', flat=True)), ['grandmother', 'mother'])
+        # The coach coaches them on the coach's team.
+        from .coaching import active_coaches
+        self.assertEqual(active_coaches([kid.pk]), {User.objects.get(email='coach@everygamehq.test').pk})
         client = APIClient()
         res = client.post('/api/auth/code/verify/', {'identifier': 'parent@everygamehq.test', 'code': '000000'}, format='json')
         self.assertEqual((res.status_code, res.data['user']['firstName'], res.data['user']['lastName']), (200, 'Parent', 'Test'))
@@ -510,8 +509,10 @@ class LoginLinkTests(TestCase):
         self.assertEqual(self.make_link().status_code, 403)
 
     def test_coaches_and_non_youth_cant_get_links(self):
+        from .test_coaching import coach_team
+
         coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True)
-        Link.objects.create(manager=coach, member=self.kid, role='coach', updated_at=timezone.now(), version=0)
+        coach_team(coach, self.kid)
         self.assertEqual(self.make_link(client_for(coach)).status_code, 403)
         User.objects.filter(pk=self.kid.pk).update(type='adult')
         self.assertEqual(self.make_link().status_code, 403)
@@ -521,12 +522,12 @@ class LoginLinkTests(TestCase):
 @override_settings(MEDIA_ROOT=MEDIA_ROOT)
 class YouthAndParentInviteTests(TestCase):
     def setUp(self):
-        self.coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True, first_name='Pat', last_name='Coach')
+        self.parent = User.objects.create_user('patparent@example.com', PASSWORD, is_parent=True, first_name='Pat', last_name='Coach')
 
     def add_youth(self, user=None, expect=201, **fields):
         """Adds a youth as the app does. Returns the youth's id, or the response if it isn't a 201."""
         with self.captureOnCommitCallbacks(execute=True):
-            res = client_for(user or self.coach).post(
+            res = client_for(user or self.parent).post(
                 '/api/auth/youth/', {'firstName': 'Kid', 'lastName': 'Lee', 'birthDate': '2015-04-01'} | fields, format='json'
             )
         self.assertEqual(res.status_code, expect, res.data)
@@ -557,46 +558,31 @@ class YouthAndParentInviteTests(TestCase):
         return client_for(user).post('/api/auth/parent-invites/accept/', {'token': token}, format='json')
 
     def test_youth_live_where_whoever_added_them_does(self):
-        self.coach.timezone = 'America/Denver'
-        self.coach.save()
+        self.parent.timezone = 'America/Denver'
+        self.parent.save()
         self.assertEqual(User.objects.get(pk=self.add_youth()).timezone, 'America/Denver')
 
     def test_parent_or_guardian_says_how_they_are_related(self):
         grandma = User.objects.create_user('gran@example.com', None, is_parent=True)
         youth_id = self.add_youth(grandma, relationship='grandmother')
         link = Link.objects.get(member_id=youth_id)
-        self.assertEqual((link.role, link.relationship), ('parent', 'grandmother'))
+        self.assertEqual(link.relationship, 'grandmother')
         self.assertEqual(self.add_youth(grandma, expect=400, relationship='neighbor').data['error'], 'Choose how you are related to them.')
-        # Family who don't say are left blank, shown as parent or guardian; a coach has no relationship.
+        # Family who don't say are left blank, shown as parent or guardian.
         self.assertEqual(Link.objects.get(member_id=self.add_youth(grandma, firstName='Two')).relationship, '')
         self.assertEqual(Link.objects.get(member_id=self.add_youth(firstName='Three')).relationship, '')
 
-    def test_coach_can_also_be_family(self):
-        youth_id = self.add_youth(roles=['coach', 'parent'], relationship='aunt')
-        link = Link.objects.get(member_id=youth_id)
-        self.assertEqual((link.role, link.relationship, link.also_coach), ('parent', 'aunt', True))
-        # Being family adds Parent to the coach's account, so they can approve tags and sign the youth up.
-        self.coach.refresh_from_db()
-        self.assertEqual(self.coach.roles, ['coach', 'parent'])
-        # Just the coach, as before.
-        link = Link.objects.get(member_id=self.add_youth(firstName='Two', roles=['coach']))
-        self.assertEqual((link.role, link.also_coach), ('coach', False))
-        # A parent who isn't a coach can't add someone as their coach.
-        parent = User.objects.create_user('p@example.com', None, is_parent=True)
-        self.assertEqual(self.add_youth(parent, expect=400, firstName='Three', roles=['coach']).data['error'],
-                         'Only coaches can add a player as their coach.')
-
-    def test_coach_or_parent_gives_a_youth_a_username(self):
+    def test_parent_gives_a_youth_a_username(self):
         youth_id = self.add_youth(username='Kid_Lee')
         self.assertEqual(User.objects.get(pk=youth_id).username, 'kid_lee')
         # It's not a public page: youth don't have one.
-        self.assertEqual(client_for(self.coach).get('/api/people/player/kid_lee/').status_code, 404)
-        self.assertEqual(self.edit(self.coach, youth_id, username='kid-lee-2')['rejected'], [])
+        self.assertEqual(client_for(self.parent).get('/api/people/player/kid_lee/').status_code, 404)
+        self.assertEqual(self.edit(self.parent, youth_id, username='kid-lee-2')['rejected'], [])
         self.assertEqual(User.objects.get(pk=youth_id).username, 'kid-lee-2')
         res = self.add_youth(expect=400, firstName='Other', username='kid-lee-2')
         self.assertEqual(res.data['error'], 'That username is taken.')
 
-    def test_coach_or_parent_picks_a_youths_sports(self):
+    def test_parent_picks_a_youths_sports(self):
         youth_id = self.add_youth(username='kid_lee', sports=['soccer', 'basketball'])
         # Kept in the order sports are listed.
         self.assertEqual(User.objects.get(pk=youth_id).sports, ['basketball', 'soccer'])
@@ -605,11 +591,11 @@ class YouthAndParentInviteTests(TestCase):
         self.assertEqual(page(), [])
         User.objects.filter(pk=youth_id).update(beta_features=['multisport'])
         self.assertEqual(page(), ['basketball', 'soccer'])
-        self.assertEqual(self.edit(self.coach, youth_id, sports=['soccer'])['rejected'], [])
+        self.assertEqual(self.edit(self.parent, youth_id, sports=['soccer'])['rejected'], [])
         self.assertEqual(User.objects.get(pk=youth_id).sports, ['soccer'])
-        self.assertEqual(self.edit(self.coach, youth_id, T + 1, sports=['curling'])['rejected'][0]['reason'], 'Choose sports from the list.')
+        self.assertEqual(self.edit(self.parent, youth_id, T + 1, sports=['curling'])['rejected'][0]['reason'], 'Choose sports from the list.')
         # Edits that don't send them leave them alone.
-        self.edit(self.coach, youth_id, T + 2, firstName='Kid')
+        self.edit(self.parent, youth_id, T + 2, firstName='Kid')
         self.assertEqual(User.objects.get(pk=youth_id).sports, ['soccer'])
 
     def test_youth_cant_register_themselves(self):
@@ -618,27 +604,32 @@ class YouthAndParentInviteTests(TestCase):
         }, format='json')
         self.assertEqual(res.status_code, 400)
 
-    def test_only_coaches_and_parents_can_add_youth(self):
+    def test_only_parents_can_add_youth(self):
         player = User.objects.create_user('player@example.com', PASSWORD, is_player=True)
-        res = self.add_youth(player, expect=403)
-        self.assertEqual(res.data['error'], 'Only coaches and parents can add youth players.')
+        coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True)
+        for user in [player, coach]:
+            res = self.add_youth(user, expect=403)
+            self.assertEqual(
+                res.data['error'],
+                'Only parents and guardians can add youth players. To add your child, add Parent to your account.',
+            )
         self.assertEqual(User.objects.filter(type='youth').count(), 0)
+        # A coach who is also a parent adds their own child.
+        both = User.objects.create_user('both@example.com', PASSWORD, is_coach=True, is_parent=True)
+        self.assertTrue(Link.objects.filter(manager=both, member_id=self.add_youth(both)).exists())
 
     def test_new_youth_is_linked_to_whoever_added_them(self):
         kid = self.add_youth()
         link = Link.objects.get(member_id=kid)
-        self.assertEqual((link.manager, link.role, link.deleted), (self.coach, 'coach', False))
-        self.assertEqual(User.objects.get(pk=kid).created_by, self.coach)
-
-        parent = User.objects.create_user('parent@example.com', PASSWORD, is_parent=True)
-        self.assertEqual(Link.objects.get(member_id=self.add_youth(parent)).role, 'parent')
+        self.assertEqual((link.manager, link.deleted), (self.parent, False))
+        self.assertEqual(User.objects.get(pk=kid).created_by, self.parent)
 
     def test_adding_a_youth_returns_them_and_their_link(self):
         with self.captureOnCommitCallbacks(execute=True):
-            res = client_for(self.coach).post('/api/auth/youth/', {'firstName': 'Kid', 'birthDate': '2015-04-01'}, format='json')
+            res = client_for(self.parent).post('/api/auth/youth/', {'firstName': 'Kid', 'birthDate': '2015-04-01'}, format='json')
         self.assertIsInstance(res.data['user']['id'], int)
         self.assertEqual(res.data['link']['memberId'], res.data['user']['id'])
-        self.assertEqual(res.data['link']['managerId'], self.coach.pk)
+        self.assertEqual(res.data['link']['managerId'], self.parent.pk)
         self.assertEqual(res.data['user']['birthDate'], '2015-04-01')
 
     def test_youth_needs_a_name_and_valid_contacts(self):
@@ -652,7 +643,7 @@ class YouthAndParentInviteTests(TestCase):
     def test_parent_email_invites_a_new_parent_to_sign_up_and_link(self):
         kid_id = self.add_youth()
         kid = User.objects.get(pk=kid_id)
-        self.assertEqual(self.invite(self.coach, kid_id, email='Mom@Example.com').data['detail'], 'Invite sent to mom@example.com.')
+        self.assertEqual(self.invite(self.parent, kid_id, email='Mom@Example.com').data['detail'], 'Invite sent to mom@example.com.')
         self.assertEqual(mail.outbox[-1].to, ['mom@example.com'])
         self.assertIn('Sign up', mail.outbox[-1].body)
         self.assertIn('Pat Coach added Kid', mail.outbox[-1].subject)
@@ -675,7 +666,7 @@ class YouthAndParentInviteTests(TestCase):
         res = self.accept(mom, token)
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['youth']['id'], kid_id)
-        self.assertEqual(Link.objects.get(manager=mom, member=kid).role, 'parent')
+        self.assertTrue(Link.objects.filter(manager=mom, member=kid, deleted=False).exists())
 
         # Now the parent sees the youth, and can send them a login link.
         users = client_for(mom).post('/api/sync/', {'cursor': 0}, format='json').data['changes']['users']
@@ -686,19 +677,10 @@ class YouthAndParentInviteTests(TestCase):
         # The invite works once.
         self.assertEqual(self.accept(mom, token).status_code, 400)
 
-    def test_coach_and_parent_says_which_they_are(self):
-        both = User.objects.create_user('both@example.com', PASSWORD, is_coach=True, is_parent=True)
-        res = self.add_youth(both, expect=400)
-        self.assertIn('coach, their parent or guardian, or both', res.data['error'])
-        # Older apps send one role.
-        kid = self.add_youth(both, role='parent')
-        self.assertEqual(Link.objects.get(manager=both, member_id=kid).role, 'parent')
-        self.add_youth(both, expect=400, firstName='Two', roles=['referee'])
-
     def test_accepting_an_invite_makes_you_a_parent(self):
         player = User.objects.create_user('pat@example.com', PASSWORD, is_player=True)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='pat@example.com')
+        self.invite(self.parent, kid, email='pat@example.com')
         self.assertEqual(self.accept(player, self.invite_token()).status_code, 200)
         player.refresh_from_db()
         self.assertEqual(player.roles, ['player', 'parent'])
@@ -706,122 +688,135 @@ class YouthAndParentInviteTests(TestCase):
     def test_existing_parent_account_is_asked_to_connect(self):
         dad = User.objects.create_user('dad@example.com', PASSWORD, is_parent=True)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='dad@example.com')
+        self.invite(self.parent, kid, email='dad@example.com')
         self.assertIn('connect your EveryGameHQ account', mail.outbox[-1].body)
         token = self.invite_token()
         info = APIClient().post('/api/auth/parent-invites/info/', {'token': token}, format='json')
         self.assertTrue(info.data['hasAccount'])
         self.assertEqual(self.accept(dad, token).status_code, 200)
-        self.assertTrue(Link.objects.filter(manager=dad, member_id=kid, role='parent', deleted=False).exists())
+        self.assertTrue(Link.objects.filter(manager=dad, member_id=kid, deleted=False).exists())
 
     def test_inviter_and_youth_cant_accept(self):
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         token = self.invite_token()
-        self.assertEqual(self.accept(self.coach, token).status_code, 403)
+        self.assertEqual(self.accept(self.parent, token).status_code, 403)
         self.assertEqual(self.accept(User.objects.get(pk=kid), token).status_code, 403)
         self.assertEqual(APIClient().post('/api/auth/parent-invites/accept/', {'token': token}).status_code, 401)
 
     def test_a_youth_can_have_several_invites_out(self):
         User.objects.create_user('dad@example.com', PASSWORD, is_parent=True)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
-        self.invite(self.coach, kid, email='dad@example.com')
-        self.invite(self.coach, kid, phone='555-222-3333')
-        res = self.invites(self.coach, kid)
+        self.invite(self.parent, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='dad@example.com')
+        self.invite(self.parent, kid, phone='555-222-3333')
+        res = self.invites(self.parent, kid)
         self.assertEqual(res.status_code, 200)
         listed = [(i['email'] or i['phone'], i['hasAccount'], i['expired']) for i in res.data['invites']]
         self.assertEqual(sorted(listed), [
             ('+15552223333', False, False), ('dad@example.com', True, False), ('mom@example.com', False, False),
         ])
-        self.assertEqual(res.data['invites'][0]['invitedBy']['id'], self.coach.id)
+        self.assertEqual(res.data['invites'][0]['invitedBy']['id'], self.parent.id)
 
     def test_a_deactivated_account_isnt_counted(self):
         User.objects.create_user('dad@example.com', PASSWORD, is_parent=True, is_active=False)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='dad@example.com')
-        self.assertFalse(self.invites(self.coach, kid).data['invites'][0]['hasAccount'])
+        self.invite(self.parent, kid, email='dad@example.com')
+        self.assertFalse(self.invites(self.parent, kid).data['invites'][0]['hasAccount'])
 
     def test_cancelling_an_invite_stops_its_link_and_notification(self):
         mom = User.objects.create_user('mom@example.com', PASSWORD, email_verified=True)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         token = self.invite_token()
-        invite_id = self.invites(self.coach, kid).data['invites'][0]['id']
+        invite_id = self.invites(self.parent, kid).data['invites'][0]['id']
         stranger = User.objects.create_user('s@example.com', PASSWORD, is_coach=True)
         self.assertEqual(client_for(stranger).post(f'/api/auth/parent-invites/{invite_id}/cancel/').status_code, 403)
-        self.assertEqual(client_for(self.coach).post(f'/api/auth/parent-invites/{invite_id}/cancel/').status_code, 204)
-        self.assertEqual(client_for(self.coach).post(f'/api/auth/parent-invites/{invite_id}/cancel/').status_code, 404)
-        self.assertEqual(self.invites(self.coach, kid).data['invites'], [])
+        self.assertEqual(client_for(self.parent).post(f'/api/auth/parent-invites/{invite_id}/cancel/').status_code, 204)
+        self.assertEqual(client_for(self.parent).post(f'/api/auth/parent-invites/{invite_id}/cancel/').status_code, 404)
+        self.assertEqual(self.invites(self.parent, kid).data['invites'], [])
         self.assertEqual(self.accept(mom, token).status_code, 400)
         self.assertEqual(self.notes(mom)['notifications'], [])
 
     def test_accepting_clears_your_other_invites_for_that_youth(self):
         kid = self.add_youth()
-        self.invite(self.coach, kid, phone='555-222-3333')
-        self.invite(self.coach, kid, email='dad@example.com')
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, phone='555-222-3333')
+        self.invite(self.parent, kid, email='dad@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         mom = User.objects.create_user('mom@example.com', PASSWORD, phone='+15552223333')
         self.assertEqual(self.accept(mom, self.invite_token()).status_code, 200)
         self.assertEqual(list(ParentInvite.objects.values_list('email', flat=True)), ['dad@example.com'])
 
     def test_bad_or_missing_addresses_are_rejected(self):
         kid = self.add_youth(email='kid@example.com')
-        self.assertEqual(self.invite(self.coach, kid, expect=400, phone='12').data['error'], 'Enter a phone number with its area code.')
-        self.invite(self.coach, kid, expect=400, email='not an email')
-        self.invite(self.coach, kid, expect=400)
-        self.assertIn('your own', self.invite(self.coach, kid, expect=400, email=self.coach.email).data['error'])
-        self.assertIn("Kid's own", self.invite(self.coach, kid, expect=400, email='kid@example.com').data['error'])
+        self.assertEqual(self.invite(self.parent, kid, expect=400, phone='12').data['error'], 'Enter a phone number with its area code.')
+        self.invite(self.parent, kid, expect=400, email='not an email')
+        self.invite(self.parent, kid, expect=400)
+        self.assertIn('your own', self.invite(self.parent, kid, expect=400, email=self.parent.email).data['error'])
+        self.assertIn("Kid's own", self.invite(self.parent, kid, expect=400, email='kid@example.com').data['error'])
         self.assertEqual(ParentInvite.objects.count(), 0)
 
     def test_someone_already_following_as_family_isnt_invited(self):
         kid = self.add_youth()
         for email, name in [('dad@example.com', 'Dad'), ('mom@example.com', 'Mo')]:
             parent = User.objects.create_user(email, PASSWORD, email_verified=True, first_name=name)
-            Link.objects.create(manager=parent, member_id=kid, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+            Link.objects.create(manager=parent, member_id=kid, updated_at=timezone.now(), version=next_version())
         dad = User.objects.get(email='dad@example.com')
         self.assertEqual(self.invite(dad, kid, expect=400, email='mom@example.com').data['error'], 'Mo already follows Kid as family.')
 
     def test_invites_out_are_limited(self):
         kid = self.add_youth()
         for n in range(10):
-            self.invite(self.coach, kid, phone=f'555-222-33{n:02}')
-        self.assertIn('Cancel one', self.invite(self.coach, kid, expect=400, phone='555-222-3399').data['error'])
+            self.invite(self.parent, kid, phone=f'555-222-33{n:02}')
+        self.assertIn('Cancel one', self.invite(self.parent, kid, expect=400, phone='555-222-3399').data['error'])
         # Sending one again is still fine.
-        self.invite(self.coach, kid, phone='555-222-3300')
+        self.invite(self.parent, kid, phone='555-222-3300')
 
     def test_youth_running_their_own_account_gets_no_new_invites(self):
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         User.objects.filter(pk=kid).update(claimed=True)
-        self.assertIn('runs their own account', self.invite(self.coach, kid, expect=403, email='dad@example.com').data['error'])
+        self.assertIn('runs their own account', self.invite(self.parent, kid, expect=403, email='dad@example.com').data['error'])
         ParentInvite.objects.update(created_at=timezone.now() - timedelta(minutes=2))
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
 
     def test_date_of_birth_is_required_and_checked(self):
         for bad in [None, '', 'yesterday', '04/01/2015', '2999-01-01', '1800-01-01', 20150401]:
             self.add_youth(birthDate=bad, expect=400)
         self.assertEqual(User.objects.filter(type='youth').count(), 0)
 
-    def test_coach_changes_date_of_birth_but_youth_cant(self):
+    def test_parent_changes_date_of_birth_but_youth_cant(self):
         kid = self.add_youth()
-        self.assertEqual(self.edit(self.coach, kid, birthDate='2014-02-03')['rejected'], [])
+        self.assertEqual(self.edit(self.parent, kid, birthDate='2014-02-03')['rejected'], [])
         self.assertEqual(str(User.objects.get(pk=kid).birth_date), '2014-02-03')
-        res = self.edit(self.coach, kid, birthDate='', updated_at=T + 1)
+        res = self.edit(self.parent, kid, birthDate='', updated_at=T + 1)
         self.assertEqual(res['rejected'][0]['reason'], 'Enter a date of birth.')
         youth = User.objects.get(pk=kid)
         self.edit(youth, kid, birthDate='2000-01-01', updated_at=T + 2)
         self.assertEqual(str(User.objects.get(pk=kid).birth_date), '2014-02-03')
 
+    @override_settings(YOUTH_PROFILE_PHOTOS=True)
+    def test_coaches_cant_change_a_youths_profile(self):
+        from .test_coaching import coach_team
+
+        kid = self.add_youth()
+        coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True)
+        coach_team(coach, User.objects.get(pk=kid))
+        self.assertEqual(self.edit(coach, kid, lastName='Lu')['rejected'][0]['reason'], 'Not allowed.')
+        self.assertEqual(User.objects.get(pk=kid).last_name, 'Lee')
+        res = client_for(coach).put(f'/api/auth/photo/?userId={kid}', {'photo': photo_file()}, format='multipart')
+        self.assertEqual(res.status_code, 404)
+        self.invite(coach, kid, expect=403, email='mom@example.com')
+
     def test_account_type_cant_change_by_syncing(self):
         kid = self.add_youth()
-        res = self.edit(self.coach, kid, type='player')
+        res = self.edit(self.parent, kid, type='player')
         self.assertIn('account-type', res['rejected'][0]['reason'])
         self.assertEqual(User.objects.get(pk=kid).type, 'youth')
 
     def test_youth_cant_invite_or_see_their_own_invites(self):
         kid_id = self.add_youth()
-        self.invite(self.coach, kid_id, email='mom@example.com')
+        self.invite(self.parent, kid_id, email='mom@example.com')
         kid = User.objects.get(pk=kid_id)
         self.invite(kid, kid_id, expect=403, email='someone@example.com')
         self.assertEqual(self.invites(kid, kid_id).status_code, 403)
@@ -829,7 +824,7 @@ class YouthAndParentInviteTests(TestCase):
 
     def test_phone_invite_comes_back_as_a_text_to_send(self):
         kid = self.add_youth()
-        res = self.invite(self.coach, kid, phone='555-222-3333')
+        res = self.invite(self.parent, kid, phone='555-222-3333')
         self.assertEqual(len(mail.outbox), 0)
         self.assertEqual(res.data['phone'], '+15552223333')
         self.assertIn(res.data['url'], res.data['message'])
@@ -844,15 +839,15 @@ class YouthAndParentInviteTests(TestCase):
 
     def test_invite_says_how_theyre_related(self):
         kid_id = self.add_youth()
-        res = self.invite(self.coach, kid_id, expect=400, email='gran@example.com', relationship='cousin')
+        res = self.invite(self.parent, kid_id, expect=400, email='gran@example.com', relationship='cousin')
         self.assertEqual(res.data['error'], "Choose how they're related to the player.")
-        self.invite(self.coach, kid_id, email='gran@example.com', relationship='grandmother')
+        self.invite(self.parent, kid_id, email='gran@example.com', relationship='grandmother')
         self.assertIn("listed you as Kid's grandmother", mail.outbox[-1].body)
-        res = client_for(self.coach).get(f'/api/auth/youth/{kid_id}/parent-invites/')
+        res = client_for(self.parent).get(f'/api/auth/youth/{kid_id}/parent-invites/')
         self.assertEqual(res.data['invites'][0]['relationship'], 'grandmother')
         # Sending it again keeps how they're related.
         ParentInvite.objects.update(created_at=timezone.now() - timedelta(minutes=2))
-        self.invite(self.coach, kid_id, email='gran@example.com')
+        self.invite(self.parent, kid_id, email='gran@example.com')
         gran = User.objects.create_user('gran@example.com', PASSWORD, is_parent=True)
         self.assertEqual(self.accept(gran, self.invite_token()).status_code, 200)
         self.assertEqual(Link.objects.get(manager=gran, member_id=kid_id).relationship, 'grandmother')
@@ -860,54 +855,20 @@ class YouthAndParentInviteTests(TestCase):
 
     def test_resending_an_email_invite(self):
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
-        self.invite(self.coach, kid, expect=429, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
+        self.invite(self.parent, kid, expect=429, email='mom@example.com')
         ParentInvite.objects.update(created_at=timezone.now() - timedelta(minutes=2))
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         self.assertEqual(len(mail.outbox), 2)
         self.assertEqual(ParentInvite.objects.count(), 1)
 
     def test_only_the_youths_managers_can_send_invites(self):
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         stranger = User.objects.create_user('s@example.com', PASSWORD, is_coach=True)
         for youth_id in [kid, str(kid), 'kid']:
             self.invite(stranger, youth_id, expect=403, email='mom@example.com')
         self.assertEqual(self.invites(stranger, kid).status_code, 403)
-
-    def test_once_a_youth_has_a_parent_only_family_can_invite(self):
-        kid = self.add_youth()
-        self.invite(self.coach, kid, phone='555-222-3333')
-        parent = User.objects.create_user('p@example.com', PASSWORD, is_parent=True)
-        Link.objects.create(manager=parent, member_id=kid, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
-        res = self.invite(self.coach, kid, expect=403, phone='555-222-3333')
-        self.assertIn('already has a parent or guardian', res.data['error'])
-        self.assertEqual(self.invites(self.coach, kid).status_code, 403)
-        self.invite(parent, kid, phone='555-222-3333')
-        self.assertEqual(len(self.invites(parent, kid).data['invites']), 1)
-
-    @override_settings(YOUTH_PROFILE_PHOTOS=True)
-    def test_once_a_youth_has_a_parent_only_family_edits_their_profile(self):
-        kid = self.add_youth(email='kid@example.com')
-        self.edit(self.coach, kid, lastName='Li')
-        self.assertEqual(User.objects.get(pk=kid).last_name, 'Li')
-
-        parent = User.objects.create_user('p@example.com', PASSWORD, is_parent=True)
-        Link.objects.create(manager=parent, member_id=kid, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
-        for fields in [{'lastName': 'Lu'}, {'email': 'coach-owned@example.com'}]:
-            res = self.edit(self.coach, kid, updated_at=T + 1, **({'lastName': 'Li', 'email': 'kid@example.com'} | fields))
-            self.assertEqual(res['rejected'][0]['reason'], "Only Kid's family can change their profile.")
-        self.assertEqual((User.objects.get(pk=kid).last_name, len(mail.outbox)), ('Li', 0))
-
-        res = client_for(self.coach).put(f'/api/auth/photo/?userId={kid}', {'photo': photo_file()}, format='multipart')
-        self.assertEqual(res.status_code, 403)
-        self.assertEqual(client_for(self.coach).get(f'/api/auth/photo/?userId={kid}').status_code, 200)
-
-        res = self.edit(parent, kid, updated_at=T + 2, lastName='Lu', email='kid3@example.com')
-        self.assertEqual(res['rejected'], [])
-        self.assertEqual(User.objects.get(pk=kid).email, 'kid3@example.com')
-        res = client_for(parent).put(f'/api/auth/photo/?userId={kid}', {'photo': photo_file()}, format='multipart')
-        self.assertEqual(res.status_code, 200)
 
     def notes(self, user):
         return client_for(user).get('/api/notifications/').data
@@ -918,19 +879,19 @@ class YouthAndParentInviteTests(TestCase):
     def test_parent_with_an_account_is_notified_by_email(self):
         mom = User.objects.create_user('mom@example.com', PASSWORD, email_verified=True)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         self.assertEqual(len(mail.outbox), 1)
         res = self.notes(mom)
         self.assertEqual(res['unread'], 1)
         note = res['notifications'][0]
         self.assertEqual((note['kind'], note['parentInvite']['status']), ('parent_invite', 'pending'))
-        self.assertEqual(note['parentInvite']['invitedBy']['id'], self.coach.id)
+        self.assertEqual(note['parentInvite']['invitedBy']['id'], self.parent.id)
 
         # Still unread after the page is seen, until it's answered.
         client_for(mom).post('/api/notifications/read/')
         self.assertEqual(self.notes(mom)['unread'], 1)
         self.assertEqual(self.answer(mom, note['parentInvite']['id'], 'accept').status_code, 200)
-        self.assertTrue(Link.objects.filter(manager=mom, member_id=kid, role=Link.Role.PARENT).exists())
+        self.assertTrue(Link.objects.filter(manager=mom, member_id=kid).exists())
         mom.refresh_from_db()
         self.assertTrue(mom.is_parent)
         res = self.notes(mom)
@@ -940,11 +901,11 @@ class YouthAndParentInviteTests(TestCase):
     def test_parent_with_an_account_is_notified_by_phone(self):
         dad = User.objects.create_user('dad@example.com', PASSWORD, phone='+15552223333', phone_verified=True)
         kid = self.add_youth()
-        self.invite(self.coach, kid, phone='555-222-3333')
+        self.invite(self.parent, kid, phone='555-222-3333')
         self.assertEqual(len(mail.outbox), 0)
         note = self.notes(dad)['notifications'][0]
         # The coach can text an invite again right away; it replaces the one in the notification.
-        self.invite(self.coach, kid, phone='555-222-3333')
+        self.invite(self.parent, kid, phone='555-222-3333')
         self.assertEqual(self.answer(dad, note['parentInvite']['id'], 'accept').status_code, 404)
         notes = self.notes(dad)['notifications']
         self.assertEqual(len(notes), 1)
@@ -956,16 +917,16 @@ class YouthAndParentInviteTests(TestCase):
     def test_only_confirmed_addresses_of_other_people_are_notified(self):
         User.objects.create_user('mom@example.com', PASSWORD)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
-        self.coach.email_verified = True
-        self.coach.save()
-        self.invite(self.coach, self.add_youth(firstName='Two'), expect=400, email=self.coach.email)
+        self.invite(self.parent, kid, email='mom@example.com')
+        self.parent.email_verified = True
+        self.parent.save()
+        self.invite(self.parent, self.add_youth(firstName='Two'), expect=400, email=self.parent.email)
         self.assertEqual(Notification.objects.filter(kind='parent_invite').count(), 0)
 
     def test_accepting_the_link_answers_the_notification(self):
         mom = User.objects.create_user('mom@example.com', PASSWORD, email_verified=True)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         self.assertEqual(self.accept(mom, self.invite_token()).status_code, 200)
         res = self.notes(mom)
         self.assertEqual((res['unread'], res['notifications'][0]['parentInvite']['status']), (0, 'accepted'))
@@ -973,7 +934,7 @@ class YouthAndParentInviteTests(TestCase):
     def test_someone_else_cant_answer_the_invite(self):
         User.objects.create_user('mom@example.com', PASSWORD, email_verified=True)
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         invite = ParentInvite.objects.get()
         stranger = User.objects.create_user('s@example.com', PASSWORD)
         self.assertEqual(self.answer(stranger, invite.id, 'accept').status_code, 404)
@@ -981,7 +942,7 @@ class YouthAndParentInviteTests(TestCase):
 
     def test_expired_or_wrong_invite_fails(self):
         kid = self.add_youth()
-        self.invite(self.coach, kid, email='mom@example.com')
+        self.invite(self.parent, kid, email='mom@example.com')
         token = self.invite_token()
         parent = User.objects.create_user('p@example.com', PASSWORD, is_parent=True)
         for bad in ['nope', '', None, 'x' * 500]:
@@ -1146,7 +1107,7 @@ class ProfilePhotoTests(TestCase):
     @override_settings(YOUTH_PROFILE_PHOTOS=True)
     def test_parents_and_coaches_set_their_youth_players_photo(self):
         kid = User.objects.create_user(type='youth', first_name='Kim')
-        Link.objects.create(manager=self.user, member=kid, role='parent', updated_at=timezone.now(), version=0)
+        Link.objects.create(manager=self.user, member=kid, updated_at=timezone.now(), version=0)
         url = f'/api/auth/photo/?userId={kid.id}'
         self.assertEqual(self.put(url).status_code, 200)
         photo = self.client.get(url).data['photo']
@@ -1160,7 +1121,7 @@ class ProfilePhotoTests(TestCase):
 
     def test_youth_have_no_pictures_while_they_are_off(self):
         kid = User.objects.create_user(type='youth', first_name='Kim')
-        Link.objects.create(manager=self.user, member=kid, role='parent', updated_at=timezone.now(), version=0)
+        Link.objects.create(manager=self.user, member=kid, updated_at=timezone.now(), version=0)
         url = f'/api/auth/photo/?userId={kid.id}'
         with self.settings(YOUTH_PROFILE_PHOTOS=True):
             saved = self.put(url).data['photo']
@@ -1279,8 +1240,10 @@ class UsernameTests(TestCase):
         self.assertIsNone(self.user.username)
 
 
-class ProfilePageAndCoachRequestTests(TestCase):
+class ProfilePageTests(TestCase):
     def setUp(self):
+        from .test_coaching import coach_team
+
         self.coach = User.objects.create_user(
             'coach@example.com', None, first_name='Pat', last_name='Coach', is_coach=True, username='coachpat',
             birth_date=date(1985, 1, 1),
@@ -1289,26 +1252,15 @@ class ProfilePageAndCoachRequestTests(TestCase):
             'sam@example.com', None, first_name='Sam', last_name='Reed', is_player=True, username='samreed',
             birth_date=date(2000, 1, 1),
         )
-        Link.objects.create(manager=self.coach, member=self.player, role=Link.Role.COACH, updated_at=timezone.now(), version=next_version())
+        self.team = coach_team(self.coach, self.player)
         self.parent = User.objects.create_user('parent@example.com', None, first_name='Alex', is_parent=True)
         self.kid = User.objects.create_user(
             'kid@example.com', None, first_name='Kid', last_name='Lee', type=User.Type.YOUTH, username='kidlee'
         )
-        Link.objects.create(manager=self.parent, member=self.kid, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+        Link.objects.create(manager=self.parent, member=self.kid, updated_at=timezone.now(), version=next_version())
 
     def page(self, role, username, user=None):
         return (client_for(user) if user else APIClient()).get(f'/api/people/{role}/{username}/')
-
-    def ask(self, user=None, youth=None):
-        return client_for(user or self.parent).post(
-            '/api/coach-requests/', {'coachId': self.coach.pk, 'youthId': (youth or self.kid).pk}, format='json'
-        )
-
-    def answer(self, request_id, answer, user=None):
-        return client_for(user or self.coach).post(f'/api/coach-requests/{request_id}/', {'answer': answer}, format='json')
-
-    def notifications(self, user):
-        return client_for(user).get('/api/notifications/').data
 
     def test_pages_by_username_and_role(self):
         res = self.page('coach', 'CoachPat')
@@ -1318,10 +1270,12 @@ class ProfilePageAndCoachRequestTests(TestCase):
         self.assertNotIn('email', res.data['user'])
         res = self.page('player', 'samreed')
         self.assertEqual(res.data['user']['lastName'], 'Reed')
-        self.assertFalse(res.data['canSeeStats'])
-        self.assertIsNone(res.data['yourLink'])
-        self.assertTrue(self.page('player', 'samreed', self.coach).data['canSeeStats'])
-        self.assertEqual(self.page('player', 'samreed', self.coach).data['yourLink']['role'], 'coach')
+        self.assertEqual((res.data['canSeeStats'], res.data['yourLink'], res.data['youCoach']), (False, None, False))
+        # Their coach sees their stats while they coach them.
+        res = self.page('player', 'samreed', self.coach)
+        self.assertEqual((res.data['canSeeStats'], res.data['yourLink'], res.data['youCoach']), (True, None, True))
+        self.team.members.update(left_at=timezone.now())
+        self.assertFalse(self.page('player', 'samreed', self.coach).data['canSeeStats'])
         self.assertIsNone(self.page('player', 'samreed', self.parent).data['yourLink'])
         self.assertEqual(self.page('player', 'coachpat').status_code, 404)
         self.assertEqual(self.page('coach', 'samreed').status_code, 404)
@@ -1377,78 +1331,18 @@ class ProfilePageAndCoachRequestTests(TestCase):
         self.assertEqual(res.data['user']['lastName'], 'L.')
 
     def test_parent_sees_their_children_on_a_coach_page(self):
+        from teams.models import TeamMember
+
         children = self.page('coach', 'coachpat', self.parent).data['children']
-        self.assertEqual(children, [{'id': self.kid.pk, 'name': 'Kid Lee', 'coached': False, 'requestId': None}])
-        request_id = self.ask().data['id']
-        self.assertEqual(self.page('coach', 'coachpat', self.parent).data['children'][0]['requestId'], request_id)
-        self.assertNotIn('children', self.page('coach', 'coachpat').data)
-
-    def test_coach_accepts_from_notifications_and_is_linked(self):
-        res = self.ask()
-        self.assertEqual(res.status_code, 201, res.data)
-        mine = self.notifications(self.coach)
-        self.assertEqual(mine['unread'], 1)
-        note = mine['notifications'][0]
-        self.assertEqual((note['kind'], note['coachRequest']['youth']['firstName']), ('coach_request', 'Kid'))
-        # Reading them doesn't clear a request still waiting for an answer.
-        client_for(self.coach).post('/api/notifications/read/')
-        self.assertEqual(self.notifications(self.coach)['unread'], 1)
-
-        res = self.answer(note['coachRequest']['id'], 'accept')
-        self.assertEqual(res.data['status'], 'accepted')
-        self.assertTrue(Link.objects.filter(manager=self.coach, member=self.kid, role='coach', deleted=False).exists())
-        self.assertEqual(self.notifications(self.coach)['unread'], 0)
-        told = self.notifications(self.parent)
-        self.assertEqual(told['unread'], 1)
-        self.assertEqual(told['notifications'][0]['coachRequest']['status'], 'accepted')
+        self.assertEqual(children, [{'id': self.kid.pk, 'name': 'Kid Lee', 'coached': False}])
+        TeamMember.objects.create(team=self.team, player=self.kid)
         self.assertTrue(self.page('coach', 'coachpat', self.parent).data['children'][0]['coached'])
-        self.assertEqual(self.ask().status_code, 400)
-        self.assertEqual(self.answer(note['coachRequest']['id'], 'deny').status_code, 409)
-
-    def test_waiting_lists_only_requests_still_to_answer(self):
-        request_id = self.ask().data['id']
-        waiting = lambda: client_for(self.coach).get('/api/notifications/?waiting=1').data['notifications']
-        self.assertEqual([n['kind'] for n in waiting()], ['coach_request'])
-        self.answer(request_id, 'deny')
-        self.assertEqual(waiting(), [])
-        self.assertEqual(len(self.notifications(self.coach)['notifications']), 1)
-
-    def test_coach_denies(self):
-        request_id = self.ask().data['id']
-        self.assertEqual(self.answer(request_id, 'deny').data['status'], 'denied')
-        self.assertFalse(Link.objects.filter(manager=self.coach, member=self.kid).exists())
-        self.assertEqual(self.notifications(self.parent)['notifications'][0]['coachRequest']['status'], 'denied')
-        # They can ask again.
-        self.assertEqual(self.ask().status_code, 201)
-
-    def test_one_request_at_a_time_and_parent_can_cancel(self):
-        request_id = self.ask().data['id']
-        self.assertEqual(self.ask().status_code, 409)
-        res = client_for(self.parent).delete(f'/api/coach-requests/{request_id}/')
-        self.assertEqual(res.data['status'], 'canceled')
-        self.assertEqual(self.notifications(self.coach)['notifications'], [])
-        self.assertEqual(self.ask().status_code, 201)
-
-    def test_only_a_parent_of_the_child_asks_and_only_the_coach_answers(self):
-        stranger = User.objects.create_user('x@example.com', None, is_parent=True)
-        self.assertEqual(self.ask(stranger).status_code, 403)
-        # A coach of the child isn't their parent.
-        other_coach = User.objects.create_user('c2@example.com', None, is_coach=True, is_parent=True)
-        Link.objects.create(manager=other_coach, member=self.kid, role=Link.Role.COACH, updated_at=timezone.now(), version=next_version())
-        self.assertEqual(self.ask(other_coach).status_code, 403)
-        request_id = self.ask().data['id']
-        self.assertEqual(self.answer(request_id, 'accept', self.parent).status_code, 403)
-        self.assertEqual(self.answer(request_id, 'accept', stranger).status_code, 404)
-        self.assertEqual(client_for(self.coach).delete(f'/api/coach-requests/{request_id}/').status_code, 403)
-        self.assertEqual(self.answer(request_id, 'maybe').status_code, 400)
-        self.assertEqual(CoachRequest.objects.get().status, 'pending')
+        self.assertNotIn('children', self.page('coach', 'coachpat').data)
 
     def test_not_a_coach(self):
         self.coach.is_coach = False
         self.coach.save()
-        self.assertEqual(self.ask().status_code, 404)
         self.assertEqual(self.page('coach', 'coachpat').status_code, 404)
-        self.assertEqual(Notification.objects.count(), 0)
 
 
 class GuardianRequestTests(TestCase):
@@ -1477,8 +1371,7 @@ class GuardianRequestTests(TestCase):
 
         self.assertEqual(self.answer(res.data['id'], 'accept', user=self.player).status_code, 403)
         self.assertEqual(self.answer(res.data['id'], 'accept').status_code, 200)
-        link = Link.objects.get(manager=self.mom, member=self.player)
-        self.assertEqual((link.role, link.relationship), ('parent', 'guardian'))
+        self.assertEqual(Link.objects.get(manager=self.mom, member=self.player).relationship, 'guardian')
         self.mom.refresh_from_db()
         self.assertTrue(self.mom.is_parent)
         self.assertEqual(Notification.objects.get(user=self.player).kind, 'guardian_request_answered')
@@ -1498,12 +1391,6 @@ class GuardianRequestTests(TestCase):
         self.assertEqual(client_for(self.player).delete(f'/api/guardian-requests/{second}/').status_code, 200)
         self.assertEqual(self.answer(second, 'accept').status_code, 409)
         self.assertFalse(Notification.objects.filter(guardian_request_id=second).exists())
-
-    def test_their_coach_becomes_family_who_coaches(self):
-        Link.objects.create(manager=self.mom, member=self.player, role='coach', updated_at=timezone.now(), version=next_version())
-        self.answer(self.ask().data['id'], 'accept')
-        link = Link.objects.get(manager=self.mom, member=self.player, deleted=False)
-        self.assertEqual((link.role, link.also_coach), ('parent', True))
 
     def test_only_players_under_19_can_ask(self):
         today = timezone.localdate()
@@ -1528,46 +1415,35 @@ class GuardianRequestTests(TestCase):
 class YouthPeopleTests(TestCase):
     def setUp(self):
         self.parent = User.objects.create_user('parent@example.com', PASSWORD, is_parent=True, first_name='Pat')
+        self.dad = User.objects.create_user('dad@example.com', PASSWORD, is_parent=True, first_name='Dan', phone='+15551234567')
         self.coach = User.objects.create_user('coach@example.com', PASSWORD, is_coach=True, first_name='Cole')
-        self.stranger = User.objects.create_user('other@example.com', PASSWORD, is_coach=True)
         res = client_for(self.parent).post('/api/auth/youth/', {
             'firstName': 'Kid', 'lastName': 'Lee', 'birthDate': '2015-04-01', 'relationship': 'grandmother',
         }, format='json')
         self.assertEqual(res.status_code, 201, res.data)
         self.kid = User.objects.get(pk=res.data['user']['id'])
-        Link.objects.create(
-            manager=self.coach, member=self.kid, role=Link.Role.COACH, updated_at=timezone.now(), version=next_version()
-        )
+        Link.objects.create(manager=self.dad, member=self.kid, updated_at=timezone.now(), version=next_version())
 
     def people(self, user):
         return client_for(user).get(f'/api/auth/youth/{self.kid.pk}/people/')
 
-    def test_a_coach_sees_only_the_family(self):
-        res = self.people(self.coach)
-        self.assertEqual(res.status_code, 200)
+    def test_family_see_each_other(self):
+        res = self.people(self.dad)
         self.assertEqual(
-            [(p['user']['firstName'], p['role'], p['relationship'], p['you']) for p in res.data['people']],
-            [('Pat', 'parent', 'grandmother', False)],
+            [(p['user']['firstName'], p['relationship'], p['email'], p['phone'], p['you']) for p in res.data['people']],
+            [('Dan', None, 'dad@example.com', '+15551234567', True), ('Pat', 'grandmother', 'parent@example.com', None, False)],
         )
-        self.assertEqual(res.data['people'][0]['email'], 'parent@example.com')
-        self.assertIsNone(res.data['people'][0]['phone'])
-
-    def test_a_coach_doesnt_see_any_coaches(self):
-        other = User.objects.create_user('coach2@example.com', PASSWORD, is_coach=True, first_name='Cy')
-        Link.objects.create(manager=other, member=self.kid, role=Link.Role.COACH, updated_at=timezone.now(), version=next_version())
-        names = lambda user: [p['user']['firstName'] for p in self.people(user).data['people']]
-        self.assertEqual(names(self.coach), ['Pat'])
-        self.assertEqual(names(other), ['Pat'])
-        # Family see every coach.
-        self.assertEqual(names(self.parent), ['Pat', 'Cole', 'Cy'])
 
     def test_removed_links_are_left_out(self):
-        Link.objects.filter(manager=self.coach).update(deleted=True)
+        Link.objects.filter(manager=self.dad).update(deleted=True)
         self.assertEqual([p['user']['firstName'] for p in self.people(self.parent).data['people']], ['Pat'])
-        self.assertEqual(self.people(self.coach).status_code, 404)
+        self.assertEqual(self.people(self.dad).status_code, 404)
 
-    def test_others_cant_see_them(self):
-        self.assertEqual(self.people(self.stranger).status_code, 404)
+    def test_coaches_and_others_cant_see_them(self):
+        from .test_coaching import coach_team
+
+        coach_team(self.coach, self.kid)
+        self.assertEqual(self.people(self.coach).status_code, 404)
 
 
 class SentTextTests(TestCase):

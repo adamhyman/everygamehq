@@ -10,8 +10,6 @@ urlpatterns = [
     path('api/auth/', include('accounts.urls')),
     path('api/sync/', include('sync.urls')),
     path('api/people/<str:role>/<str:username>/', people.profile_page),
-    path('api/coach-requests/', people.coach_request_create),
-    path('api/coach-requests/<int:request_id>/', people.coach_request),
     path('api/guardian-requests/', people.guardian_requests),
     path('api/guardian-requests/<int:request_id>/', people.guardian_request),
     path('api/notifications/', people.notifications),

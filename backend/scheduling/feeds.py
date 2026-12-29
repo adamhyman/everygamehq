@@ -18,7 +18,7 @@ from rest_framework import status
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from accounts.models import DEFAULT_TIMEZONE, Link, User
+from accounts.models import DEFAULT_TIMEZONE, User
 from accounts.profiles import parse_id
 from teams.models import TeamEventRsvp
 from tracker.sports import SPORTS
@@ -49,7 +49,7 @@ def feed_person(user, value):
         return user
     return User.objects.filter(
         pk=person_id, type=User.Type.YOUTH,
-        manager_links__manager=user, manager_links__role=Link.Role.PARENT, manager_links__deleted=False,
+        manager_links__manager=user, manager_links__deleted=False,
     ).first()
 
 

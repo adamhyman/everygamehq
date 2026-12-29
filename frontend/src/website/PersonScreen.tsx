@@ -1,8 +1,9 @@
 // Someone's own page: /player/<username> or /coach/<username>. Anyone can see it, with photos and videos they're
 // tagged in as that role, and on a coach's page, the public teams they've coached. People logged in also see the
-// teams they were on with them: coaching together, playing together, or this coach coaching their children. On a coach's page, a parent can ask the coach to coach their child; the coach answers on
-// their Notifications page. A coach adds photos and videos to their own page from it. People logged in also see a
-// coach's email and phone number, if the coach chose to show them on their Account page.
+// teams they were on with them: coaching together, playing together, or this coach coaching their children. On a
+// coach's page, a parent sees which of their children the coach coaches now. A coach adds photos and videos to their
+// own page from it. People logged in also see a coach's email and phone number, if the coach chose to show them on
+// their Account page.
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -26,7 +27,6 @@ import {
   type ProfilePage,
   type TeamRole,
 } from './api';
-import { AuthScreen } from './AuthScreen';
 import { longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
 import { MediaView } from './PhotosScreen';
 import { Avatar } from './ProfilePhoto';
@@ -35,20 +35,16 @@ import { Button, Card, Choice, confirm, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
-type Child = NonNullable<ProfilePage['children']>[number];
-
 export function PersonScreen({
   role,
   username,
   user,
-  onSignedIn,
   goTo,
   onOpenAccount,
 }: {
   role: PageRole;
   username: string;
   user: ApiUser | null;
-  onSignedIn: (user: ApiUser) => void;
   // Opens another page of the website, like an event's.
   goTo: (path: string) => void;
   onOpenAccount: () => void;
@@ -57,7 +53,6 @@ export function PersonScreen({
   const [page, setPage] = useState<ProfilePage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const [busy, setBusy] = useState<number | null>(null);
 
   const load = useCallback(() => {
     api.profilePage(role, username).then(setPage, (e) => setError(errorText(e)));
@@ -78,29 +73,6 @@ export function PersonScreen({
   const name = fullName(person);
   const coachName = person.firstName || name;
   const isMe = user?.id === person.id;
-
-  const run = async (child: Child, action: () => Promise<unknown>, done: string) => {
-    setBusy(child.id);
-    setError(null);
-    setNote(null);
-    try {
-      await action();
-      setNote(done);
-      load();
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const ask = (child: Child) =>
-    run(child, () => api.requestCoach(person.id, child.id), `We asked ${coachName} to coach ${child.name}. You'll get a notification when they answer.`);
-
-  const cancel = async (child: Child) => {
-    if (!(await confirm(`Take back your request for ${coachName} to coach ${child.name}?`, 'Take it back'))) return;
-    run(child, () => api.cancelCoachRequest(child.requestId!), 'Request taken back.');
-  };
 
   const remove = async (id: number, kind: string) => {
     if (!(await confirm(`Delete this ${kind}? It comes off your page.`, 'Delete'))) return;
@@ -148,6 +120,7 @@ export function PersonScreen({
           </Text>
         )}
         {page.yourLink && <Text style={[line, { color: t.text, fontWeight: '600' }]}>{yourLinkText(page.yourLink)}</Text>}
+        {page.youCoach && <Text style={[line, { color: t.text, fontWeight: '600' }]}>You coach them</Text>}
         <View style={{ marginTop: 12 }}>
           <Message text={error} />
           {note && <Message kind="success" text={note} />}
@@ -174,31 +147,17 @@ export function PersonScreen({
 
       {role === 'coach' && (
         <>
-          {!isMe &&
-            (!user ? (
-              <AuthScreen onSignedIn={onSignedIn} intro={`Parents: log in or create an account to ask ${coachName} to coach your child.`} />
-            ) : page.children ? (
-              <Card title={`Ask ${coachName} to coach your child`}>
-                {page.children.length === 0 && (
-                  <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>Add your child on your Account page first, then come back here.</Text>
-                )}
-                {page.children.map((child) => (
-                  <View key={child.id} style={row}>
-                    <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{child.name}</Text>
-                    {child.coached ? (
-                      <Text style={{ color: '#2b8a3e', fontWeight: '700' }}>Coached by {coachName}</Text>
-                    ) : child.requestId ? (
-                      <>
-                        <Text style={{ color: t.muted }}>Waiting for {coachName}</Text>
-                        <Button label="Take back" kind="secondary" onPress={() => cancel(child)} busy={busy === child.id} />
-                      </>
-                    ) : (
-                      <Button label="Ask to coach" onPress={() => ask(child)} busy={busy === child.id} />
-                    )}
-                  </View>
+          {!isMe && !!page.children?.some((child) => child.coached) && (
+            <Card title={`${coachName} coaches`}>
+              {page.children
+                .filter((child) => child.coached)
+                .map((child) => (
+                  <Text key={child.id} style={[row, { color: t.text, fontSize: 16 }]}>
+                    {child.name}
+                  </Text>
                 ))}
-              </Card>
-            ) : null)}
+            </Card>
+          )}
 
           <Card title="Upcoming events">
             {page.events?.length ? (

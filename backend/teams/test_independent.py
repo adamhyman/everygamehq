@@ -5,6 +5,7 @@ from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from accounts.test_coaching import went_to_event
 from accounts.models import Link, User
 from leagues.models import League
 from organizations.models import Organization
@@ -19,8 +20,8 @@ def client_for(user):
     return client
 
 
-def link(manager, member, role=Link.Role.PARENT):
-    Link.objects.create(manager=manager, member=member, role=role, updated_at=timezone.now(), version=next_version())
+def link(manager, member):
+    Link.objects.create(manager=manager, member=member, updated_at=timezone.now(), version=next_version())
 
 
 class IndependentTeamTests(TestCase):
@@ -31,7 +32,8 @@ class IndependentTeamTests(TestCase):
         self.lee = User.objects.create_user(None, None, first_name='Lee', type=User.Type.YOUTH, birth_date=date(2015, 1, 1))
         self.adult = User.objects.create_user('ash@example.com', None, first_name='Ash', is_player=True, username='ash')
         link(self.parent, self.kim)
-        link(self.coach, self.kim, Link.Role.COACH)
+        # Kim went to Pat's clinic, so Pat can invite Kim without typing a name.
+        went_to_event(self.coach, self.kim, days_ago=10)
         self.coach_client = client_for(self.coach)
         res = self.coach_client.post('/api/teams/', {'name': 'Westside Travel'}, format='json')
         self.assertEqual(res.status_code, 201, res.data)

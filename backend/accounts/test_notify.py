@@ -11,7 +11,8 @@ from sync.models import next_version
 from teams.models import Team, TeamMember, TeamStaff
 
 from . import notify, push
-from .models import CoachRequest, Link, Notification, PendingDelivery, PushDevice, User, default_silent_hours
+from .models import GuardianRequest, Link, Notification, PendingDelivery, PushDevice, User, default_silent_hours
+from .test_coaching import coach_team
 
 DENVER = ZoneInfo('America/Denver')
 
@@ -80,8 +81,8 @@ class SettingsTests(TestCase):
         self.parent = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True, email_verified=True)
         self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', is_coach=True)
         self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, birth_date=date(2012, 5, 1))
-        for manager, role in ((self.parent, Link.Role.PARENT), (self.coach, Link.Role.COACH)):
-            Link.objects.create(manager=manager, member=self.kim, role=role, updated_at=timezone.now(), version=next_version())
+        Link.objects.create(manager=self.parent, member=self.kim, updated_at=timezone.now(), version=next_version())
+        coach_team(self.coach, self.kim)
 
     def test_defaults_and_changing_them(self):
         res = client_for(self.parent).get('/api/auth/notification-settings/')
@@ -132,35 +133,32 @@ class EmailTests(TestCase):
         self.kim = User.objects.create_user(None, None, first_name='Kim', last_name='Cho', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
 
     def ask(self):
-        """Sam asks Pat to coach Kim, which Pat answers on Notifications."""
-        request = CoachRequest.objects.create(coach=self.coach, youth=self.kim, requested_by=self.parent)
+        """Kim asks Pat to be their guardian, which Pat answers on Notifications."""
+        request = GuardianRequest.objects.create(player=self.kim, parent=self.coach)
         with self.captureOnCommitCallbacks(execute=True):
-            Notification.objects.create(user=self.coach, kind=Notification.Kind.COACH_REQUEST, coach_request=request)
+            Notification.objects.create(user=self.coach, kind=Notification.Kind.GUARDIAN_REQUEST, guardian_request=request)
         return request
 
     def test_requests_are_emailed_right_away(self):
         self.ask()
         [email] = mail.outbox
         self.assertEqual(email.to, ['pat@example.com'])
-        self.assertEqual(email.subject, 'Sam Cho asked you to coach their child Kim Cho.')
+        self.assertEqual(email.subject, 'Kim Cho asked you to be their parent or guardian on EveryGameHQ.')
         self.assertIn('https://web.example.com/notifications', email.body)
         self.assertIn('needs your answer', email.body)
         self.assertIn('https://web.example.com/account/notifications', email.body)
 
     def test_categories_that_are_off_and_unverified_emails_get_nothing(self):
-        request = self.ask()
-        mail.outbox.clear()
-        request.status = 'accepted'
-        request.save()
+        request = GuardianRequest.objects.create(player=self.parent, parent=self.coach, status='accepted')
         # Answers to what you asked aren't emailed unless you choose to be.
         with self.captureOnCommitCallbacks(execute=True):
-            Notification.objects.create(user=self.parent, kind=Notification.Kind.COACH_REQUEST_ANSWERED, coach_request=request)
+            Notification.objects.create(user=self.parent, kind=Notification.Kind.GUARDIAN_REQUEST_ANSWERED, guardian_request=request)
         self.assertEqual(len(mail.outbox), 0)
         self.parent.notification_settings = {'email': {'family': 'now'}}
         self.parent.email_verified = False
         self.parent.save()
         with self.captureOnCommitCallbacks(execute=True):
-            Notification.objects.create(user=self.parent, kind=Notification.Kind.COACH_REQUEST_ANSWERED, coach_request=request)
+            Notification.objects.create(user=self.parent, kind=Notification.Kind.GUARDIAN_REQUEST_ANSWERED, guardian_request=request)
         self.assertEqual(len(mail.outbox), 0)
 
     def test_the_daily_summary(self):
@@ -179,16 +177,16 @@ class EmailTests(TestCase):
         [email] = mail.outbox
         self.assertEqual(email.to, ['pat@example.com'])
         self.assertTrue(email.subject.startswith('Your EveryGameHQ summary for '))
-        self.assertIn('Needs your answer\n- Sam Cho asked you to coach their child Kim Cho.\n  https://web.example.com/notifications', email.body)
+        self.assertIn('Needs your answer\n- Kim Cho asked you to be their parent or guardian on EveryGameHQ.\n  https://web.example.com/notifications', email.body)
         self.assertFalse(PendingDelivery.objects.exists())
 
         # A request answered before the summary goes out is left out of it, and a summary with nothing left isn't sent.
         request.status = 'accepted'
         request.save()
         another = User.objects.create_user(None, None, first_name='Ana', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
-        later = CoachRequest.objects.create(coach=self.coach, youth=another, requested_by=self.parent)
+        later = GuardianRequest.objects.create(player=another, parent=self.coach)
         with self.captureOnCommitCallbacks(execute=True):
-            Notification.objects.create(user=self.coach, kind=Notification.Kind.COACH_REQUEST, coach_request=later)
+            Notification.objects.create(user=self.coach, kind=Notification.Kind.GUARDIAN_REQUEST, guardian_request=later)
         later.status = 'denied'
         later.save()
         self.assertEqual(notify.send_due(PendingDelivery.objects.get().send_at), (0, 0))
@@ -196,7 +194,7 @@ class EmailTests(TestCase):
 
 
     def test_new_team_events_in_the_summary(self):
-        Link.objects.create(manager=self.parent, member=self.kim, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+        Link.objects.create(manager=self.parent, member=self.kim, updated_at=timezone.now(), version=next_version())
         self.parent.notification_settings = {'email': {'new_events': 'digest'}}
         self.parent.save()
         team = Team.objects.create(name='Westside', created_by=self.coach, timezone='America/Denver')
@@ -280,9 +278,9 @@ class PushTests(TestCase):
         self.assertEqual(client_for(self.coach).post('/api/auth/push-devices/', {'token': TOKEN, 'platform': 'ios'}).status_code, 204)
 
     def ask(self):
-        request = CoachRequest.objects.create(coach=self.coach, youth=self.kim, requested_by=self.parent)
+        request = GuardianRequest.objects.create(player=self.kim, parent=self.coach)
         with self.captureOnCommitCallbacks(execute=True):
-            Notification.objects.create(user=self.coach, kind=Notification.Kind.COACH_REQUEST, coach_request=request)
+            Notification.objects.create(user=self.coach, kind=Notification.Kind.GUARDIAN_REQUEST, guardian_request=request)
 
     def test_notifications_are_pushed_even_without_a_verified_email(self):
         self.coach.silent_hours = None
@@ -291,7 +289,7 @@ class PushTests(TestCase):
         self.assertEqual(len(mail.outbox), 0)
         [sent] = push.outbox
         self.assertEqual(sent['to'], TOKEN)
-        self.assertEqual(sent['body'], 'Sam Cho asked you to coach their child Kim Cho.')
+        self.assertEqual(sent['body'], 'Kim Cho asked you to be their parent or guardian on EveryGameHQ.')
         self.assertEqual(sent['data'], {'path': '/notifications'})
         self.assertEqual(sent['sound'], 'default')
 

@@ -331,11 +331,9 @@ def public_json(user):
 
 
 class Link(SyncedModel):
-    """A coach or parent (manager) who can see and record for another user (member)."""
-
-    class Role(models.TextChoices):
-        COACH = 'coach', 'Coach'
-        PARENT = 'parent', 'Parent'
+    """A parent or guardian (manager) who can see and record for a player (member), and make choices for a youth.
+    Parent here means anyone in the family who manages the player. Coaches aren't linked: who they coach is worked
+    out from their teams and events (accounts/coaching.py)."""
 
     class Relationship(models.TextChoices):
         FATHER = 'father', 'Father'
@@ -353,13 +351,9 @@ class Link(SyncedModel):
 
     manager = models.ForeignKey(User, on_delete=models.CASCADE, related_name='member_links')
     member = models.ForeignKey(User, on_delete=models.CASCADE, related_name='manager_links')
-    # Parent here means parent or guardian: anyone in the family who manages the youth.
-    role = models.CharField(max_length=10, choices=Role.choices)
-    # For the parent role, how they're related, only to describe them: every relationship can do the same things.
-    # Empty for coaches, and for family who haven't said yet (shown as parent or guardian).
+    # How they're related, only to describe them: every relationship can do the same things. Empty for family who
+    # haven't said yet (shown as parent or guardian).
     relationship = models.CharField(max_length=20, choices=Relationship.choices, blank=True)
-    # A parent or guardian who is also the youth's coach, like an aunt who coaches their team.
-    also_coach = models.BooleanField(default=False)
 
     class Meta:
         constraints = [
@@ -369,63 +363,16 @@ class Link(SyncedModel):
         ]
 
     def __str__(self):
-        return f'{self.manager} → {self.member} ({self.role})'
+        return f'{self.manager} → {self.member}'
 
     def to_json(self):
         return {
             'id': self.id,
             'managerId': self.manager_id,
             'memberId': self.member_id,
-            'role': self.role,
             'relationship': self.relationship or None,
-            'alsoCoach': self.also_coach,
             'updatedAt': round(self.updated_at.timestamp() * 1000),
             'deleted': self.deleted,
-        }
-
-
-def family_decides(youth, user):
-    """Whether this person may make choices that are up to a youth's family: inviting a parent, and changing the
-    youth's profile. Family always can. A coach can only until the youth has a parent or guardian."""
-    parents = Link.objects.filter(member=youth, role=Link.Role.PARENT, deleted=False)
-    return not parents.exists() or parents.filter(manager=user).exists()
-
-
-class CoachRequest(models.Model):
-    """A parent asking a coach to coach their youth player. Accepting links the coach to the youth."""
-
-    class Status(models.TextChoices):
-        PENDING = 'pending', 'Pending'
-        ACCEPTED = 'accepted', 'Accepted'
-        DENIED = 'denied', 'Denied'
-        # The parent took it back before the coach answered.
-        CANCELED = 'canceled', 'Canceled'
-
-    coach = models.ForeignKey(User, on_delete=models.CASCADE, related_name='coach_requests')
-    youth = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
-    requested_by = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
-    created_at = models.DateTimeField(auto_now_add=True)
-    answered_at = models.DateTimeField(null=True, blank=True)
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=['coach', 'youth'], condition=models.Q(status='pending'), name='unique_pending_coach_request'
-            ),
-        ]
-
-    def __str__(self):
-        return f'{self.requested_by} asks {self.coach} to coach {self.youth} ({self.status})'
-
-    def to_json(self):
-        return {
-            'id': self.id,
-            'status': self.status,
-            'coach': self.coach.to_json(full=False),
-            'youth': self.youth.to_json(full=False),
-            'requestedBy': self.requested_by.to_json(full=False),
-            'createdAt': round(self.created_at.timestamp() * 1000),
         }
 
 
@@ -433,7 +380,12 @@ class GuardianRequest(models.Model):
     """A player under 19 asking someone to be their parent or guardian here, so that person can sign them up for
     coaching and events. Accepting links them to the player as a parent."""
 
-    Status = CoachRequest.Status
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        ACCEPTED = 'accepted', 'Accepted'
+        DENIED = 'denied', 'Denied'
+        # The player took it back before the person asked answered.
+        CANCELED = 'canceled', 'Canceled'
 
     player = models.ForeignKey(User, on_delete=models.CASCADE, related_name='guardian_requests')
     parent = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
@@ -489,10 +441,6 @@ class Notification(models.Model):
     objects = NotificationQuerySet.as_manager()
 
     class Kind(models.TextChoices):
-        # To the coach: a parent asked them to coach their child. They accept or deny it there.
-        COACH_REQUEST = 'coach_request', 'Coach request'
-        # To the parent: the coach answered.
-        COACH_REQUEST_ANSWERED = 'coach_request_answered', 'Coach request answered'
         # To whoever answers for the person tagged: accept or decline the tag, or report the photo.
         MEDIA_TAG = 'media_tag', 'Tagged in a photo or video'
         # To the person asked: a player wants them as their parent or guardian. They accept or deny it there.
@@ -568,7 +516,6 @@ class Notification(models.Model):
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
     kind = models.CharField(max_length=30, choices=Kind.choices)
-    coach_request = models.ForeignKey(CoachRequest, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     media_tag = models.ForeignKey('gallery.MediaTag', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     guardian_request = models.ForeignKey(
         GuardianRequest, on_delete=models.CASCADE, null=True, blank=True, related_name='+'
@@ -614,7 +561,6 @@ class Notification(models.Model):
             'kind': self.kind,
             'read': self.read,
             'createdAt': round(self.created_at.timestamp() * 1000),
-            'coachRequest': self.coach_request.to_json() if self.coach_request else None,
             'mediaTag': self.media_tag.to_json() if self.media_tag else None,
             'guardianRequest': self.guardian_request.to_json() if self.guardian_request else None,
             'parentInvite': self.parent_invite_json() if self.kind == self.Kind.PARENT_INVITE else None,

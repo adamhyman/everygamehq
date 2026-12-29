@@ -1,4 +1,4 @@
-// The Account page: you and the players you coach or are family to, with their profiles, stats, and heat maps.
+// The Account page: you, your children, and the players you coach now, with their profiles, stats, and heat maps.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View, useWindowDimensions } from 'react-native';
 
@@ -12,9 +12,10 @@ import { ManageYouth, YouthForm } from './ManageYouth';
 import { Button, Card, Choice, Message } from './ui';
 import { YourAccount } from './YourAccount';
 
+// link is set for your children; it's null for you and for the players you coach.
 type Entry = { user: ApiUser; link: ApiLink | null; label: string };
 
-// You, and a youth you coach or parent, open on Account, the profile; everyone else on Stats.
+// You, and your children who are youth, open on Account, the profile; everyone else on Stats.
 type Section = 'account' | 'stats' | 'heat';
 
 // Basketball stats in the shapes the phone app's screens use, with text ids since the server's are numbers.
@@ -67,17 +68,21 @@ export function AccountScreen({ user, onUserChanged }: { user: ApiUser; onUserCh
     if (!data) return [];
     const users = new Map(data.users.map((u) => [u.id, u]));
     const mine = data.links.filter((l) => l.managerId === user.id && !l.deleted && users.has(l.memberId));
-    const list: Entry[] = mine
-      .map((l) => ({ user: users.get(l.memberId)!, link: l, label: yourLinkText(l) }))
-      .sort((a, b) => fullName(a.user).localeCompare(fullName(b.user)));
+    const children = new Set(mine.map((l) => l.memberId));
+    // Everyone else you see is someone you coach now, on a team or at your events.
+    const coached = data.users.filter((u) => u.id !== user.id && !children.has(u.id));
+    const list: Entry[] = [
+      ...mine.map((l) => ({ user: users.get(l.memberId)!, link: l, label: yourLinkText(l) })),
+      ...coached.map((u) => ({ user: u, link: null, label: 'You coach them' })),
+    ].sort((a, b) => fullName(a.user).localeCompare(fullName(b.user)));
     list.unshift({ user, link: null, label: 'You' });
     return list;
   }, [data, user]);
 
   const records = useMemo(() => data && basketballRecords(data.stats), [data]);
 
-  // Junior Coaches coach the players parents ask them to, but don't add players.
-  const canAdd = (hasRole(user, 'coach') || hasRole(user, 'parent')) && !user.juniorCoach;
+  // Parents and guardians add their children. Coaches don't add players: who they coach comes from their teams and events.
+  const canAdd = hasRole(user, 'parent');
   // With nobody else to pick, there's no list: the page is just your own account.
   const listed = entries.length > 1 || canAdd;
   const current = entries.find((e) => e.user.id === selected) ?? (wide || !listed ? entries[0] : undefined);
@@ -119,7 +124,7 @@ export function AccountScreen({ user, onUserChanged }: { user: ApiUser; onUserCh
       </Text>
       {entries.length === 0 && (
         <Text style={{ color: t.muted, lineHeight: 20 }}>
-          {canAdd ? 'No players yet. Add your first one.' : 'No players yet. A coach or parent can add you.'}
+          {canAdd ? 'No players yet. Add your first one.' : 'No players yet. A parent can add you.'}
         </Text>
       )}
       {entries.map((e) => {
@@ -163,8 +168,6 @@ export function AccountScreen({ user, onUserChanged }: { user: ApiUser; onUserCh
     detail = (
       <Card title="Add a youth player">
         <YouthForm
-          isCoach={hasRole(user, 'coach')}
-          isParent={hasRole(user, 'parent')}
           onCancel={() => setAdding(false)}
           onSaved={(next, id) => {
             changed(next);
@@ -177,7 +180,7 @@ export function AccountScreen({ user, onUserChanged }: { user: ApiUser; onUserCh
     );
   } else if (current) {
     const player: Player = { id: String(current.user.id), name: fullName(current.user) };
-    const me = current.link === null;
+    const me = current.user.id === user.id;
     const youth = current.user.type === 'youth';
     const hasStats = !youth && (!me || hasRole(user, 'player') || data.stats.some((s) => s.playerId === user.id));
     // Youth players' stats and heat maps aren't shown on the website.

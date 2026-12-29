@@ -108,7 +108,7 @@ export function PlayerCards({ user, goTo }: { user: ApiUser; goTo: (path: string
   if (!data) return null;
   const users = new Map(data.users.map((u) => [u.id, u]));
   const children = data.links
-    .filter((l) => l.managerId === user.id && l.role === 'parent' && !l.deleted && users.has(l.memberId))
+    .filter((l) => l.managerId === user.id && !l.deleted && users.has(l.memberId))
     .map((l) => users.get(l.memberId)!)
     .sort((a, b) => fullName(a).localeCompare(fullName(b)));
   const me = hasRole(user, 'player') || user.type === 'youth' ? [users.get(user.id) ?? user] : [];

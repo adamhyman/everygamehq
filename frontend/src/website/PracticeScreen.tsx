@@ -86,15 +86,11 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
     load();
   }, [load]);
 
-  // You, if you play, then the players you coach or parent.
+  // You, if you play, then your children and the players you coach now: everyone else the server sends.
   const players = useMemo(() => {
     if (!data) return [];
-    const users = new Map(data.users.map((u) => [u.id, u]));
-    const theirs = data.links
-      .filter((l) => l.managerId === user.id && !l.deleted && users.has(l.memberId))
-      .map((l) => users.get(l.memberId)!)
-      .sort((a, b) => fullName(a).localeCompare(fullName(b)));
-    const me = hasRole(user, 'player') || user.type === 'youth' ? [users.get(user.id) ?? user] : [];
+    const theirs = data.users.filter((u) => u.id !== user.id).sort((a, b) => fullName(a).localeCompare(fullName(b)));
+    const me = hasRole(user, 'player') || user.type === 'youth' ? [data.users.find((u) => u.id === user.id) ?? user] : [];
     return [...me, ...theirs];
   }, [data, user]);
 

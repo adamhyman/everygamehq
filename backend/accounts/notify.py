@@ -64,11 +64,11 @@ CATEGORIES = (
     Category('new_events', 'New events', 'A team you or your children are on adds an event.', OFF, frozenset({K.TEAM_EVENT_ADDED})),
     Category(
         'answers', 'Needs your answer',
-        'Requests waiting for you, like a parent asking you to coach their child, a tag in a photo, an invite to join '
-        'a team, or your child asking you to RSVP.',
+        'Requests waiting for you, like someone asking you to be their parent or guardian, a tag in a photo, an invite '
+        'to join a team, or your child asking you to RSVP.',
         NOW,
         frozenset({
-            K.COACH_REQUEST, K.MEDIA_TAG, K.GUARDIAN_REQUEST, K.PARENT_INVITE, K.TEAM_INVITE, K.TEAM_APPLICATION,
+            K.MEDIA_TAG, K.GUARDIAN_REQUEST, K.PARENT_INVITE, K.TEAM_INVITE, K.TEAM_APPLICATION,
             K.PROFILE_PHOTO_REQUEST, K.JUNIOR_COACH_REQUEST, K.EVENT_ASK,
         }),
     ),
@@ -83,10 +83,11 @@ CATEGORIES = (
     ),
     Category(
         'family', 'Your players and family',
-        "Answers to what you asked, like a coach accepting your request, and changes to who manages your child's account.",
+        "Answers to what you asked, like accepting your request to be your parent or guardian, and changes to who manages "
+        "your child's account.",
         OFF,
         frozenset({
-            K.COACH_REQUEST_ANSWERED, K.GUARDIAN_REQUEST_ANSWERED, K.PARENT_REMOVED, K.REMOVED_BY_PLAYER,
+            K.GUARDIAN_REQUEST_ANSWERED, K.PARENT_REMOVED, K.REMOVED_BY_PLAYER,
             K.PROFILE_PHOTO_ANSWERED, K.JUNIOR_COACH_ANSWERED, K.EVENT_ASK_ANSWERED,
         }),
     ),
@@ -468,10 +469,6 @@ def describe(n):
     def accepted(status):
         return 'accepted' if status == 'accepted' else 'turned down'
 
-    if r := j['coachRequest']:
-        if n.kind == K.COACH_REQUEST:
-            return f'{_name(r["requestedBy"])} asked you to coach their child {_name(r["youth"])}.', inbox
-        return f'{_name(r["coach"])} {accepted(r["status"])} your request to coach {_name(r["youth"])}.', inbox
     if g := j['guardianRequest']:
         if n.kind == K.GUARDIAN_REQUEST:
             return f'{_name(g["player"])} asked you to be their parent or guardian on EveryGameHQ.', inbox

@@ -70,24 +70,24 @@ export const HELP_ARTICLES: HelpArticle[] = [
   },
   {
     slug: 'add-your-child',
-    title: 'Add your child or a youth player',
+    title: 'Add your child',
     summary: 'Add a player under 18 to your account so you can manage their schedule, sign-ups, and photos.',
-    for: ['parents', 'coaches'],
+    for: ['parents'],
     body: [
-      { p: 'Youth players don\'t sign up themselves. A parent, guardian, or coach adds them, and then manages their account until they\'re 18.' },
+      { p: 'Youth players don\'t sign up themselves. A parent or guardian adds them, and then manages their account until they\'re 18. Coaches don\'t add players: see [your child\'s coaches](/help/your-childs-coaches).' },
       {
         steps: [
           'Go to **Account**.',
           'Choose **+ Add a youth player**.',
-          'Coaches: check whether you\'re their **Coach**, **Family (parent or guardian)**, or both. Parents: pick how you\'re related to them.',
+          'Pick how you\'re related to them.',
           'Enter their first name, last name, and date of birth.',
           'Optionally, give them a username (for their own page once they\'re 18), and their own email or phone. Players under 18 don\'t have a public player page.',
           'Choose **Add player**.',
         ],
       },
-      { p: 'They now appear in your list of players on the Account page. Pick their name to edit their profile, see who follows them, and more.' },
+      { p: 'They now appear in your list of players on the Account page. Pick their name to edit their profile, see their other parents and guardians, and more.' },
       {
-        tip: 'If you\'re a coach adding a player, invite their parent or guardian next. Once a parent joins, they take over the player\'s profile. See [invite a parent or guardian](/help/invite-a-parent).',
+        tip: 'If you\'re a coach, add **Parent** to your account first to add your own child.',
       },
       { h: 'Letting your child use the app' },
       {
@@ -101,7 +101,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     slug: 'invite-a-parent',
     title: 'Invite another parent or guardian',
     summary: 'Give a co-parent, grandparent, or guardian access to your child\'s account.',
-    for: ['parents', 'coaches'],
+    for: ['parents'],
     body: [
       { p: 'Each parent or guardian who accepts an invite can see the child\'s schedule and stats, sign them up for events, and manage their account.' },
       {
@@ -113,9 +113,6 @@ export const HELP_ARTICLES: HelpArticle[] = [
         ],
       },
       { p: 'Invites that haven\'t been accepted yet are listed under **Waiting to accept**, where you can send one again or cancel it.' },
-      {
-        tip: 'A coach can invite a player\'s parent only until the player has a parent or guardian on EveryGameHQ. After that, the family invites anyone else.',
-      },
       { h: 'Players who run their own account' },
       {
         p: 'Players under 19 who have their own account can ask someone to be their parent or guardian. On **Account**, under **Parents and guardians**, they pick how the person is related to them, enter that person\'s username, and choose **Send invitation**.',
@@ -206,19 +203,23 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ],
   },
   {
-    slug: 'ask-a-coach',
-    title: 'Ask a coach to coach your child',
-    summary: 'Connect your child with a coach so the coach can see their schedule and record their practice.',
-    for: ['parents'],
+    slug: 'your-childs-coaches',
+    title: 'Your child\'s coaches',
+    summary: 'Which coaches can see your child\'s stats and record their practice, and for how long.',
+    for: ['parents', 'coaches'],
     body: [
+      { p: 'There\'s nothing to set up. A coach coaches your child while either of these is true:' },
       {
-        steps: [
-          'If you haven\'t yet, [add your child](/help/add-your-child) on your Account page.',
-          'Open the coach\'s page. The coach can send you its address, which looks like everygamehq.com/coach/their-username.',
-          'Choose **Ask to coach** next to your child.',
+        list: [
+          'Your child is on a team they\'re a head or assistant coach of.',
+          'Your child went to one of their events, like a clinic or lesson, in the last 6 weeks.',
         ],
       },
-      { p: 'The coach answers on their Notifications page, and you\'re told what they decide. Until then, you can choose **Take back**.' },
+      { p: 'While they coach your child, they can see your child\'s stats, record their games and practice, and tag them in photos. They can\'t change your child\'s profile or sign them up for anything; that\'s up to you.' },
+      { p: 'A coach\'s page shows which of your children they coach now.' },
+      {
+        tip: 'Coaches: the players you coach are listed on your **Account** page. For a year after you coached a player on a team or at one of your events, you can invite them to your own teams without typing their name.',
+      },
     ],
   },
   {
@@ -434,7 +435,6 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { p: 'Things you might answer there:' },
       {
         list: [
-          'A parent asking you to coach their child.',
           'A player asking you to be their parent or guardian.',
           'An invite to follow a youth player you were listed as the parent of.',
           'Tags in photos.',

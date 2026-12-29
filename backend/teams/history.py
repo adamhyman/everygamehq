@@ -101,7 +101,7 @@ def shared_history(person, page_role, viewer):
         theirs = staff_stints([person])
         children = {
             link.member_id: link.member
-            for link in Link.objects.filter(manager=viewer, role=Link.Role.PARENT, deleted=False).select_related('member')
+            for link in Link.objects.filter(manager=viewer, deleted=False).select_related('member')
         }
         children.pop(person.id, None)
         mine = staff_stints([viewer]) + player_stints([viewer, *children])

@@ -340,7 +340,7 @@ def leave_team(registration):
 
 def families_of(users):
     """Each youth's family members, by youth id."""
-    links = Link.objects.filter(member__in=users, role=Link.Role.PARENT, deleted=False).select_related('manager')
+    links = Link.objects.filter(member__in=users, deleted=False).select_related('manager')
     found = {}
     for link in links:
         found.setdefault(link.member_id, []).append(link.manager)
@@ -353,7 +353,7 @@ def contact(user):
 
 def family_and_self(user):
     """The user and the players they're family to."""
-    children = Link.objects.filter(manager=user, role=Link.Role.PARENT, deleted=False).values_list('member_id', flat=True)
+    children = Link.objects.filter(manager=user, deleted=False).values_list('member_id', flat=True)
     return [user.pk, *children]
 
 
@@ -514,7 +514,7 @@ def my_teams(request):
 
         return create_team(request)
     me = request.user
-    children = Link.objects.filter(manager=me, role=Link.Role.PARENT, deleted=False).values_list('member_id', flat=True)
+    children = Link.objects.filter(manager=me, deleted=False).values_list('member_id', flat=True)
     found = Team.objects.filter(
         Q(staff__user=me) | Q(members__player__in=[me.pk, *children], members__left_at__isnull=True),
         Q(league__isnull=True) | Q(announced_at__isnull=False),

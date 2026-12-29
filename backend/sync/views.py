@@ -12,11 +12,11 @@ that failed partway can simply be sent again. Records that have synced are sent 
 Phones can make stats (shots, free throws, rebounds, and so on), practice locations, practice sessions, and drill
 sessions. They can't make
 users or links: accounts are made online (signing up, or POST /api/auth/youth/), and the server makes
-links. Syncing can edit users, change how a parent or guardian is related to a player, and delete links.
+links between parents or guardians and their players. Syncing can edit users, change how a parent or guardian is related to a player, and delete links.
 
 A practice session names its location by locationId, or by locationClientId when the phone made the
 location and hasn't learned its id yet. Practice locations and sessions belong to a player (playerId, or the
-user if left off), and the player's coaches and parents can record them too. A session's player is its location's.
+user if left off), and the player's parents and active coaches (accounts/coaching.py) can record them too. A session's player is its location's.
 
 A drill session is how many sets of one drill (an id from the app's list) a player did, for the player in playerId
 or the user if left off.
@@ -45,7 +45,8 @@ from django.db.models import Q
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from accounts.models import Link, Notification, User, family_decides
+from accounts.coaching import active_coaches, active_players
+from accounts.models import Link, Notification, User
 from accounts.profiles import ADULT_ACCOUNT_AGE, apply_profile, parse_id
 from scheduling.models import CalendarFeed
 from tracker.models import DrillSession, PracticeLocation, PracticeSession, Stat
@@ -118,10 +119,11 @@ class Context:
     def __init__(self, user, request=None):
         self.user = user
         self.request = request
-        # Users whose data this user can see and record: themselves plus the users they manage.
-        self.players = {user.pk} | set(
-            Link.objects.filter(manager=user, deleted=False).values_list('member_id', flat=True)
-        )
+        # The players this user is a parent or guardian of.
+        self.children = set(Link.objects.filter(manager=user, deleted=False).values_list('member_id', flat=True))
+        # Users whose data this user can see and record: themselves, their children, and the players they coach now
+        # (accounts/coaching.py).
+        self.players = {user.pk} | self.children | active_players(user)
         # The sports this user sees. Others are left out of what they get, and they can't record them.
         self.sports = set(SPORTS) if user.has_beta(User.BetaFeature.MULTISPORT) else {BASKETBALL}
         # Stamped on every record saved in this sync. Taken before any record is saved, outside the
@@ -222,8 +224,8 @@ class Users(Entity):
         return User.objects.filter(pk__in=ctx.players)
 
     def can_change(self, obj, ctx):
-        # Your own profile, or someone you manage or added who hasn't claimed their account yet.
-        return obj.pk == ctx.user.pk or (not obj.claimed and (obj.pk in ctx.players or obj.created_by_id == ctx.user.pk))
+        # Your own profile, or your child's while they haven't claimed their account. Coaches can't change profiles.
+        return obj.pk == ctx.user.pk or (not obj.claimed and obj.pk in ctx.children)
 
     def apply(self, rec, ctx):
         if rec.get('id') is None:
@@ -234,8 +236,6 @@ class Users(Entity):
         obj = self.find(rec, ctx)
         if not self.can_change(obj, ctx):
             raise Reject('Not allowed.')
-        if obj.type == User.Type.YOUTH and obj.pk != ctx.user.pk and not family_decides(obj, ctx.user):
-            raise Reject(f"Only {obj.first_name or 'this player'}'s family can change their profile.")
         if obj.updated_at >= updated_at:
             return obj.pk
         if rec.get('type', obj.type) != obj.type:
@@ -276,15 +276,13 @@ class Links(Entity):
             raise Reject('You can remove a parent or guardian, but not change how they\'re related to you.')
         if set(rec) - {'id', 'updatedAt', 'deleted', 'relationship'} or 'relationship' not in rec:
             raise Reject('Links can only be deleted, or have their relationship changed, by syncing.')
-        if obj.role != Link.Role.PARENT:
-            raise Reject('Only a parent or guardian has a relationship to change.')
         if rec['relationship'] not in Link.Relationship.values:
             raise Reject('Choose how you\'re related to them from the list.')
         return {'relationship': rec['relationship']}
 
     def apply(self, rec, ctx):
         pk = parse_id(rec.get('id'))
-        was_family = pk is not None and Link.objects.filter(pk=pk, role=Link.Role.PARENT, deleted=False).exists()
+        was_family = pk is not None and Link.objects.filter(pk=pk, deleted=False).exists()
         newer = super().apply(rec, ctx)
         if was_family and newer is None and rec.get('deleted') is True:
             link = Link.objects.get(pk=pk)
@@ -298,7 +296,9 @@ class Links(Entity):
 
     def after_save(self, obj, ctx):
         if obj.deleted and obj.manager_id == ctx.user.pk:
-            ctx.players.discard(obj.member_id)
+            ctx.children.discard(obj.member_id)
+            if obj.member_id not in active_players(ctx.user):
+                ctx.players.discard(obj.member_id)
 
     def to_json(self, obj):
         return obj.to_json()
@@ -308,7 +308,7 @@ def can_remove_parent(user, link):
     """Whether this link is one of the user's own parents or guardians, and they're old enough to remove them: 18,
     with their own adult account."""
     return (
-        link.member_id == user.pk and link.role == Link.Role.PARENT and user.type == User.Type.ADULT and user.age is not None
+        link.member_id == user.pk and user.type == User.Type.ADULT and user.age is not None
         and user.age >= ADULT_ACCOUNT_AGE
     )
 
@@ -316,7 +316,7 @@ def can_remove_parent(user, link):
 def tell_family_of_removal(link):
     """Tells a youth's other parents and guardians that this parent or guardian removed the youth."""
     others = Link.objects.filter(
-        member=link.member, role=Link.Role.PARENT, deleted=False, manager__is_active=True
+        member=link.member, deleted=False, manager__is_active=True
     ).exclude(manager=link.manager_id)
     Notification.objects.bulk_create(
         Notification(user_id=manager_id, kind=Notification.Kind.PARENT_REMOVED, youth=link.member, removed_by=link.manager)
@@ -567,7 +567,8 @@ def sync(request):
                     rejected.append({'type': key, **describe(rec), 'reason': 'Conflicts with another record.'})
 
         new_cursor = current_version()
-        # Players linked since the cursor: send their whole history, not just recent changes.
+        # Children linked since the cursor: send their whole history, not just recent changes. Coaching isn't saved, so
+        # players a coach started coaching since only come with a sync from cursor 0, as the website and app do.
         new_players = set()
         if cursor:
             new_players = set(
@@ -584,9 +585,11 @@ def sync(request):
                 records = records | entity.for_players(new_players)
             records = entity.in_sports(records, ctx)
             result[key] = [entity.to_json(obj) for obj in records.distinct().order_by('pk')]
-        # The coaches and parents following this user: names only. Also sent as managers, for phone apps from
-        # before it was renamed.
-        followers = User.objects.filter(member_links__member=request.user, member_links__deleted=False)
+        # This user's parents and guardians, and the coaches who coach them now: names only. Also sent as managers,
+        # for phone apps from before it was renamed.
+        followers = User.objects.filter(
+            Q(member_links__member=request.user, member_links__deleted=False) | Q(pk__in=active_coaches([request.user.pk]))
+        )
         result['followers'] = result['managers'] = [u.to_json(full=False) for u in followers.distinct()]
 
     return Response({'cursor': new_cursor, 'changes': result, 'rejected': rejected})

@@ -34,7 +34,7 @@ class EventNewsTests(TestCase):
         # Hasn't verified their email, so isn't sent anything there.
         self.unverified = User.objects.create_user('lee@example.com', None, first_name='Lee', is_player=True)
         self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
-        Link.objects.create(manager=self.parent, member=self.kim, role=Link.Role.PARENT, updated_at=timezone.now(), version=next_version())
+        Link.objects.create(manager=self.parent, member=self.kim, updated_at=timezone.now(), version=next_version())
         self.team = Team.objects.create(name='Westside', created_by=self.coach, timezone='America/Denver')
         TeamStaff.objects.create(team=self.team, user=self.coach, role='head_coach')
         for player in (self.kim, self.unverified):

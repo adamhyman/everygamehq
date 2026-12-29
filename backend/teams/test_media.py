@@ -45,7 +45,7 @@ class TeamMediaTests(TestCase):
         self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
         self.lee = User.objects.create_user(None, None, first_name='Lee', type=User.Type.YOUTH, birth_date=date(2015, 1, 1))
         for parent, kid in [(self.parent, self.kim), (self.other_parent, self.lee)]:
-            Link.objects.create(manager=parent, member=kid, role='parent', updated_at=timezone.now(), version=next_version())
+            Link.objects.create(manager=parent, member=kid, updated_at=timezone.now(), version=next_version())
         self.team = Team.objects.create(name='Westside Travel', created_by=self.coach)
         TeamStaff.objects.create(team=self.team, user=self.coach, role='head_coach')
         TeamStaff.objects.create(team=self.team, user=self.manager, role='manager')
