@@ -263,3 +263,10 @@ class MessagingTests(TestCase):
         self.assertIn('Hawks', [c['title'] for c in client_for(self.mom).get('/api/conversations/').data['conversations']])
         res = client_for(admin).get(f'/api/conversations/team/{team.id}/').data
         self.assertTrue(res['conversation']['runsChat'])
+        # The league's own admins too.
+        lou = User.objects.create_user('lou@example.com', None, first_name='Lou')
+        league.admins.add(lou)
+        res = client_for(lou).get(f'/api/conversations/team/{team.id}/').data
+        self.assertTrue(res['conversation']['runsChat'])
+        labels = {m['user']['firstName']: m['roleLabel'] for m in res['conversation']['members']}
+        self.assertEqual((labels['Ann'], labels['Lou']), ('Organization admin', 'League admin'))

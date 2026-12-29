@@ -62,7 +62,7 @@ function when(ms: number) {
 const ROLE_HEADINGS: Record<ChatRole, string> = {
   coach: 'Coaches',
   manager: 'Team manager',
-  admin: 'Organization admins',
+  admin: 'Admins',
   player: 'Players',
   family: 'Parents and guardians',
 };

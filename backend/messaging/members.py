@@ -1,7 +1,7 @@
 """Who's in a conversation, and what they can do there.
 
 A team's chat is for the people who run the team (its coaches and manager), the parents and guardians of its youth
-players, its adult players, and the admins of the organization it plays for, or whose league it's in. It's worked out
+players, its adult players, the admins of the organization it plays for, or whose league it's in, and that league's own admins. It's worked out
 from the team each time, so people come and go with the roster. Only adults are ever in conversations."""
 
 from collections import defaultdict
@@ -33,11 +33,19 @@ def team_organization_id(team):
 
 
 def team_admins(team):
-    """The admins of the team's organization, who can read and post in its chat."""
-    org = team_organization_id(team)
-    if org is None:
-        return User.objects.none()
-    return adults(User.objects.filter(organization_staff__organization=org, organization_staff__role=OrganizationStaff.Role.ADMIN))
+    """Who can read and post in a team's chat as an admin: its organization's admins, and for a league's team, the
+    league's own admins."""
+    found = Q(pk__in=[])
+    if org := team_organization_id(team):
+        found |= Q(organization_staff__organization=org, organization_staff__role=OrganizationStaff.Role.ADMIN)
+    if team.league_id:
+        found |= Q(leagues_run=team.league_id)
+    return adults(User.objects.filter(found)).distinct()
+
+
+def league_admin_ids(team):
+    """The league's own admins, to tell them apart from its organization's."""
+    return set(team.league.admins.values_list('pk', flat=True)) if team.league_id else set()
 
 
 def team_people(team):
@@ -67,9 +75,10 @@ def team_labels(team):
     labels = defaultdict(list)
     for staff in team.staff.filter(user__is_active=True).select_related('user'):
         labels[staff.user_id].append(staff.get_role_display())
+    league_admins = league_admin_ids(team)
     for admin in team_admins(team):
         if admin.pk not in labels:
-            labels[admin.pk].append('Organization admin')
+            labels[admin.pk].append('League admin' if admin.pk in league_admins else 'Organization admin')
     players = User.objects.filter(team_memberships__team=team, team_memberships__left_at__isnull=True, is_active=True)
     for player in players.filter(type=User.Type.ADULT):
         labels[player.pk].append('Player')
@@ -91,8 +100,8 @@ def chat_open(team):
 
 
 def runs_chat(user, team):
-    """Who posts when only coaches can, and changes that: the team's coaches and manager, and its organization's
-    admins."""
+    """Who posts when only coaches can, and changes that: the team's coaches and manager, and its admins (see
+    team_admins)."""
     return team.staff.filter(user=user).exists() or team_admins(team).filter(pk=user.pk).exists()
 
 
@@ -102,7 +111,7 @@ def in_team_chat(user, team):
 
 def my_team_chats(user):
     """The teams whose chats this person is in because of their roster: as a coach or manager, an adult player, or a
-    parent or guardian of a youth player. Not as an organization's admin: those show once they've opened one."""
+    parent or guardian of a youth player. Not as an admin: those show once they've opened one."""
     children = Link.objects.filter(
         manager=user, deleted=False, member__type=User.Type.YOUTH, member__is_active=True,
     ).values('member')
@@ -115,10 +124,10 @@ def my_team_chats(user):
 
 
 def admin_team_chats(user):
-    """Team chats this person is in as an organization's admin and has opened."""
+    """Team chats this person is in as an organization's or league's admin and has opened."""
     orgs = OrganizationStaff.objects.filter(user=user, role=OrganizationStaff.Role.ADMIN).values('organization')
     return Team.objects.filter(
-        Q(organization__in=orgs) | Q(league__organization__in=orgs),
+        Q(organization__in=orgs) | Q(league__organization__in=orgs) | Q(league__admins=user),
         Q(league__isnull=True) | Q(announced_at__isnull=False),
         chat__members__user=user,
     ).distinct()

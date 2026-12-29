@@ -270,7 +270,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { h: 'Message all of a player\'s parents' },
       { p: 'Under **Message a player\'s parents and guardians** on **New message**, choose the player. This starts a group with all of their parents and guardians, so everyone reads the same thing. Anyone added as their parent or guardian later isn\'t added to it, but anyone in a group can add people to it.' },
       { h: 'Team chats' },
-      { p: 'Every team has a chat for its coaches and team manager, its adult players, and the parents and guardians of its players. People join and leave it as they join and leave the team. Open it from **Messages**, or choose **Team chat** on the team\'s page. The admins of the organization the team plays for can read it and post in it too.' },
+      { p: 'Every team has a chat for its coaches and team manager, its adult players, and the parents and guardians of its players. People join and leave it as they join and leave the team. Open it from **Messages**, or choose **Team chat** on the team\'s page. The admins of the organization or league the team plays in can read it and post in it too.' },
       { p: 'Coaches can choose **Only coaches post**, so the chat is for announcements; everyone else can still read it. Coaches can also remove messages in their team\'s chat.' },
       { h: 'Mute, remove, report, and block' },
       {

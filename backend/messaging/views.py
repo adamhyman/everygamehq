@@ -34,7 +34,7 @@ UNREAD_DAYS = 7
 MAX_FOUND = 20
 
 ROLE_LABELS = {
-    'coach': 'Coach', 'manager': 'Team manager', 'admin': 'Organization admin', 'player': 'Player',
+    'coach': 'Coach', 'manager': 'Team manager', 'admin': 'Admin', 'player': 'Player',
     'family': 'Parent or guardian',
 }
 

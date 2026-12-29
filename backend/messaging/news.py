@@ -67,7 +67,7 @@ def tell_now(message_id):
         state = states.get(user.pk)
         if user == sender or (state and state.muted):
             continue
-        # An organization's admins hear about a team's chat once they've opened it.
+        # Admins hear about a team's chat once they've opened it.
         if role == 'admin' and state is None:
             continue
         title = title_for(conversation, user, people)
