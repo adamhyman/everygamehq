@@ -6,7 +6,7 @@ import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { formatDate } from '../dates';
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, type Audience, type BlockedSender, type CoachMessage, type OrganizationRef } from './api';
+import { api, ApiError, fullName, type Audience, type BlockedSender, type CoachMessage, type OrganizationRef, type StopInfo } from './api';
 import { Button, Card, Field, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
@@ -190,7 +190,7 @@ export function MessageFamilies({ organization }: { organization?: OrganizationR
 // /stop-messages?token=, from the link in a message's email. Works without logging in.
 export function StopMessagesScreen({ token }: { token: string }) {
   const { t } = useTheme();
-  const [info, setInfo] = useState<{ name: string; stopped: boolean } | null>(null);
+  const [info, setInfo] = useState<StopInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -217,12 +217,17 @@ export function StopMessagesScreen({ token }: { token: string }) {
         ) : !info ? (
           <ActivityIndicator />
         ) : info.stopped ? (
-          <Message kind="success" text={`You won't get messages or event invites from ${info.name} anymore.`} />
+          <Message
+            kind="success"
+            text={`${info.to ? `${info.to} won't` : "You won't"} get messages or event invites from ${info.name} anymore.`}
+          />
         ) : (
           <>
             <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 12 }}>
-              Stop getting messages and event invites from {info.name}? You can start them again from your notification
-              settings.
+              Stop messages and event invites from {info.name}
+              {info.to ? <Text style={{ fontWeight: '700', color: t.text }}> to {info.to}</Text> : null}?
+              {info.to ? ` If that isn't you, someone forwarded you their email, and this stops their messages, not yours.` : ''}{' '}
+              They can be started again from notification settings.
             </Text>
             <View style={{ flexDirection: 'row' }}>
               <Button label={`Stop messages from ${info.name}`} onPress={stop} busy={busy} />

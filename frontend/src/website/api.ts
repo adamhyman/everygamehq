@@ -454,6 +454,9 @@ export type Audience = { players: { player: ApiUser; to: string[] }[]; recipient
 // A coach or organization you stopped messages from.
 export type BlockedSender = { id: number; name: string; coach: ApiUser | null; organization: OrganizationRef | null };
 
+// What an email's stop link stops: messages from name, to the email or phone in to (partly hidden).
+export type StopInfo = { name: string; to: string | null; stopped: boolean };
+
 // A youth asking a parent to RSVP answer for a team event, or to sign them up for a coach's event. over: the event
 // was canceled or happened before anyone answered. answered: a parent answered on the event's page instead.
 // confirmAge: approving confirms the youth's age fits the coach's event.
@@ -1566,8 +1569,8 @@ export const api = {
   blockSender: (sender: { coachId: number } | { organizationId: number }) => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/', sender),
   unblockSender: (id: number) => call<{ blocked: BlockedSender[] }>(`/api/outreach/blocked/${id}/`, undefined, 'DELETE'),
   // No login: the page an email's stop link opens says who it's from; stopping needs a tap, since email apps open links.
-  stopInfo: (token: string) => call<{ name: string; stopped: boolean }>(`/api/outreach/stop/?token=${encodeURIComponent(token)}`),
-  stopMessages: (token: string) => call<{ name: string; stopped: boolean }>('/api/outreach/stop/', { token }),
+  stopInfo: (token: string) => call<StopInfo>(`/api/outreach/stop/?token=${encodeURIComponent(token)}`),
+  stopMessages: (token: string) => call<StopInfo>('/api/outreach/stop/', { token }),
   requestGuardian: (username: string, relationship: Relationship) =>
     call<GuardianRequest>('/api/guardian-requests/', { username, relationship }),
   answerGuardianRequest: (id: number, answer: 'accept' | 'deny') =>

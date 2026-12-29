@@ -17,7 +17,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from accounts.coaching import coached_players, org_coached_players
-from accounts.models import Link, Notification, User, public_json
+from accounts.mail import send
+from accounts.models import Link, Notification, SentEmail, User, public_json
 from accounts.notify import page
 from accounts.profiles import parse_id
 from organizations.models import Organization
@@ -181,7 +182,8 @@ def block_json(user):
 
 
 def block(user, coach=None, organization=None):
-    BlockedSender.objects.get_or_create(user=user, coach=coach, organization=organization)
+    """Whether they were getting them until now."""
+    return BlockedSender.objects.get_or_create(user=user, coach=coach, organization=organization)[1]
 
 
 @api_view(['GET', 'POST'])
@@ -257,16 +259,43 @@ def stop_token(user, message):
 @permission_classes([AllowAny])
 def stop(request):
     """No login: the page an email's stop link opens. GET ?token= says who the messages are from and whether they're
-    stopped; POST {token} stops them. Opening the link doesn't stop them, since email apps open links themselves."""
+    stopped; POST {token} stops them, and emails them that it happened. Opening the link doesn't stop them, since email
+    apps open links themselves."""
     token = (request.data if request.method == 'POST' else request.query_params).get('token')
     try:
         user, coach, org = stopping(token)
     except ValueError:
         return error('This link is wrong or no longer works. You can stop messages on your Notifications page.')
-    if request.method == 'POST':
-        block(user, coach=coach, organization=org)
+    name = org.name if org else coach.full_name or 'This coach'
+    if request.method == 'POST' and block(user, coach=coach, organization=org):
+        tell_stopped(user, name)
     stopped = BlockedSender.objects.filter(user=user, coach=coach, organization=org).exists()
-    return Response({'name': org.name if org else coach.full_name or 'This coach', 'stopped': stopped})
+    # Whose messages: whoever the email was forwarded to can open the link too.
+    return Response({'name': name, 'to': hidden_address(user), 'stopped': stopped})
+
+
+def hidden_address(user):
+    """Enough of someone's email or phone for them to know it's theirs, and for anyone else to see it isn't."""
+    if user.email:
+        name, _, domain = user.email.partition('@')
+        return f'{name[:1]}***@{domain}'
+    if user.phone:
+        return f'the phone number ending in {user.phone[-4:]}'
+    return None
+
+
+def tell_stopped(user, name):
+    """Emails someone that their stop link was used, since whoever they forwarded the email to can use it too."""
+    if not (user.email and user.email_verified):
+        return
+    link = page('/account/notifications')
+    body = '\n\n'.join([
+        f"You won't get messages or event invites from {name} anymore, because the link to stop them in one of "
+        'their emails to you was used.',
+        "If you didn't do this, someone you forwarded the email to may have. To get them again, choose Start again "
+        f"next to {name} on your notification settings" + (f': {link}' if link else ' on the Account page.'),
+    ])
+    transaction.on_commit(lambda: send(f'You stopped messages from {name}', body, user.email, SentEmail.Type.OTHER))
 
 
 def email_parts(notification, line, link):

@@ -134,10 +134,23 @@ class OutreachTests(TestCase):
         self.send(subject='Summer camp', text='Sign-ups open Monday.')
         token = re.search(r'token=(\S+)', mail.outbox[0].body).group(1)
         page = APIClient().get('/api/outreach/stop/', {'token': token}).data
-        # Opening it doesn't stop them: email apps open links themselves.
-        self.assertEqual(page, {'name': 'Pat Lee', 'stopped': False})
-        self.assertEqual(APIClient().post('/api/outreach/stop/', {'token': token}, format='json').data['stopped'], True)
+        # Opening it doesn't stop them: email apps open links themselves. It says whose they are, partly hidden,
+        # since whoever the email was forwarded to can open it too.
+        self.assertEqual(page, {'name': 'Pat Lee', 'to': 's***@example.com', 'stopped': False})
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            res = APIClient().post('/api/outreach/stop/', {'token': token}, format='json')
+        self.assertEqual(res.data['stopped'], True)
         self.assertEqual(BlockedSender.objects.get().user, self.mom)
+        # Sam is told, in case it wasn't them.
+        [told] = mail.outbox
+        self.assertEqual((told.to, told.subject), (['sam@example.com'], 'You stopped messages from Pat Lee'))
+        self.assertIn('someone you forwarded the email to', told.body)
+        self.assertIn('https://web.example.com/account/notifications', told.body)
+        # Only once.
+        with self.captureOnCommitCallbacks(execute=True):
+            APIClient().post('/api/outreach/stop/', {'token': token}, format='json')
+        self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(APIClient().post('/api/outreach/stop/', {'token': token + 'x'}, format='json').status_code, 400)
         # Sam isn't sent the next one.
         self.assertEqual([p['to'] for p in self.audience().data['players']], [['Ash'], ['Dan'], []])
