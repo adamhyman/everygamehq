@@ -1,4 +1,5 @@
-// EveryGameHQ on phones: the website's pages, with tabs for its main parts and NBA Live. Pages opened from links,
+// EveryGameHQ on phones: the website's pages, with tabs for its main parts and NBA Live. Teams has Practice in it, and
+// Inbox has Messages and Notifications. Pages opened from links,
 // like a team or an event, go on top of the tab, and Back returns to the one before.
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { BackHandler, Linking, Pressable, ScrollView, Text, View, useColorScheme } from 'react-native';
@@ -14,6 +15,8 @@ import { api, ApiError, fullName, restoreSession, saveToken, whenSignedOut, type
 import { HELP_PATH } from './src/website/HelpScreen';
 import { LEGAL_PATHS } from './src/website/LegalScreen';
 import { Page } from './src/website/Page';
+import type { Section } from './src/website/HomeScreen';
+import { canMessage, onMessagesRead } from './src/website/MessagesScreen';
 import { GoToContext, routeFromPath, type Route } from './src/website/routes';
 import { hasSchedule } from './src/website/ScheduleScreen';
 import { TestAccountBar } from './src/website/TestAccounts';
@@ -23,12 +26,24 @@ const TABS: { key: Tab; label: string }[] = [
   { key: 'home', label: 'Home' },
   { key: 'teams', label: 'Teams' },
   { key: 'schedule', label: 'Calendar' },
-  { key: 'notifications', label: 'Notifications' },
+  { key: 'inbox', label: 'Inbox' },
   { key: 'nbaLive', label: 'NBA Live' },
   { key: 'account', label: 'Account' },
 ];
 
-const isTab = (section: string): section is Tab => TABS.some((tab) => tab.key === section);
+// The tab each part of the site is in, if it's in one.
+const TAB_OF: Partial<Record<Section, Tab>> = {
+  home: 'home',
+  teams: 'teams',
+  practice: 'teams',
+  schedule: 'schedule',
+  messages: 'inbox',
+  notifications: 'inbox',
+  account: 'account',
+};
+
+// What each tab opens on.
+const tabRoute = (tab: Tab): Route => ({ page: 'section', section: tab === 'inbox' ? 'messages' : tab === 'nbaLive' ? 'home' : tab });
 
 // A page opened on top of the tab. The id tells apart two openings of the same page.
 type Opened = { id: number; route: Route };
@@ -58,16 +73,21 @@ export default function App() {
   const [user, setUser] = useState<ApiUser | null>(null);
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<Tab>('home');
+  // The page the tab shows, like Practice in Teams, or Notifications in Inbox.
+  const [tabPage, setTabPage] = useState<Route>(tabRoute('home'));
   const [stack, setStack] = useState<Opened[]>([]);
   const [unread, setUnread] = useState(0);
+  const [unreadMessages, setUnreadMessages] = useState(0);
   // How using a login link went, until you move on.
   const [linkNote, setLinkNote] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
 
   const goTo = useCallback((path: string) => {
     const route = routeFromPath(path);
     setLinkNote(null);
-    if (route.page === 'section' && isTab(route.section)) {
-      setTab(route.section);
+    const inTab = route.page === 'section' ? TAB_OF[route.section] : undefined;
+    if (inTab) {
+      setTab(inTab);
+      setTabPage(route);
       setStack([]);
     } else {
       setStack((prev) => [...prev, { id: nextId++, route }]);
@@ -82,6 +102,8 @@ export default function App() {
   // A tab opens as it was left, without the pages that were on top of it.
   const selectTab = (next: Tab) => {
     setLinkNote(null);
+    // Tapping the tab you're on goes back to where it opens.
+    if (next !== tab || !stack.length) setTabPage(tabRoute(next));
     setTab(next);
     setStack([]);
   };
@@ -130,6 +152,7 @@ export default function App() {
         logInWithLink(token);
         setStack([]);
         setTab('home');
+        setTabPage(tabRoute('home'));
       } else {
         openLink(url);
       }
@@ -141,7 +164,7 @@ export default function App() {
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       if (stack.length) back();
-      else if (user && tab !== 'home') setTab('home');
+      else if (user && tab !== 'home') selectTab('home');
       else return false;
       return true;
     });
@@ -150,15 +173,28 @@ export default function App() {
 
   // The calendar is only for coaches and people with their own calendar.
   useEffect(() => {
-    if (user && tab === 'schedule' && !hasSchedule(user)) setTab('home');
+    if (user && tab === 'schedule' && !hasSchedule(user)) selectTab('home');
   }, [user, tab]);
 
-  // The count on the Notifications tab, checked again as you move around, and when a notification comes in.
+  // The count on the Inbox tab: new notifications and messages, checked again as you move around, when a notification
+  // comes in, every half a minute, and when messages are read.
   const onUnreadChanged = useCallback((count: number) => setUnread(count), []);
-  const checkUnread = () => void api.notifications().then((res) => setUnread(res.unread), () => {});
+  const checkUnread = () => {
+    api.notifications().then((res) => setUnread(res.unread), () => {});
+    api.unreadMessages().then((res) => setUnreadMessages(res.unread), () => setUnreadMessages(0));
+  };
   useEffect(() => {
     if (user) checkUnread();
   }, [user?.id, tab, stack.length]);
+  useEffect(() => {
+    if (!user) return;
+    const timer = setInterval(checkUnread, 30000);
+    const stop = onMessagesRead(checkUnread);
+    return () => {
+      clearInterval(timer);
+      stop();
+    };
+  }, [user?.id]);
 
   // Notifications pushed to this phone, once someone's logged in; tapping one opens its page.
   useEffect(() => {
@@ -172,10 +208,14 @@ export default function App() {
     setUser(null);
     setStack([]);
     setTab('home');
+    setTabPage(tabRoute('home'));
   };
 
   const pageProps = { user, ready, setUser, goTo, redirect, unread, onUnreadChanged, onLogOut: logOut };
-  const tabs = TABS.filter((s) => s.key !== 'schedule' || (user && hasSchedule(user)));
+  const tabs = TABS.filter((s) => s.key !== 'schedule' || (user && hasSchedule(user))).map((s) =>
+    // Youth have no messages, so their Inbox is just Notifications.
+    s.key === 'inbox' && user && !canMessage(user) ? { ...s, label: 'Notifications' } : s,
+  );
   const top = stack[stack.length - 1];
 
   // Help and the legal pages, from Account or from logging in.
@@ -226,7 +266,7 @@ export default function App() {
       user ? tab : 'login',
       !top,
       <>
-        <Page route={{ page: 'section', section: user && tab !== 'nbaLive' ? tab : 'home' }} {...pageProps} />
+        <Page route={user ? tabPage : tabRoute('home')} {...pageProps} />
         {ready && (!user || tab === 'account') && footer}
       </>,
     );
@@ -262,14 +302,15 @@ export default function App() {
                   {tabs.map(({ key, label }) => {
                     const on = tab === key && !top;
                     const color = on ? t.accent : t.muted;
-                    const badge = key === 'notifications' && unread > 0;
+                    const count = unread + unreadMessages;
+                    const badge = key === 'inbox' && count > 0;
                     return (
                       <Pressable
                         key={key}
                         onPress={() => selectTab(key)}
                         style={{ flex: 1, alignItems: 'center', paddingTop: 8, paddingBottom: 6, gap: 2 }}
                         accessibilityRole="tab"
-                        accessibilityLabel={badge ? `${label}, ${unread} new` : label}
+                        accessibilityLabel={badge ? `${label}, ${count} new` : label}
                         accessibilityState={{ selected: on }}
                       >
                         <View>
@@ -289,7 +330,7 @@ export default function App() {
                                 justifyContent: 'center',
                               }}
                             >
-                              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{unread > 99 ? '99+' : unread}</Text>
+                              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
                             </View>
                           )}
                         </View>

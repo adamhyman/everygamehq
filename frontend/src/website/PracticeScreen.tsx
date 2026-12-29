@@ -54,7 +54,8 @@ const COMING_SOON: Partial<Record<Tab, string>> = {
   workouts: 'Saved lists of shooting, drills, and conditioning to do together, which coaches can give to their players.',
 };
 
-export function PracticeScreen({ user }: { user: ApiUser }) {
+// playerId: a player to open it on, as Home's cards do with /practice?player=<id>.
+export function PracticeScreen({ user, playerId: startPlayer = null }: { user: ApiUser; playerId?: number | null }) {
   const { t } = useTheme();
   const [data, setData] = useState<SyncData | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,8 +63,7 @@ export function PracticeScreen({ user }: { user: ApiUser }) {
   const [busy, setBusy] = useState(false);
   const [tabKey, setTab] = useState<Tab>('shooting');
   const [shootingPage, setShootingPage] = useState<ShootingPage>('record');
-  // Home's cards open Practice on one player with ?player=<id>.
-  const [playerId, setPlayerId] = useState<number | null>(() => Number(new URLSearchParams(window.location.search).get('player')) || null);
+  const [playerId, setPlayerId] = useState<number | null>(startPlayer);
   const [sportKey, setSportKey] = useState<Sport | null>(null);
   const [locationId, setLocationId] = useState<number | null>(null);
   const [shot, setShot] = useState<string | null>(null);

@@ -31,7 +31,9 @@ export default function Website() {
   // Links to notification settings, the Contact Center, and the app icon open the Account page.
   const view =
     route.page === 'section'
-      ? route.section
+      ? route.section === 'practice'
+        ? 'teams'
+        : route.section
       : route.page === 'notificationSettings' || route.page === 'contactCenter' || route.page === 'appIcon'
         ? 'account'
         : route.page === 'conversation' || route.page === 'teamChat' || route.page === 'newMessage'
@@ -166,7 +168,6 @@ export default function Website() {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 8 }}>
                   {navLink('home', 'Home')}
                   {navLink('teams', 'Teams')}
-                  {navLink('practice', 'Practice')}
                   {hasSchedule(user) && navLink('schedule', 'Calendar')}
                   {canMessage(user) && navLink('messages', unreadMessages ? `Messages (${unreadMessages})` : 'Messages')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}

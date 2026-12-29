@@ -31,7 +31,8 @@ export const SECTION_TITLES: Record<Section, string | null> = {
 };
 
 export type Route =
-  | { page: 'section'; section: Section }
+  // player: for Practice, a player to open it on.
+  | { page: 'section'; section: Section; player?: number | null }
   | { page: 'legal'; legal: LegalPage }
   // slug is '' for the list of articles.
   | { page: 'help'; slug: string }
@@ -108,6 +109,7 @@ export function routeFromPath(address: string): Route {
   if (path === '/players') return { page: 'section', section: 'account' };
   // Leagues you run moved to the top of Teams.
   if (path === '/leagues') return { page: 'section', section: 'teams' };
+  if (path === '/practice') return { page: 'section', section: 'practice', player: Number(queryValue(query, 'player')) || null };
   const section = (Object.keys(SECTION_PATHS) as Section[]).find((key) => SECTION_PATHS[key] === path);
   return { page: 'section', section: section ?? 'home' };
 }

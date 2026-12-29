@@ -1,5 +1,5 @@
 // The page for an address, the same on the website and in the app. Each shows it inside its own header and navigation.
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Platform } from 'react-native';
 
 import { type ApiUser } from './api';
 import { AccountScreen } from './AccountScreen';
@@ -19,11 +19,11 @@ import { OrganizationScreen } from './OrganizationScreen';
 import { StopMessagesScreen } from './Outreach';
 import { PersonScreen } from './PersonScreen';
 import { PhotosScreen } from './PhotosScreen';
-import { PracticeScreen } from './PracticeScreen';
 import { SECTION_PATHS, type Route } from './routes';
 import { hasSchedule, ScheduleScreen } from './ScheduleScreen';
+import { Inbox, TeamsAndPractice } from './Tabbed';
 import { TeamEventScreen } from './TeamSchedule';
-import { TeamScreen, TeamsScreen } from './TeamScreen';
+import { TeamScreen } from './TeamScreen';
 
 export function Page({
   route,
@@ -105,12 +105,17 @@ export function Page({
   if (route.page === 'contactCenter') return <AccountScreen key={user.id} {...account} startTab="contacts" />;
   const section = route.page === 'section' ? route.section : 'home';
   if (section === 'account') return <AccountScreen key={user.id} {...account} />;
+  // In the app, Messages and Notifications share the Inbox tab.
+  if ((section === 'messages' || section === 'notifications') && Platform.OS !== 'web')
+    return <Inbox key={user.id} user={user} goTo={goTo} start={section} unread={unread} onUnreadChanged={onUnreadChanged} />;
   if (section === 'messages') return <MessagesScreen key={user.id} user={user} goTo={goTo} />;
   if (section === 'notifications') return <NotificationsScreen key={user.id} user={user} onUnreadChanged={onUnreadChanged} />;
   if (section === 'photos') return <PhotosScreen key={user.id} user={user} />;
-  if (section === 'practice') return <PracticeScreen key={user.id} user={user} />;
+  if (section === 'teams' || section === 'practice') {
+    const player = route.page === 'section' ? (route.player ?? null) : null;
+    return <TeamsAndPractice key={`${user.id}-${section}-${player}`} user={user} goTo={goTo} start={section} player={player} />;
+  }
   if (section === 'schedule' && hasSchedule(user)) return <ScheduleScreen key={user.id} user={user} onUserChanged={setUser} goTo={goTo} />;
-  if (section === 'teams') return <TeamsScreen key={user.id} user={user} goTo={goTo} />;
   return (
     <HomeScreen
       key={user.id}

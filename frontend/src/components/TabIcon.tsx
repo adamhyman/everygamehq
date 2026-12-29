@@ -1,6 +1,6 @@
 import Svg, { Rect, Circle, Line, Path } from 'react-native-svg';
 
-export type Tab = 'home' | 'teams' | 'schedule' | 'notifications' | 'account' | 'nbaLive';
+export type Tab = 'home' | 'teams' | 'schedule' | 'inbox' | 'account' | 'nbaLive';
 
 export function TabIcon({ tab, color }: { tab: Tab; color: string }) {
   const stroke = { stroke: color, strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
@@ -30,7 +30,7 @@ export function TabIcon({ tab, color }: { tab: Tab; color: string }) {
           <Rect x={7} y={13} width={3} height={3} rx={0.5} fill={color} />
         </>
       )}
-      {tab === 'notifications' && (
+      {tab === 'inbox' && (
         <>
           <Path d="M6 16.5 V11 A6 6 0 0 1 18 11 V16.5 L19.5 18 H4.5 Z" {...stroke} />
           <Path d="M10 20.5 A2.2 2.2 0 0 0 14 20.5" {...stroke} />

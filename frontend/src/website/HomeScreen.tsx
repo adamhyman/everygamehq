@@ -24,11 +24,11 @@ function sectionsFor(user: ApiUser): { key: Section; label: string; about: strin
       about: [
         user.organizationsRun?.length ? 'The organizations and leagues you run.' : user.leaguesRun?.length && 'The leagues you run.',
         coach ? 'The teams you coach or play on, with their rosters.' : 'Your teams and your children\'s, with their coaches and rosters.',
+        'Record shooting practice, see how it changes over time, and see game stats.',
       ]
         .filter(Boolean)
         .join(' '),
     },
-    { key: 'practice', label: 'Practice', about: 'Record shooting practice, see how it changes over time, and see game stats.' },
     ...(hasSchedule(user)
       ? [
           {

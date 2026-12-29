@@ -286,7 +286,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         ],
       },
       { h: 'Hearing about new messages' },
-      { p: 'New messages show a number next to **Messages**. They\'re also sent to your phone if you have the app, and you get one email a day at 6:00 PM about conversations with new messages. To change that, go to **Account**, open **Notifications**, and find **Messages**.' },
+      { p: 'New messages show a number next to **Messages** (in the app, in **Inbox**). They\'re also sent to your phone if you have the app, and you get one email a day at 6:00 PM about conversations with new messages. To change that, go to **Account**, open **Notifications**, and find **Messages**.' },
     ],
   },
   {
@@ -498,7 +498,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
     summary: 'Where you answer requests and hear about changes.',
     for: EVERYONE,
     body: [
-      { p: 'The **Notifications** page lists things waiting for your answer, and news about what you asked for. The number next to **Notifications** at the top of the site shows how many are new.' },
+      { p: 'The **Notifications** page lists things waiting for your answer, and news about what you asked for. The number next to **Notifications** at the top of the site shows how many are new. In the app, notifications and messages are both in **Inbox**, whose number counts new ones of each.' },
       { p: 'Things you might answer there:' },
       {
         list: [
@@ -559,7 +559,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
           '**App** (in the phone app): the app icon.',
         ],
       },
-      { p: 'Settings for a team, organization, or league are on its own page, and a coach\'s hours, locations, and days off are on **Calendar**, under **Settings**. Stats and heat maps from games are on **Practice**, under **Game stats**.' },
+      { p: 'Settings for a team, organization, or league are on its own page, and a coach\'s hours, locations, and days off are on **Calendar**, under **Settings**. Stats and heat maps from games are on **Teams**, under **Practice** and then **Game stats**.' },
       { h: 'Log out' },
       { p: 'Choose **Log out** under **Login**, at the top of the website, or at the bottom of Account in the app. It logs you out on every phone and computer.' },
       { h: 'Deactivate or delete your account' },
