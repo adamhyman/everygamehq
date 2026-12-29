@@ -4,6 +4,8 @@ A team's chat is for the people who run the team (its coaches and manager), the 
 players, its adult players, and the admins of the organization it plays for, or whose league it's in. It's worked out
 from the team each time, so people come and go with the roster. Only adults are ever in conversations."""
 
+from collections import defaultdict
+
 from django.db.models import Q
 
 from accounts.coaching import coached_players
@@ -53,6 +55,34 @@ def team_people(team):
     for parent in adults(User.objects.filter(member_links__member__in=youth, member_links__deleted=False)).distinct():
         found.setdefault(parent, 'family')
     return found
+
+
+# The order a team chat's members are listed in, by role.
+ROLE_ORDER = ['coach', 'manager', 'admin', 'player', 'family']
+
+
+def team_labels(team):
+    """{user id: who they are on the team}, like "Head coach", "Player", or "Kim and Lee's parent or guardian", for
+    everyone in its chat. Someone who's more than one is all of them."""
+    labels = defaultdict(list)
+    for staff in team.staff.filter(user__is_active=True).select_related('user'):
+        labels[staff.user_id].append(staff.get_role_display())
+    for admin in team_admins(team):
+        if admin.pk not in labels:
+            labels[admin.pk].append('Organization admin')
+    players = User.objects.filter(team_memberships__team=team, team_memberships__left_at__isnull=True, is_active=True)
+    for player in players.filter(type=User.Type.ADULT):
+        labels[player.pk].append('Player')
+    children = defaultdict(list)
+    links = Link.objects.filter(
+        member__in=players.filter(type=User.Type.YOUTH), deleted=False, manager__is_active=True,
+    ).select_related('member').order_by('member__first_name')
+    for link in links:
+        children[link.manager_id].append(link.member.first_name or 'a player')
+    for parent, names in children.items():
+        whose = names[0] if len(names) == 1 else ', '.join(names[:-1]) + f' and {names[-1]}'
+        labels[parent].append(f"{whose}'s parent or guardian")
+    return {pk: ' · '.join(found) for pk, found in labels.items()}
 
 
 def chat_open(team):

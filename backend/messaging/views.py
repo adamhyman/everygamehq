@@ -18,7 +18,7 @@ from teams.models import Team
 from . import news
 from .members import (
     admin_team_chats, blocks, can_message, can_post, chat_open, families_of, guardians_of, in_team_chat, is_member,
-    my_team_chats, people_in, runs_chat, state_of, team_people,
+    my_team_chats, people_in, ROLE_ORDER, runs_chat, state_of, team_labels, team_people,
 )
 from .models import Block, Conversation, Member, Message, Report
 
@@ -89,9 +89,10 @@ def unread_count(user, conversation, state):
 def conversation_json(user, conversation, full=False):
     """A conversation as this person sees it. full adds who's in it, how far each has read, and what they can do."""
     state = conversation.members.filter(user=user).first()
-    people = people_in(conversation)
-    last = conversation.messages.select_related('sender').last()
     team = conversation.team
+    # A team's chat in the list needs nothing from its roster, which takes the longest to work out.
+    people = people_in(conversation) if full or not team else None
+    last = conversation.messages.select_related('sender').last()
     cant_post = can_post(user, conversation)
     data = {
         'id': conversation.id,
@@ -110,9 +111,18 @@ def conversation_json(user, conversation, full=False):
     }
     if full:
         read = dict(conversation.members.values_list('user_id', 'last_read'))
+        labels = team_labels(team) if team else {}
+
+        def order(person):
+            user_, role = person
+            return (ROLE_ORDER.index(role) if role in ROLE_ORDER else 0, user_.full_name.lower(), user_.pk)
+
         data['members'] = [
-            {'user': public_json(u), 'role': role, 'roleLabel': ROLE_LABELS.get(role), 'lastRead': read.get(u.pk, 0)}
-            for u, role in sorted(people.items(), key=lambda p: (p[0].full_name.lower(), p[0].pk))
+            {
+                'user': public_json(u), 'role': role, 'roleLabel': labels.get(u.pk) or ROLE_LABELS.get(role),
+                'lastRead': read.get(u.pk, 0),
+            }
+            for u, role in sorted(people.items(), key=order)
         ]
         data['runsChat'] = bool(team) and runs_chat(user, team)
         # Whoever is in a conversation with only one other person can block them.
@@ -120,6 +130,14 @@ def conversation_json(user, conversation, full=False):
             other = next((u for u in people if u != user), None)
             data['blocked'] = bool(other) and blocks(user, other)
     return data
+
+
+def team_chat_unread(user, team):
+    """How many messages are waiting for this person in a team's chat, for its page."""
+    conversation = Conversation.objects.filter(team=team).first()
+    if conversation is None:
+        return 0
+    return unread_count(user, conversation, conversation.members.filter(user=user).first())
 
 
 def find(request, conversation_id):

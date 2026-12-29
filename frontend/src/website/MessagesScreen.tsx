@@ -10,6 +10,7 @@ import {
   fullName,
   type ApiUser,
   type ChatMessage,
+  type ChatRole,
   type Conversation,
   type ConversationPage,
   type MessagePeople,
@@ -54,6 +55,27 @@ function when(ms: number) {
   if (date.toDateString() === now.toDateString()) return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   if (now.getTime() - ms < 6 * 24 * 60 * 60 * 1000) return date.toLocaleDateString(undefined, { weekday: 'short' });
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+// The headings a team chat's members are listed under, in the order the server sends them. Other conversations
+// have no roles, so one list.
+const ROLE_HEADINGS: Record<ChatRole, string> = {
+  coach: 'Coaches',
+  manager: 'Team manager',
+  admin: 'Organization admins',
+  player: 'Players',
+  family: 'Parents and guardians',
+};
+
+function groupByRole(members: NonNullable<Conversation['members']>) {
+  const groups: { heading: string | null; people: typeof members }[] = [];
+  for (const m of members) {
+    const heading = m.role ? ROLE_HEADINGS[m.role] : null;
+    const last = groups[groups.length - 1];
+    if (last && last.heading === heading) last.people.push(m);
+    else groups.push({ heading, people: [m] });
+  }
+  return groups;
 }
 
 const senderName = (m: ChatMessage) => (m.sender ? fullName(m.sender) : 'Former member');
@@ -404,11 +426,16 @@ export function ConversationScreen({
 
       {showMembers && (
         <Card>
-          {members.map((m) => (
-            <Text key={m.user.id} style={{ color: t.text, paddingVertical: 3 }}>
-              {m.user.id === user.id ? 'You' : fullName(m.user)}
-              {m.roleLabel ? <Text style={{ color: t.muted }}> · {m.roleLabel}</Text> : null}
-            </Text>
+          {groupByRole(members).map(({ heading, people }) => (
+            <View key={heading ?? 'all'} style={{ marginBottom: 8 }}>
+              {heading && <Text style={{ color: t.heading, fontWeight: '700', marginBottom: 2 }}>{heading}</Text>}
+              {people.map((m) => (
+                <Text key={m.user.id} style={{ color: t.text, paddingVertical: 3 }}>
+                  {m.user.id === user.id ? 'You' : fullName(m.user)}
+                  {m.roleLabel && m.role !== 'player' ? <Text style={{ color: t.muted }}> · {m.roleLabel}</Text> : null}
+                </Text>
+              ))}
+            </View>
           ))}
         </Card>
       )}

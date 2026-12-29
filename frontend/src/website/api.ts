@@ -927,8 +927,9 @@ export type TeamPage = {
   // Whether anyone with the link sees its public page, and how much of its schedule that shows.
   publicPage: boolean;
   publicSchedule: PublicSchedule;
-  // Whether you're in its chat.
+  // Whether you're in its chat, and how many of its messages are waiting for you.
   inChat: boolean;
+  chatUnread: number;
 };
 
 // How much of a team's schedule its public page shows: none, days and times, or where too.

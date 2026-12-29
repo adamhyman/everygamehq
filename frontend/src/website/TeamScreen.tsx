@@ -238,7 +238,11 @@ export function TeamScreen({
         <TeamHeading team={team} goTo={goTo} />
         {team.inChat && (
           <View style={{ flexDirection: 'row', marginTop: 12 }}>
-            <Button label="Team chat" kind="secondary" onPress={() => goTo(`/team/${team.id}/chat`)} />
+            <Button
+              label={team.chatUnread ? `Team chat (${team.chatUnread} new)` : 'Team chat'}
+              kind={team.chatUnread ? 'primary' : 'secondary'}
+              onPress={() => goTo(`/team/${team.id}/chat`)}
+            />
           </View>
         )}
         {hasSettings && (

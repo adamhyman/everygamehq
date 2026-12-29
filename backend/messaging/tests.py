@@ -7,9 +7,10 @@ from accounts import push
 from accounts.deletion import delete_account
 from accounts.models import Link, PendingDelivery, PushDevice, User
 from accounts.test_coaching import coach_team
+from leagues.models import League
 from organizations.models import Organization, OrganizationStaff
 from sync.models import next_version
-from teams.models import TeamMember
+from teams.models import Team, TeamMember, TeamStaff
 
 from .models import Conversation, Message, Report
 
@@ -72,7 +73,8 @@ class MessagingTests(TestCase):
         self.assertEqual(client_for(self.kim).get('/api/conversations/').status_code, 403)
         self.assertEqual(self.unread(self.kim), 0)
         members = [m['user']['firstName'] for m in self.chat(self.coach)['conversation']['members']]
-        self.assertEqual(members, ['Ash', 'Dan', 'Pat', 'Sam'])
+        # Coaches first, then players and families.
+        self.assertEqual(members, ['Pat', 'Ash', 'Dan', 'Sam'])
         self.chat(self.kim, expect=403)
 
     def test_someone_blocked_cant_start_or_send_one_to_one(self):
@@ -222,3 +224,42 @@ class MessagingTests(TestCase):
             [('Kim', ['Dan', 'Sam'])],
         )
         self.assertEqual(Conversation.objects.count(), 0)
+
+    def test_team_chat_members_say_who_they_are_on_the_team(self):
+        lee = User.objects.create_user(None, None, first_name='Lee', type=User.Type.YOUTH)
+        link(self.mom, lee)
+        TeamMember.objects.create(team=self.team, player=lee)
+        TeamStaff.objects.create(team=self.team, user=self.dad, role=TeamStaff.Role.ASSISTANT)
+        members = self.chat(self.ash)['conversation']['members']
+        self.assertEqual(
+            [(m['user']['firstName'], m['roleLabel']) for m in members],
+            [
+                ('Dan', "Assistant coach · Kim's parent or guardian"), ('Pat', 'Head coach'), ('Ash', 'Player'),
+                ('Sam', "Kim and Lee's parent or guardian"),
+            ],
+        )
+
+    def test_the_team_page_says_how_many_chat_messages_are_waiting(self):
+        team = client_for(self.mom).get(f'/api/teams/{self.team.id}/').data
+        self.assertEqual((team['inChat'], team['chatUnread']), (True, 0))
+        convo = self.chat(self.coach)['conversation']
+        self.say(self.coach, convo['id'], 'Practice at 5.')
+        self.assertEqual(client_for(self.mom).get(f'/api/teams/{self.team.id}/').data['chatUnread'], 1)
+        self.assertEqual(client_for(self.coach).get(f'/api/teams/{self.team.id}/').data['chatUnread'], 0)
+
+    def test_a_league_teams_chat_opens_when_its_teams_are_announced(self):
+        org = Organization.objects.create(name='Westside Hoops')
+        league = League.objects.create(organization=org, name='Westside Hoops', slug='westside')
+        admin = User.objects.create_user('ann@example.com', None, first_name='Ann', is_coach=True)
+        OrganizationStaff.objects.create(organization=org, user=admin, role=OrganizationStaff.Role.ADMIN)
+        team = Team.objects.create(name='Hawks', league=league)
+        TeamStaff.objects.create(team=team, user=self.stranger, role=TeamStaff.Role.HEAD_COACH)
+        TeamMember.objects.create(team=team, player=self.kim)
+        for user in (self.stranger, self.mom, admin):
+            self.assertEqual(client_for(user).get(f'/api/conversations/team/{team.id}/').status_code, 404)
+        self.assertNotIn('Hawks', [c['title'] for c in client_for(self.mom).get('/api/conversations/').data['conversations']])
+        team.announced_at = timezone.now()
+        team.save()
+        self.assertIn('Hawks', [c['title'] for c in client_for(self.mom).get('/api/conversations/').data['conversations']])
+        res = client_for(admin).get(f'/api/conversations/team/{team.id}/').data
+        self.assertTrue(res['conversation']['runsChat'])
