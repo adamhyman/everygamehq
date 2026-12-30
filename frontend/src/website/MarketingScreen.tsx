@@ -47,7 +47,20 @@ const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const ageOf = (text: string) => (/^\d{1,3}$/.test(text.trim()) ? Number(text.trim()) : undefined);
 
 // Who it goes to: how many people, and a list by player that opens.
-function Recipients({ audience, invite, from, via }: { audience: Audience | null; invite: boolean; from: string; via: MessageVia }) {
+function Recipients({
+  audience,
+  invite,
+  from,
+  via,
+  sender,
+}: {
+  audience: Audience | null;
+  invite: boolean;
+  from: string;
+  via: MessageVia;
+  // Who it's from, as "you" or the organization's name.
+  sender: string;
+}) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
   if (!audience) return <ActivityIndicator style={{ alignSelf: 'flex-start', marginBottom: 10 }} />;
@@ -72,7 +85,7 @@ function Recipients({ audience, invite, from, via }: { audience: Audience | null
       {!!notReached && (
         <Text style={{ color: t.muted, lineHeight: 20, marginTop: 4 }}>
           {via === 'message'
-            ? `${notReached} of ${recipients} won't be told about it: they don't have the app, turned off emails about messages, or muted their conversation with you. They'll see it next time they open EveryGameHQ.`
+            ? `${notReached} of ${recipients} won't be told about it: they don't have the app, turned off emails about messages, or muted their conversation with ${sender}. They'll see it next time they open EveryGameHQ.`
             : `${notReached} of ${recipients} won't get it: they turned off emails from coaches, or haven't verified an email address.`}
         </Text>
       )}
@@ -336,7 +349,7 @@ function Builder({
           )}
         </View>
       )}
-      <Recipients audience={audience} invite={!!invitingTo} from={from} via={via} />
+      <Recipients audience={audience} invite={!!invitingTo} from={from} via={via} sender={organization ? organization.name : 'you'} />
 
       {builder.canMessage && (
         <>
@@ -351,8 +364,10 @@ function Builder({
           />
           <Text style={{ color: t.muted, marginTop: -4, marginBottom: 12, lineHeight: 20 }}>
             {asMessage
-              ? "Each family gets it in their conversation with you in Messages, where they can reply. They're told it's waiting as they chose for messages, and that it went to other families too."
-              : "Each family gets it by email, with a link to reply to you in Messages."}
+              ? organization
+                ? `Each family gets it in their conversation with ${organization.name} in Messages, where they can reply. All of ${organization.name}'s admins see their replies and answer as ${organization.name}. They're told it's waiting as they chose for messages, and that it went to other families too.`
+                : "Each family gets it in their conversation with you in Messages, where they can reply. They're told it's waiting as they chose for messages, and that it went to other families too."
+              : 'Each family gets it by email, with a link to reply to you in Messages.'}
           </Text>
         </>
       )}

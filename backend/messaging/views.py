@@ -1,5 +1,6 @@
-"""Messages between adults: two people, groups, and team chats (models.py, members.py). Anyone can start a conversation
-with any adult, unless that person blocked them. Clients ask for new messages every few seconds while a conversation is
+"""Messages between adults: two people, groups, team chats, and organizations and someone (models.py, members.py).
+Anyone can start a conversation with any adult, unless that person blocked them; an organization only starts one by
+sending someone a message from the Marketing page (outreach), and its admins answer there as the organization. Clients ask for new messages every few seconds while a conversation is
 open (?after=), and for their conversations and unread count less often."""
 
 from datetime import datetime, timedelta
@@ -14,6 +15,7 @@ from rest_framework.response import Response
 
 from accounts.models import User, public_json
 from accounts.profiles import parse_id
+from organizations.models import Organization
 from moderation.alerts import message_reported, person_reported
 from moderation.models import MessagingBan
 from moderation.reasons import parse_reason
@@ -21,8 +23,9 @@ from teams.models import Team
 
 from . import news
 from .members import (
-    admin_team_chats, BANNED, banned, blocks, can_message, can_post, chat_open, families_of, guardians_of, in_team_chat, is_member,
-    my_team_chats, people_in, ROLE_ORDER, runs_chat, state_of, team_labels, team_people,
+    admin_team_chats, BANNED, banned, blocks, blocks_organization, can_message, can_post, chat_open, families_of,
+    for_organization, guardians_of, in_team_chat, is_member, my_team_chats, organization_conversation_ids, people_in,
+    ROLE_ORDER, runs_chat, state_of, team_labels, team_people,
 )
 from .models import Block, Conversation, Member, Message, PersonReport, Report
 from .polls import add_poll, poll_json
@@ -93,6 +96,7 @@ def message_json(message, viewer=None, reported=None):
         'createdAt': millis(message.created_at),
         'hasPoll': poll is not None,
         'marketing': marketing_json(message, viewer),
+        'organization': sent_for(message),
     }
     if viewer is not None:
         data['poll'] = poll_json(poll, viewer) if poll else None
@@ -103,13 +107,29 @@ def message_json(message, viewer=None, reported=None):
     return data
 
 
+def organization_ref(organization):
+    return {'id': organization.id, 'slug': organization.slug, 'name': organization.name}
+
+
+def sent_for(message):
+    """The organization a message was sent for, by one of its admins, in a conversation between it and someone; else
+    None."""
+    conversation = message.conversation
+    if conversation.kind != Conversation.Kind.ORGANIZATION or message.sender_id == conversation.person_id:
+        return None
+    return organization_ref(conversation.organization)
+
+
 def marketing_json(message, viewer):
     """For a message sent from the Marketing page: how many people it went to, the event it invites to, and for whoever
     got it, whether they've stopped its sender's Marketing messages since. None for any other message."""
     sent = message.coach_message
     if sent is None:
         return None
-    data = {'from': sent.from_name(), 'sentTo': sent.sent_to, 'event': sent.event.notice_json() if sent.event_id else None}
+    data = {
+        'from': sent.from_name(), 'organizationId': sent.organization_id, 'sentTo': sent.sent_to,
+        'event': sent.event.notice_json() if sent.event_id else None,
+    }
     if viewer is not None and viewer.pk != message.sender_id:
         data['stopped'] = sent.stopped_by(viewer)
     return data
@@ -117,6 +137,9 @@ def marketing_json(message, viewer):
 
 def unread_count(user, conversation, state):
     found = conversation.messages.exclude(sender=user).filter(removed_at__isnull=True)
+    if for_organization(user, conversation):
+        # What the organization's other admins sent isn't news to its admins.
+        found = found.filter(sender=conversation.person_id)
     if state:
         found = found.filter(pk__gt=state.last_read)
         if conversation.kind == Conversation.Kind.GROUP:
@@ -141,6 +164,9 @@ def conversation_json(user, conversation, full=False):
         'name': conversation.name,
         'team': {'id': team.id, 'name': team.name} if team else None,
         'player': public_json(conversation.player) if conversation.player_id and conversation.player else None,
+        'organization': organization_ref(conversation.organization) if conversation.organization_id else None,
+        # Whether they answer here as the organization, as one of its admins.
+        'asOrganization': for_organization(user, conversation),
         'coachesOnly': conversation.coaches_only,
         'muted': bool(state and state.muted),
         'unread': unread_count(user, conversation, state),
@@ -169,6 +195,9 @@ def conversation_json(user, conversation, full=False):
         if conversation.kind == Conversation.Kind.DIRECT:
             other = next((u for u in people if u != user), None)
             data['blocked'] = bool(other) and blocks(user, other)
+        # And whoever an organization messages can block it.
+        if conversation.kind == Conversation.Kind.ORGANIZATION and not data['asOrganization']:
+            data['blocked'] = blocks_organization(user, conversation.organization)
     return data
 
 
@@ -182,7 +211,7 @@ def team_chat_unread(user, team):
 
 def find(request, conversation_id):
     """(conversation, None) for one the user is in, or (None, an error response)."""
-    found = Conversation.objects.select_related('team__league', 'player').filter(pk=conversation_id).first()
+    found = Conversation.objects.select_related('team__league', 'player', 'organization', 'person').filter(pk=conversation_id).first()
     if found is None or not is_member(request.user, found):
         return None, error('No such conversation.', status.HTTP_404_NOT_FOUND)
     return found, None
@@ -233,14 +262,18 @@ def listed(user):
             Conversation.objects.get_or_create(kind=Conversation.Kind.TEAM, team=team)
     found = Conversation.objects.filter(
         Q(members__user=user, members__left_at__isnull=True, kind__in=[Conversation.Kind.DIRECT, Conversation.Kind.GROUP])
-        | Q(team__in=teams),
-    ).distinct().select_related('team__league', 'player')
+        | Q(team__in=teams)
+        | Q(pk__in=organization_conversation_ids(user)),
+    ).distinct().select_related('team__league', 'player', 'organization', 'person')
     found = [conversation_json(user, c) for c in found]
 
     def unanswered(c):
-        # Their own Marketing message, with nothing since: it doesn't move the conversation up their list.
+        # Their own Marketing message, or their organization's, with nothing since: it doesn't move the conversation
+        # up their list.
         last = c['lastMessage']
-        return bool(last and last['marketing'] and last['sender'] and last['sender']['id'] == user.pk)
+        if not (last and last['marketing']):
+            return False
+        return c['asOrganization'] or bool(last['sender'] and last['sender']['id'] == user.pk)
 
     # Ones with no messages yet after the rest: a team's chat nobody has posted in. Last of all, the ones waiting for
     # an answer to their Marketing message, newest first.
@@ -296,6 +329,11 @@ def direct(me, other):
         if made:
             Member.objects.bulk_create([Member(conversation=conversation, user=u) for u in (me, other)])
     return conversation
+
+
+def with_organization(organization, person):
+    """The conversation between an organization and someone, started the first time it messages them."""
+    return Conversation.objects.get_or_create(kind=Conversation.Kind.ORGANIZATION, organization=organization, person=person)[0]
 
 
 def group(me, people, name, player=None):
@@ -566,15 +604,25 @@ def report_person(request, conversation_id):
 
 
 def blocks_json(user):
-    found = Block.objects.filter(user=user).select_related('blocked')
-    return {'blocked': [public_json(b.blocked) for b in found if b.blocked.is_active]}
+    found = Block.objects.filter(user=user).select_related('blocked', 'organization')
+    return {
+        'blocked': [public_json(b.blocked) for b in found if b.blocked and b.blocked.is_active],
+        'organizations': [organization_ref(b.organization) for b in found if b.organization_id],
+    }
 
 
 @api_view(['GET', 'POST'])
 def blocked(request):
-    """GET: the people you blocked. POST {userId} blocks someone: they can't start conversations with you, add you to
-    groups, or message you one to one. You're both still in groups and team chats you share."""
+    """GET: the people and organizations you blocked. POST {userId} blocks someone: they can't start conversations
+    with you, add you to groups, or message you one to one. You're both still in groups and team chats you share. POST
+    {organizationId} blocks an organization: it can't message you anymore."""
     if request.method == 'POST':
+        if request.data.get('organizationId') is not None:
+            org = Organization.objects.filter(pk=parse_id(request.data.get('organizationId'))).first()
+            if org is None:
+                return error('No such organization.', status.HTTP_404_NOT_FOUND)
+            Block.objects.get_or_create(user=request.user, organization=org)
+            return Response(blocks_json(request.user))
         try:
             other = adult(request.data.get('userId'), request.user)
         except ValueError as e:
@@ -587,6 +635,13 @@ def blocked(request):
 def blocked_one(request, user_id):
     """Unblocks someone."""
     Block.objects.filter(user=request.user, blocked=user_id).delete()
+    return Response(blocks_json(request.user))
+
+
+@api_view(['DELETE'])
+def blocked_organization(request, organization_id):
+    """Lets an organization message you again."""
+    Block.objects.filter(user=request.user, organization=organization_id).delete()
     return Response(blocks_json(request.user))
 
 

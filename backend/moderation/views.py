@@ -13,6 +13,7 @@ from rest_framework.response import Response
 from accounts.models import PushDevice, public_json
 from gallery.models import AbuseReport, Media
 from messaging.models import Conversation, Message, PersonReport, Report
+from messaging.views import sent_for
 
 from .alerts import reviewed
 from .models import MessagingBan, StaffAction
@@ -92,11 +93,15 @@ def media_json(media):
 
 
 def conversation_json(conversation):
-    """Which conversation a message is in, for staff: a team's chat, a group, or two people, by who's in it."""
+    """Which conversation a message is in, for staff: a team's chat, a group, two people, by who's in it, or an
+    organization and someone."""
     from messaging.members import people_in
 
     if conversation.kind == Conversation.Kind.TEAM:
         title = f"{conversation.team.name}'s team chat"
+    elif conversation.kind == Conversation.Kind.ORGANIZATION:
+        person = conversation.person.full_name if conversation.person else 'someone no longer on EveryGameHQ'
+        title = f'{conversation.organization.name} and {person or "Someone"}'
     else:
         names = sorted(u.full_name or 'Someone' for u in people_in(conversation))
         title = conversation.name or ', '.join(names) or 'Nobody left'
@@ -109,6 +114,8 @@ def message_json(message, with_reports=True):
     data = {
         'id': message.id,
         'sender': person_json(message.sender),
+        # Sent for an organization, by sender, one of its admins.
+        'organization': sent_for(message),
         'text': message.text,
         'isPoll': hasattr(message, 'poll'),
         'removed': message.removed_at is not None,
@@ -175,7 +182,10 @@ def page():
     photos = sorted((media_json(m) for m in photos), key=lambda m: m['reports'][0]['createdAt'] if m['reports'] else 0)
     messages = (
         waiting_messages()
-        .select_related('sender', 'poll', 'conversation__team__league', 'conversation__player')
+        .select_related(
+            'sender', 'poll', 'conversation__team__league', 'conversation__player', 'conversation__organization',
+            'conversation__person',
+        )
         .prefetch_related('reports__reported_by')
     )
     messages = sorted((message_json(m) for m in messages), key=lambda m: m['reports'][0]['createdAt'] if m['reports'] else 0)
@@ -271,7 +281,9 @@ def message_context(request, message_id):
     found = Message.objects.select_related('sender').filter(pk=message_id).first()
     if found is None:
         return error('No such message.', status.HTTP_404_NOT_FOUND)
-    around = Message.objects.filter(conversation=found.conversation_id).select_related('sender', 'poll')
+    around = Message.objects.filter(conversation=found.conversation_id).select_related(
+        'sender', 'poll', 'conversation__organization',
+    )
     before = list(around.filter(pk__lt=found.pk).order_by('-id')[:CONTEXT])[::-1]
     after = list(around.filter(pk__gt=found.pk).order_by('id')[:CONTEXT])
     StaffAction.objects.create(staff=request.user, action=StaffAction.Action.VIEW_CONVERSATION, message=found, person=found.sender)

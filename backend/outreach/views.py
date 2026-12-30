@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
+from django.db.models import Q
 from django.http import HttpResponse, HttpResponseBadRequest
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
@@ -29,9 +30,9 @@ from accounts.models import Link, Notification, PushDevice, SentEmail, User, pub
 from accounts.notify import CATEGORY, OFF, email_choice, in_background, page, pushes_on, settings_note
 from accounts.profiles import parse_id
 from messaging import news
-from messaging.members import BANNED, banned
+from messaging.members import BANNED, banned, state_of
 from messaging.models import Block, Conversation, Member, Message
-from messaging.views import direct
+from messaging.views import direct, with_organization
 from organizations.models import Organization
 from scheduling.models import CoachEvent, EventSignup
 from scheduling.times import clock
@@ -173,11 +174,8 @@ def read_via(data, sender, organization):
     via = data.get('via') or VIA.EMAIL
     if via not in VIA.values:
         raise ValueError('Send it by email or as a message.')
-    if via == VIA.MESSAGE:
-        if organization:
-            raise ValueError('Organizations send by email for now. Send it as yourself to send it as a message.')
-        if banned(sender):
-            raise ValueError(BANNED)
+    if via == VIA.MESSAGE and banned(sender):
+        raise ValueError(BANNED)
     return via
 
 
@@ -202,7 +200,8 @@ def audience(sender, organization=None, event=None, filters=None, via=VIA.EMAIL)
         .values_list('user_id', flat=True)
     )
     if via == VIA.MESSAGE:
-        left_out |= set(Block.objects.filter(blocked=sender).values_list('user_id', flat=True))
+        blocked = {'organization': organization} if organization else {'blocked': sender}
+        left_out |= set(Block.objects.filter(**blocked).values_list('user_id', flat=True))
     if event:
         left_out |= set(
             MessageCopy.objects.filter(message__event=event, message__sent_at__isnull=False).values_list('user_id', flat=True)
@@ -241,14 +240,17 @@ def recipients(found):
     return sorted(people.values(), key=lambda row: row[0].full_name)
 
 
-def not_told(sender, people):
-    """How many of these people won't hear about a message from sender in Messages until they next open EveryGameHQ:
-    nothing goes to their phones, they turned off emails about messages, or they muted their conversation with
-    sender."""
+def not_told(sender, organization, people):
+    """How many of these people won't hear about a message from sender, or the organization, in Messages until they
+    next open EveryGameHQ: nothing goes to their phones, they turned off emails about messages, or they muted their
+    conversation with sender, or the organization."""
     ids = [p.pk for p in people]
     phones = set(PushDevice.objects.filter(user__in=ids).values_list('user_id', flat=True))
-    pairs = {Conversation.pair_of(sender, p) for p in people}
-    muted = set(Member.objects.filter(conversation__pair__in=pairs, user__in=ids, muted=True).values_list('user_id', flat=True))
+    if organization:
+        theirs = Q(conversation__organization=organization, conversation__kind=Conversation.Kind.ORGANIZATION)
+    else:
+        theirs = Q(conversation__pair__in={Conversation.pair_of(sender, p) for p in people})
+    muted = set(Member.objects.filter(theirs, user__in=ids, muted=True).values_list('user_id', flat=True))
 
     def told(person):
         if person.pk in muted:
@@ -276,7 +278,7 @@ def audience_json(sender, organization, event, filters, via):
         'noBirthDate': no_birth_date(sender, organization, event, filters),
         # How many of them won't get it by email (no verified email, or they turned off emails from coaches), or as a
         # message, won't be told about it.
-        'notReached': not_told(sender, everyone) if via == VIA.MESSAGE else sum(1 for p in everyone if not emailable(p)),
+        'notReached': not_told(sender, organization, everyone) if via == VIA.MESSAGE else sum(1 for p in everyone if not emailable(p)),
     }
 
 
@@ -322,7 +324,7 @@ def builder(request):
         'sentThisWeek': len(lately),
         'nextAt': round((lately[0].sent_at + LIMIT_PERIOD).timestamp() * 1000) if len(lately) >= WEEKLY_LIMIT else None,
         # Whether it can be sent as a message in Messages, not only by email.
-        'canMessage': organization is None and not banned(request.user),
+        'canMessage': not banned(request.user),
     })
 
 
@@ -439,15 +441,18 @@ def save(request, message):
 
 
 def send_as_messages(message, copies):
-    """Posts each person's copy in their conversation with whoever sent it, starting one if they have none. It doesn't
-    move those conversations up the sender's list until someone answers (messaging/views.py: listed)."""
-    sender = message.sender
+    """Posts each person's copy in their conversation with whoever sent it, or with the organization, starting one if
+    they have none. It doesn't move those conversations up the sender's list until someone answers
+    (messaging/views.py: listed)."""
+    sender, org = message.sender, message.organization
     for copy in copies:
-        conversation = direct(sender, copy.user)
+        conversation = with_organization(org, copy.user) if org else direct(sender, copy.user)
         posted = Message.objects.create(conversation=conversation, sender=sender, text=copy.text, coach_message=message)
         conversation.last_message_at = posted.created_at
         conversation.save(update_fields=['last_message_at'])
-        Member.objects.filter(conversation=conversation, user=sender).update(last_read=posted.pk)
+        state = state_of(sender, conversation)
+        state.last_read = posted.pk
+        state.save(update_fields=['last_read'])
         transaction.on_commit(lambda posted=posted: news.tell(posted))
 
 

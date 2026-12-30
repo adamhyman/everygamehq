@@ -8,6 +8,7 @@ import {
   api,
   ApiError,
   fullName,
+  organizationPath,
   type ApiUser,
   type ChatMessage,
   type ChatRole,
@@ -84,6 +85,11 @@ function groupByRole(members: NonNullable<Conversation['members']>) {
 }
 
 const senderName = (m: ChatMessage) => (m.sender ? fullName(m.sender) : 'Former member');
+
+// Who a message is from, as this person sees it: an organization's messages, to whoever it's with, are from the
+// organization, with which of its admins wrote it.
+const fromName = (m: ChatMessage, convo: Conversation) =>
+  m.organization && !convo.asOrganization ? `${m.organization.name} · ${senderName(m)}` : senderName(m);
 
 // The event a Marketing invite is for, under its note, with a link to its page where people sign up.
 function EventInvite({ event, mine, spaced, goTo }: { event: CoachEventNotice; mine: boolean; spaced: boolean; goTo: (path: string) => void }) {
@@ -170,7 +176,7 @@ export function MessagesScreen({ user, goTo }: { user: ApiUser; goTo: (path: str
                 ? 'Message removed'
                 : last.hidden
                   ? 'Message hidden while EveryGameHQ looks into a report'
-                  : `${last.sender?.id === user.id ? 'You' : last.sender?.firstName || 'Former member'}: ${last.hasPoll ? 'Poll: ' : ''}${last.text || (last.marketing?.event ? `Invite to ${last.marketing.event.title}` : '')}`;
+                  : `${last.sender?.id === user.id ? 'You' : last.organization && !c.asOrganization ? last.organization.name : last.sender?.firstName || 'Former member'}: ${last.hasPoll ? 'Poll: ' : ''}${last.text || (last.marketing?.event ? `Invite to ${last.marketing.event.title}` : '')}`;
             return (
               <Pressable
                 key={c.id}
@@ -264,13 +270,15 @@ export function ConversationScreen({
   // Stops this coach's Marketing messages, which only they send to many families at once; they can still message you.
   const stopMarketing = async (m: ChatMessage) => {
     if (!m.sender || !m.marketing) return;
+    const { organizationId } = m.marketing;
     const coachId = m.sender.id;
+    // An organization's, from any of its admins, or the coach's own.
+    const same = (x: ChatMessage) =>
+      !!x.marketing && (organizationId ? x.marketing.organizationId === organizationId : !x.marketing.organizationId && x.sender?.id === coachId);
     setNote(null);
     try {
-      await api.blockSender({ coachId });
-      setMessages((all) =>
-        all.map((x) => (x.marketing && x.sender?.id === coachId ? { ...x, marketing: { ...x.marketing, stopped: true } } : x)),
-      );
+      await api.blockSender(organizationId ? { organizationId } : { coachId });
+      setMessages((all) => all.map((x) => (x.marketing && same(x) ? { ...x, marketing: { ...x.marketing, stopped: true } } : x)));
       setNote({
         text: `You won't get messages like this from ${m.marketing.from} anymore. They can still message you themselves. To start them again, go to the Contact Center on your Account page.`,
         kind: 'success',
@@ -404,6 +412,22 @@ export function ConversationScreen({
     }
   };
 
+  // Whoever an organization messages can block it.
+  const organization = convo.kind === 'organization' && !convo.asOrganization ? convo.organization : null;
+  const blockOrganization = async () => {
+    if (!organization) return;
+    if (convo.blocked) {
+      await api.unblockOrganization(organization.id).catch(() => {});
+      setConvo({ ...convo, blocked: false });
+      setNote({ text: `${organization.name} can message you again.`, kind: 'success' });
+      return;
+    }
+    if (!(await confirm(`Block ${organization.name}? It won't be able to message you. It won't be told.`, 'Block'))) return;
+    await api.blockOrganization(organization.id).catch(() => {});
+    setConvo({ ...convo, blocked: true });
+    setNote({ text: `${organization.name} is blocked.`, kind: 'success' });
+  };
+
   const block = async () => {
     if (!other) return;
     const name = fullName(other);
@@ -424,7 +448,11 @@ export function ConversationScreen({
       ? `Team chat · ${members.length} people${convo.coachesOnly ? ' · Only coaches post' : ''}`
       : convo.kind === 'group'
         ? `${members.length} people`
-        : null;
+        : convo.kind === 'organization' && convo.organization
+          ? convo.asOrganization
+            ? `For ${convo.organization.name}: all its admins see this and answer as ${convo.organization.name}`
+            : `Any of ${convo.organization.name}'s admins can answer`
+          : null;
 
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 12 }}>
@@ -465,6 +493,8 @@ export function ConversationScreen({
         {convo.kind === 'group' && <Button label="Rename" kind="secondary" onPress={() => setRenaming(convo.name)} />}
         {convo.kind === 'group' && <Button label="Leave" kind="secondary" onPress={leave} />}
         {other && <Button label={convo.blocked ? 'Unblock' : 'Block'} kind="secondary" onPress={block} />}
+        {organization && <Button label="Organization page" kind="secondary" onPress={() => goTo(organizationPath(organization))} />}
+        {organization && <Button label={convo.blocked ? 'Unblock' : 'Block'} kind="secondary" onPress={blockOrganization} />}
         {other && <Button label="Report" kind="secondary" onPress={() => setReportingPerson(true)} />}
       </View>
 
@@ -559,21 +589,23 @@ export function ConversationScreen({
           </Text>
         )}
         {messages.map((m, i) => {
-          const mine = m.sender?.id === user.id && !!m.sender;
+          const own = m.sender?.id === user.id && !!m.sender;
+          // Yours, or for an organization's admins, sent for it by any of them.
+          const mine = own || (convo.asOrganization && !!m.organization);
           const before = messages[i - 1];
           // A name over the first of someone's messages in a row.
-          const named = showNames && !mine && (!before || before.sender?.id !== m.sender?.id || before.removed);
+          const named = showNames && !own && (!before || before.sender?.id !== m.sender?.id || before.removed);
           // A message you reported is only shown if you choose to.
           const concealed = !!m.youReported && !m.removed && !m.hidden && !shownAnyway.includes(m.id);
-          const canRemove = !m.removed && (mine || !!convo.runsChat);
+          const canRemove = !m.removed && (own || !!convo.runsChat);
           const canReport = !m.removed && !m.hidden && !mine && !m.youReported;
           const open = selected === m.id && (canRemove || canReport);
-          const role = m.sender ? roleOf.get(m.sender.id) : null;
+          const role = m.sender && !m.organization ? roleOf.get(m.sender.id) : null;
           return (
             <View key={m.id} style={{ alignItems: mine ? 'flex-end' : 'flex-start' }}>
               {named && (
-                <Text style={{ color: t.mutedStrong, fontSize: 12, marginBottom: 2, marginLeft: 4 }}>
-                  {senderName(m)}
+                <Text style={{ color: t.mutedStrong, fontSize: 12, marginBottom: 2, marginHorizontal: 4 }}>
+                  {fromName(m, convo)}
                   {role ? ` · ${role}` : ''}
                 </Text>
               )}
@@ -653,7 +685,7 @@ export function ConversationScreen({
               {reporting === m.id && (
                 <View style={{ marginTop: 6, width: '100%', alignItems: mine ? 'flex-end' : 'flex-start' }}>
                   <ReportForm
-                    what={`this message from ${senderName(m)}`}
+                    what={`this message from ${fromName(m, convo)}`}
                     note="You won't see it unless you choose to, and once two people report it, nobody will while EveryGameHQ looks into it."
                     onReport={(reason, details) => report(m, reason, details)}
                     onCancel={() => setReporting(null)}

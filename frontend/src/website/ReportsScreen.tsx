@@ -186,6 +186,7 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
             <View style={{ gap: 10 }}>
               <Text style={{ color: t.mutedStrong }}>
                 In {m.conversation.title} · sent {when(m.createdAt)} by <Person person={m.sender} />
+                {m.organization ? ` for ${m.organization.name}` : ''}
                 {m.hidden && ' · hidden from everyone'}
                 {m.removed && ' · removed'}
               </Text>

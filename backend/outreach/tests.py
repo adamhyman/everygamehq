@@ -281,7 +281,7 @@ class SentAsMessagesTests(TestCase):
         self.assertNotIn('camp sign-ups', email.body)
         # In the conversation, it says it went to families, and whether Sam stopped them.
         shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages'][-1]
-        self.assertEqual(shown['marketing'], {'from': 'Pat Lee', 'sentTo': 3, 'event': None, 'stopped': False})
+        self.assertEqual(shown['marketing'], {'from': 'Pat Lee', 'organizationId': None, 'sentTo': 3, 'event': None, 'stopped': False})
         client_for(self.mom).post('/api/outreach/blocked/', {'coachId': self.coach.id}, format='json')
         shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages'][-1]
         self.assertTrue(shown['marketing']['stopped'])
@@ -333,17 +333,110 @@ class SentAsMessagesTests(TestCase):
         Member.objects.filter(conversation=self.conversation_with(self.mom), user=self.mom).update(muted=True)
         self.assertEqual(audience()['notReached'], 1)
 
-    def test_only_coaches_who_can_message_send_as_messages(self):
-        club = Organization.objects.create(name='Westside Hoops')
-        OrganizationStaff.objects.create(organization=club, user=self.coach, role='admin')
-        self.assertIn('Organizations send by email', self.send(expect=400, organizationId=club.id, subject='Hi', text='Hi')['error'])
-        self.assertFalse(client_for(self.coach).get('/api/outreach/builder/', {'organizationId': club.id}).data['canMessage'])
+    def test_only_who_can_message_send_as_messages(self):
         self.assertTrue(client_for(self.coach).get('/api/outreach/builder/').data['canMessage'])
         MessagingBan.objects.create(user=self.coach)
         self.assertIn('stopped you from sending messages', self.send(expect=400, text='Hi')['error'])
         self.assertFalse(client_for(self.coach).get('/api/outreach/builder/').data['canMessage'])
         # Email still works.
         self.send(via='email', subject='Hi', text='Hi')
+
+@override_settings(WEB_APP_URL='https://web.example.com')
+class OrganizationConversationsTests(TestCase):
+    """An organization's Marketing messages sent in Messages: one conversation per person, shared by its admins."""
+
+    def setUp(self):
+        self.club = Organization.objects.create(name='Westside Hoops')
+        self.jo = User.objects.create_user('jo@example.com', None, first_name='Jo', last_name='Park')
+        self.lou = User.objects.create_user(
+            'lou@example.com', None, first_name='Lou', email_verified=True, notification_settings={'email': {'messages': 'now'}},
+        )
+        for admin in (self.jo, self.lou):
+            OrganizationStaff.objects.create(organization=self.club, user=admin, role='admin')
+        self.mom = User.objects.create_user(
+            'sam@example.com', None, first_name='Sam', is_parent=True, email_verified=True,
+            notification_settings={'email': {'messages': 'now'}},
+        )
+        self.dad = User.objects.create_user('dan@example.com', None, first_name='Dan', is_parent=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH)
+        link(self.mom, self.kim)
+        link(self.dad, self.kim)
+        team = Team.objects.create(name='Westside 12U', organization=self.club)
+        TeamMember.objects.create(team=team, player=self.kim)
+
+    def send(self, user=None, expect=201, **data):
+        with self.captureOnCommitCallbacks(execute=True):
+            res = client_for(user or self.jo).post(
+                '/api/outreach/messages/', {'via': 'message', 'organizationId': self.club.id, **data}, format='json',
+            )
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def conversation_with(self, person):
+        return Conversation.objects.get(kind='organization', organization=self.club, person=person)
+
+    def post(self, user, conversation, text):
+        with self.captureOnCommitCallbacks(execute=True):
+            return client_for(user).post(f'/api/conversations/{conversation.id}/messages/', {'text': text}, format='json')
+
+    def listed(self, user):
+        return [c for c in client_for(user).get('/api/conversations/').data['conversations'] if c['kind'] == 'organization']
+
+    def test_its_admins_share_each_conversation_and_answer_as_the_organization(self):
+        self.assertTrue(client_for(self.jo).get('/api/outreach/builder/', {'organizationId': self.club.id}).data['canMessage'])
+        self.send(text='Hi {first name}, tryouts are Saturday.')
+        conversation = self.conversation_with(self.mom)
+        self.assertEqual(conversation.messages.get().sender, self.jo)
+        # Sam sees it from the organization.
+        [theirs] = self.listed(self.mom)
+        self.assertEqual((theirs['title'], theirs['asOrganization'], theirs['unread']), ('Westside Hoops', False, 1))
+        self.assertEqual(theirs['lastMessage']['organization']['name'], 'Westside Hoops')
+        self.assertEqual(theirs['lastMessage']['marketing']['organizationId'], self.club.id)
+        [email] = mail.outbox
+        self.assertEqual((email.to, email.subject), (['sam@example.com'], 'Westside Hoops sent you a message on EveryGameHQ'))
+        # Lou, the other admin, has both conversations, by who they're with, with nothing new: Jo sent them.
+        self.assertEqual(sorted((c['title'], c['asOrganization'], c['unread']) for c in self.listed(self.lou)), [('Dan', True, 0), ('Sam', True, 0)])
+        # Sam answers: both admins hear about it.
+        mail.outbox.clear()
+        self.post(self.mom, conversation, 'We will be there!')
+        self.assertEqual([(e.to, e.subject) for e in mail.outbox], [(['lou@example.com'], 'Sam posted to Westside Hoops')])
+        self.assertEqual([c['title'] for c in self.listed(self.lou)], ['Sam', 'Dan'])
+        self.assertEqual(self.listed(self.lou)[0]['unread'], 1)
+        # Lou answers for the organization. Jo isn't told, Sam is.
+        mail.outbox.clear()
+        self.assertEqual(self.post(self.lou, conversation, 'Great, see you.').status_code, 201)
+        self.assertEqual([(e.to, e.subject) for e in mail.outbox], [(['sam@example.com'], 'Westside Hoops sent you a message')])
+        shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages']
+        self.assertEqual([(m['sender']['firstName'], bool(m['organization'])) for m in shown], [('Jo', True), ('Sam', False), ('Lou', True)])
+        # Someone who stops being an admin stops seeing them.
+        OrganizationStaff.objects.filter(user=self.jo).delete()
+        self.assertEqual(client_for(self.jo).get(f'/api/conversations/{conversation.id}/').status_code, 404)
+        self.assertEqual(self.listed(self.jo), [])
+
+    def test_people_block_an_organization(self):
+        self.send(text='Tryouts are Saturday.')
+        conversation = self.conversation_with(self.mom)
+        sam = client_for(self.mom)
+        res = sam.post('/api/message-blocks/', {'organizationId': self.club.id}, format='json')
+        self.assertEqual(res.data['organizations'][0]['name'], 'Westside Hoops')
+        self.assertTrue(sam.get(f'/api/conversations/{conversation.id}/').data['conversation']['blocked'])
+        res = self.post(self.lou, conversation, 'Hello?')
+        self.assertEqual((res.status_code, res.data['error']), (403, "Sam blocked Westside Hoops, so it can't message them."))
+        audience = client_for(self.jo).post('/api/outreach/audience/', {'organizationId': self.club.id, 'via': 'message'}, format='json')
+        self.assertEqual(audience.data['players'][0]['to'], ['Dan'])
+        # Sam can still write to it, and unblock it.
+        self.assertEqual(self.post(self.mom, conversation, 'Sorry, wrong button').status_code, 201)
+        self.assertEqual(sam.delete(f'/api/message-blocks/organization/{self.club.id}/').data['organizations'], [])
+        self.assertEqual(self.post(self.lou, conversation, 'No problem').status_code, 201)
+
+    def test_staff_see_which_admin_wrote_for_the_organization(self):
+        from moderation.views import conversation_json, message_json
+
+        self.send(text='Tryouts are Saturday.')
+        message = self.conversation_with(self.mom).messages.get()
+        found = message_json(message)
+        self.assertEqual((found['sender']['firstName'], found['organization']['name']), ('Jo', 'Westside Hoops'))
+        self.assertEqual(conversation_json(message.conversation)['title'], 'Westside Hoops and Sam')
 
 def years_ago(years):
     today = timezone.localdate()

@@ -2,7 +2,9 @@
 
 A team's chat is for the people who run the team (its coaches and manager), the parents and guardians of its youth
 players, its adult players, the admins of the organization it plays for, or whose league it's in, and that league's own admins. It's worked out
-from the team each time, so people come and go with the roster. Only adults are ever in conversations."""
+from the team each time, so people come and go with the roster. A conversation between an organization and someone is
+for that person and all of the organization's admins, also worked out each time. Only adults are ever in
+conversations."""
 
 from collections import defaultdict
 
@@ -133,12 +135,36 @@ def admin_team_chats(user):
     ).distinct()
 
 
+def organization_admins(organization):
+    """Who answers for an organization in its conversations: its admins."""
+    return adults(User.objects.filter(
+        organization_staff__organization=organization, organization_staff__role=OrganizationStaff.Role.ADMIN,
+    )).distinct()
+
+
+def for_organization(user, conversation):
+    """Whether this person is on the organization's side of a conversation between an organization and someone: one
+    of its admins, answering for it."""
+    return conversation.kind == Conversation.Kind.ORGANIZATION and conversation.person_id != user.pk
+
+
+def organization_conversation_ids(user):
+    """The ids of the conversations between an organization and someone this person is in: as that person, or as one
+    of the organization's admins."""
+    found = Conversation.objects.filter(kind=Conversation.Kind.ORGANIZATION)
+    orgs = OrganizationStaff.objects.filter(user=user, role=OrganizationStaff.Role.ADMIN).values('organization')
+    # Asked separately: SQLite can't plan the two together.
+    return {*found.filter(person=user).values_list('pk', flat=True), *found.filter(organization__in=orgs).values_list('pk', flat=True)}
+
+
 def is_member(user, conversation):
     """Whether this person is in the conversation now."""
     if not can_message(user):
         return False
     if conversation.kind == Conversation.Kind.TEAM:
         return in_team_chat(user, conversation.team)
+    if conversation.kind == Conversation.Kind.ORGANIZATION:
+        return conversation.person_id == user.pk or conversation.organization.is_admin(user)
     return conversation.members.filter(user=user, left_at__isnull=True).exists()
 
 
@@ -146,6 +172,12 @@ def people_in(conversation):
     """{user: role or None} for everyone in it now, active adults only."""
     if conversation.kind == Conversation.Kind.TEAM:
         return team_people(conversation.team) if chat_open(conversation.team) else {}
+    if conversation.kind == Conversation.Kind.ORGANIZATION:
+        found = {admin: 'admin' for admin in organization_admins(conversation.organization)}
+        person = conversation.person
+        if person and person.is_active:
+            found[person] = None
+        return found
     rows = conversation.members.filter(left_at__isnull=True, user__is_active=True).select_related('user')
     return {m.user: None for m in rows}
 
@@ -171,6 +203,13 @@ def can_post(user, conversation):
         if conversation.coaches_only and not runs_chat(user, team):
             return f"Only {team.name}'s coaches can post in its chat right now."
         return None
+    if conversation.kind == Conversation.Kind.ORGANIZATION:
+        person = conversation.person
+        if person is None or not person.is_active:
+            return 'This person is no longer on EveryGameHQ.'
+        if user != person and blocks_organization(person, conversation.organization):
+            return f"{person.full_name or 'This person'} blocked {conversation.organization.name}, so it can't message them."
+        return None
     if conversation.kind == Conversation.Kind.DIRECT:
         other = conversation.members.exclude(user=user).select_related('user').first()
         if other is None or not other.user.is_active:
@@ -183,6 +222,11 @@ def can_post(user, conversation):
 def blocks(user, other):
     """Whether user blocked other."""
     return user.message_blocks.filter(blocked=other).exists()
+
+
+def blocks_organization(user, organization):
+    """Whether user blocked the organization from messaging them."""
+    return user.message_blocks.filter(organization=organization).exists()
 
 
 def families_of(user):
@@ -201,7 +245,7 @@ def guardians_of(youth):
 
 
 def state_of(user, conversation):
-    """Their Member row, made for a team's chat the first time they need one."""
-    if conversation.kind == Conversation.Kind.TEAM:
+    """Their Member row, made for a team's chat, or a conversation with an organization, the first time they need one."""
+    if conversation.kind in (Conversation.Kind.TEAM, Conversation.Kind.ORGANIZATION):
         return Member.objects.get_or_create(conversation=conversation, user=user)[0]
     return conversation.members.filter(user=user).first()

@@ -1,7 +1,8 @@
 """Conversations between adults: coaches, parents and guardians, and adult players. Youth are never in them; their
 parents and guardians get everything. A conversation is between two people, a group whose members are saved when it's
-started (like a coach messaging all of a child's parents and guardians), or a team's chat, whose members are worked out
-from its roster each time (members.py)."""
+started (like a coach messaging all of a child's parents and guardians), a team's chat, whose members are worked out
+from its roster each time (members.py), or an organization and one person, which all of the organization's admins
+share and answer in as the organization, started when it sends them a message from the Marketing page."""
 
 from django.conf import settings
 from django.db import models
@@ -12,10 +13,16 @@ class Conversation(models.Model):
         DIRECT = 'direct', 'Two people'
         GROUP = 'group', 'Group'
         TEAM = 'team', 'Team chat'
+        ORGANIZATION = 'organization', 'An organization and someone'
 
-    kind = models.CharField(max_length=10, choices=Kind.choices)
+    kind = models.CharField(max_length=20, choices=Kind.choices)
     # For a team's chat.
     team = models.OneToOneField('teams.Team', on_delete=models.CASCADE, null=True, blank=True, related_name='chat')
+    # For an organization and someone: the organization, whose admins answer for it, and who it's with.
+    organization = models.ForeignKey(
+        'organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='conversations',
+    )
+    person = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     # For a group started as all of this player's parents and guardians: its name, unless it's given another.
     player = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     # A group's name, if its members gave it one.
@@ -35,11 +42,17 @@ class Conversation(models.Model):
                 condition=models.Q(kind='team', team__isnull=False) | (~models.Q(kind='team') & models.Q(team__isnull=True)),
                 name='team_chats_have_a_team',
             ),
+            models.UniqueConstraint(
+                fields=['organization', 'person'], condition=models.Q(kind='organization'),
+                name='one_conversation_per_organization_and_person',
+            ),
         ]
 
     def __str__(self):
         if self.team_id:
             return f'Team chat of {self.team}'
+        if self.organization_id:
+            return f'{self.organization} and {self.person}'
         return self.name or f'{self.get_kind_display()} {self.pk}'
 
     @staticmethod
@@ -141,18 +154,26 @@ class PollVote(models.Model):
 
 
 class Block(models.Model):
-    """Someone who can't start conversations with this person, add them to groups, or message them one to one."""
+    """Someone who can't start conversations with this person, add them to groups, or message them one to one; or an
+    organization that can't message them anymore."""
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='message_blocks')
-    blocked = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    blocked = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created_at', '-id']
-        constraints = [models.UniqueConstraint(fields=['user', 'blocked'], name='block_someone_once')]
+        constraints = [
+            models.UniqueConstraint(fields=['user', 'blocked'], name='block_someone_once'),
+            models.UniqueConstraint(fields=['user', 'organization'], name='message_block_an_organization_once'),
+            models.CheckConstraint(
+                condition=models.Q(blocked__isnull=True) ^ models.Q(organization__isnull=True), name='blocks_someone_or_an_organization',
+            ),
+        ]
 
     def __str__(self):
-        return f'{self.user} blocks {self.blocked}'
+        return f'{self.user} blocks {self.blocked or self.organization}'
 
 
 class Report(models.Model):

@@ -588,6 +588,8 @@ export type StaffReport = { id: number; reportedBy: StaffPerson; reason: ReportR
 export type StaffMessage = {
   id: number;
   sender: StaffPerson | null;
+  // Sent for an organization, by sender, one of its admins.
+  organization: OrganizationRef | null;
   text: string;
   isPoll: boolean;
   removed: boolean;
@@ -699,7 +701,10 @@ export type StaffAccountPage = {
 
 // Conversations between adults (backend/messaging): two people, a group, or a team's chat, whose members come from its
 // roster. Youth are never in them.
-export type ConversationKind = 'direct' | 'group' | 'team';
+export type ConversationKind = 'direct' | 'group' | 'team' | 'organization';
+
+// The people, and organizations, you blocked in Messages.
+export type MessageBlocks = { blocked: ApiUser[]; organizations: OrganizationRef[] };
 
 // sender is null once their account is turned off or deleted. A removed message's text is empty.
 export type ChatMessage = {
@@ -718,7 +723,9 @@ export type ChatMessage = {
   poll?: ChatPoll | null;
   // Sent from the Marketing page to many families, each in their own conversation: who it's from, how many got it,
   // the event it invites to, and for whoever got it, whether they've stopped that coach's Marketing messages.
-  marketing: { from: string; sentTo: number; event: CoachEventNotice | null; stopped?: boolean } | null;
+  marketing: { from: string; organizationId: number | null; sentTo: number; event: CoachEventNotice | null; stopped?: boolean } | null;
+  // Sent for an organization, by sender, one of its admins, in a conversation between it and someone.
+  organization: OrganizationRef | null;
 };
 
 // A question in a team's chat with one answer for each player on the team, given by the player or, for a youth, any of
@@ -745,6 +752,10 @@ export type Conversation = {
   name: string;
   team: { id: number; name: string } | null;
   player: ApiUser | null;
+  // For an organization and someone: the organization. asOrganization: whether you answer here for it, as one of its
+  // admins, who all share the conversation.
+  organization: OrganizationRef | null;
+  asOrganization: boolean;
   coachesOnly: boolean;
   muted: boolean;
   unread: number;
@@ -754,7 +765,8 @@ export type Conversation = {
   // Why you can't post, when you can't.
   cantPost: string | null;
   // Only when it's opened: who's in it and the newest message each has seen, whether you choose who posts in a
-  // team's chat and can remove anyone's message there, and for two people, whether you blocked the other.
+  // team's chat and can remove anyone's message there, and for two people, whether you blocked the other (or for an
+  // organization and you, whether you blocked the organization).
   members?: { user: ApiUser; role: ChatRole | null; roleLabel: string | null; lastRead: number }[];
   runsChat?: boolean;
   blocked?: boolean;
@@ -1966,9 +1978,12 @@ export const api = {
   reportPerson: (conversationId: number, reason: ReportReason, details: string) =>
     call<{ detail: string }>(`/api/conversations/${conversationId}/report/`, { reason, details }),
   reportChatMessage: (id: number, reason: ReportReason, details: string) => call<ChatMessage>(`/api/messages/${id}/report/`, { reason, details }),
-  messageBlocks: () => call<{ blocked: ApiUser[] }>('/api/message-blocks/'),
-  blockMessages: (userId: number) => call<{ blocked: ApiUser[] }>('/api/message-blocks/', { userId }),
-  unblockMessages: (userId: number) => call<{ blocked: ApiUser[] }>(`/api/message-blocks/${userId}/`, undefined, 'DELETE'),
+  messageBlocks: () => call<MessageBlocks>('/api/message-blocks/'),
+  blockMessages: (userId: number) => call<MessageBlocks>('/api/message-blocks/', { userId }),
+  unblockMessages: (userId: number) => call<MessageBlocks>(`/api/message-blocks/${userId}/`, undefined, 'DELETE'),
+  blockOrganization: (organizationId: number) => call<MessageBlocks>('/api/message-blocks/', { organizationId }),
+  unblockOrganization: (organizationId: number) =>
+    call<MessageBlocks>(`/api/message-blocks/organization/${organizationId}/`, undefined, 'DELETE'),
   requestGuardian: (username: string, relationship: Relationship) =>
     call<GuardianRequest>('/api/guardian-requests/', { username, relationship }),
   answerGuardianRequest: (id: number, answer: 'accept' | 'deny') =>

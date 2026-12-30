@@ -20,4 +20,5 @@ urlpatterns = [
     path('messages/<int:message_id>/report/', views.report),
     path('message-blocks/', views.blocked),
     path('message-blocks/<int:user_id>/', views.blocked_one),
+    path('message-blocks/organization/<int:organization_id>/', views.blocked_organization),
 ]

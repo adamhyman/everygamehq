@@ -26,9 +26,14 @@ def name_of(user):
 
 
 def title_for(conversation, viewer, people=None):
-    """What a conversation is called, for this person: the other person's name, the group's name, or the team's."""
+    """What a conversation is called, for this person: the other person's name, the group's name, the team's, or for a
+    conversation between an organization and someone, the organization's, or for its admins, that person's."""
     if conversation.kind == Conversation.Kind.TEAM:
         return conversation.team.name
+    if conversation.kind == Conversation.Kind.ORGANIZATION:
+        if conversation.person_id == viewer.pk:
+            return conversation.organization.name
+        return name_of(conversation.person) if conversation.person else 'Someone no longer on EveryGameHQ'
     if conversation.name:
         return conversation.name
     if conversation.player_id and conversation.player:
@@ -47,6 +52,10 @@ def unread_before(user, message):
     state = Member.objects.filter(conversation=message.conversation_id, user=user).first()
     earlier = Message.objects.filter(conversation=message.conversation_id, pk__lt=message.pk, removed_at__isnull=True)
     earlier = earlier.exclude(sender=user).filter(pk__gt=state.last_read if state else 0)
+    conversation = message.conversation
+    if conversation.kind == Conversation.Kind.ORGANIZATION and user.pk != conversation.person_id:
+        # The organization's admins aren't waiting on what each other sent.
+        earlier = earlier.filter(sender=conversation.person_id)
     return earlier.exists()
 
 
@@ -57,7 +66,7 @@ def tell(message):
 
 def tell_now(message_id):
     message = Message.objects.select_related(
-        'conversation__team', 'conversation__player', 'sender', 'poll', 'coach_message__organization',
+        'conversation__team', 'conversation__player', 'conversation__organization', 'conversation__person', 'sender', 'poll', 'coach_message__organization',
         'coach_message__event__location', 'coach_message__sender',
     ).get(pk=message_id)
     conversation, sender, marketing = message.conversation, message.sender, message.coach_message
@@ -68,16 +77,25 @@ def tell_now(message_id):
     link = page(path)
     poll = getattr(message, 'poll', None)
     options = [o.text for o in poll.options.all()] if poll else []
+    organization = conversation.organization if conversation.kind == Conversation.Kind.ORGANIZATION else None
+    # Sent for the organization, by one of its admins: the other admins aren't told, and it's from the organization.
+    for_organization = organization is not None and message.sender_id != conversation.person_id
     for user, role in people.items():
         state = states.get(user.pk)
         if user == sender or (state and state.muted):
             continue
+        if for_organization and user != conversation.person:
+            continue
         # Admins hear about a team's chat once they've opened it.
-        if role == 'admin' and state is None:
+        if role == 'admin' and state is None and conversation.kind == Conversation.Kind.TEAM:
             continue
         title = title_for(conversation, user, people)
-        where = '' if conversation.kind == Conversation.Kind.DIRECT else f' in {title}'
-        name = name_of(sender)
+        if organization:
+            # To the organization's admins, it's to the organization.
+            where = '' if for_organization else f' to {organization.name}'
+        else:
+            where = '' if conversation.kind == Conversation.Kind.DIRECT else f' in {title}'
+        name = organization.name if for_organization else name_of(sender)
         # Blank lines would split it into paragraphs of the email's layout, and a quote can't end in a link.
         quoted = '"' + re.sub(r'\n\s*\n+', '\n', message.text.strip())[:EMAIL_LENGTH] + '"'
         headers = None
