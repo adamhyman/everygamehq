@@ -56,8 +56,11 @@ def tell(message):
 
 
 def tell_now(message_id):
-    message = Message.objects.select_related('conversation__team', 'conversation__player', 'sender', 'poll').get(pk=message_id)
-    conversation, sender = message.conversation, message.sender
+    message = Message.objects.select_related(
+        'conversation__team', 'conversation__player', 'sender', 'poll', 'coach_message__organization',
+        'coach_message__event__location', 'coach_message__sender',
+    ).get(pk=message_id)
+    conversation, sender, marketing = message.conversation, message.sender, message.coach_message
     people = people_in(conversation)
     states = {m.user_id: m for m in conversation.members.all()}
     text = re.sub(r'\s+', ' ', message.text).strip()
@@ -77,6 +80,22 @@ def tell_now(message_id):
         name = name_of(sender)
         # Blank lines would split it into paragraphs of the email's layout, and a quote can't end in a link.
         quoted = '"' + re.sub(r'\n\s*\n+', '\n', message.text.strip())[:EMAIL_LENGTH] + '"'
+        headers = None
+        if marketing:
+            from outreach.views import marketing_notice
+
+            # From the Marketing page: the email only says it's waiting on EveryGameHQ, and how to stop them.
+            email = not unread_before(user, message) and not PendingDelivery.objects.filter(
+                user=user, category=MESSAGES.key, link=link or '',
+            ).exists()
+            subject, body, headers = marketing_notice(marketing, user, link)
+            line = f'New messages from {name}'
+            alert = f'{name}: {text[:ALERT_LENGTH]}' if text else subject
+            deliver(
+                user, MESSAGES, subject=subject, body=body, line=line, alert=alert, link=link, path=path, email=email,
+                headers=headers,
+            )
+            continue
         if poll:
             # A question waiting for their answer is always worth telling them about, as they chose.
             email = True

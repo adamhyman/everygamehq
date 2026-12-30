@@ -6,8 +6,10 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import Link, Notification, User
+from accounts.models import Link, Notification, PushDevice, User
 from accounts.test_coaching import coach_team, went_to_event
+from messaging.models import Block, Conversation, Member
+from moderation.models import MessagingBan
 from organizations.models import Organization, OrganizationStaff
 from scheduling.models import CoachEvent, CoachLocation, EventSignup
 from sync.models import next_version
@@ -60,10 +62,10 @@ class OutreachTests(TestCase):
         # Sam has two children in it, but is one person.
         self.assertEqual(res['recipients'], 3)
         # Only Sam has a verified email.
-        self.assertEqual(res['notEmailed'], 2)
+        self.assertEqual(res['notReached'], 2)
         self.mom.notification_settings = {'email': {'coach_messages': 'off'}}
         self.mom.save()
-        self.assertEqual(self.audience().data['notEmailed'], 3)
+        self.assertEqual(self.audience().data['notReached'], 3)
 
     def test_a_message_goes_once_to_each_parent_and_adult_player_never_to_youth(self):
         sent = self.send(subject='Summer camp', text='Sign-ups open Monday.')
@@ -230,6 +232,118 @@ class OutreachTests(TestCase):
         self.send(subject='Summer camp', text='Hi')
         self.assertNotIn('List-Unsubscribe', mail.outbox[0].extra_headers)
 
+
+
+@override_settings(WEB_APP_URL='https://web.example.com')
+class SentAsMessagesTests(TestCase):
+    """Marketing messages sent into each person's conversation with the coach in Messages."""
+
+    def setUp(self):
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Lee', is_coach=True)
+        self.mom = User.objects.create_user(
+            'sam@example.com', None, first_name='Sam', is_parent=True, email_verified=True,
+            notification_settings={'email': {'messages': 'now'}},
+        )
+        self.dad = User.objects.create_user('dan@example.com', None, first_name='Dan', is_parent=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH)
+        self.ash = User.objects.create_user('ash@example.com', None, first_name='Ash', is_player=True)
+        link(self.mom, self.kim)
+        link(self.dad, self.kim)
+        coach_team(self.coach, self.kim, self.ash)
+
+    def send(self, user=None, expect=201, **data):
+        with self.captureOnCommitCallbacks(execute=True):
+            res = client_for(user or self.coach).post('/api/outreach/messages/', {'via': 'message', **data}, format='json')
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def conversation_with(self, person):
+        return Conversation.objects.get(pair=Conversation.pair_of(self.coach, person))
+
+    def test_each_person_gets_it_in_their_conversation_with_the_coach(self):
+        # Pat and Sam already talk.
+        with self.captureOnCommitCallbacks(execute=True):
+            client_for(self.mom).post('/api/conversations/', {'userId': self.coach.id, 'text': 'Thanks for today'}, format='json')
+        mail.outbox.clear()
+        sent = self.send(text='Hi {first name}, camp sign-ups are open for {player}.')
+        self.assertEqual((sent['via'], sent['subject'], sent['sentTo']), ('message', '', 3))
+        self.assertEqual(Conversation.objects.filter(kind='direct').count(), 3)
+        message = self.conversation_with(self.mom).messages.last()
+        self.assertEqual((message.text, message.sender, message.coach_message_id), ('Hi Sam, camp sign-ups are open for Kim.', self.coach, sent['id']))
+        self.assertEqual(self.conversation_with(self.ash).messages.get().text, 'Hi Ash, camp sign-ups are open for you.')
+        self.assertFalse(Notification.objects.exists())
+        # Sam's email only says it's waiting, and how to stop Pat's Marketing messages.
+        [email] = mail.outbox
+        conversation = self.conversation_with(self.mom)
+        self.assertEqual((email.to, email.subject), (['sam@example.com'], 'Pat Lee sent you a message on EveryGameHQ'))
+        self.assertIn(f'Read it and reply: https://web.example.com/messages/{conversation.id}', email.body)
+        self.assertIn('To stop messages like this from Pat Lee: https://web.example.com/stop-messages?token=', email.body)
+        self.assertNotIn('camp sign-ups', email.body)
+        # In the conversation, it says it went to families, and whether Sam stopped them.
+        shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages'][-1]
+        self.assertEqual(shown['marketing'], {'from': 'Pat Lee', 'sentTo': 3, 'event': None, 'stopped': False})
+        client_for(self.mom).post('/api/outreach/blocked/', {'coachId': self.coach.id}, format='json')
+        shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages'][-1]
+        self.assertTrue(shown['marketing']['stopped'])
+        # Pat can still write to Sam.
+        with self.captureOnCommitCallbacks(execute=True):
+            res = client_for(self.coach).post(f'/api/conversations/{conversation.id}/messages/', {'text': 'See you Saturday'}, format='json')
+        self.assertEqual(res.status_code, 201)
+
+    def test_they_stay_below_conversations_with_answers_until_someone_answers(self):
+        other = User.objects.create_user('jo@example.com', None, first_name='Jo', is_parent=True)
+        with self.captureOnCommitCallbacks(execute=True):
+            client_for(other).post('/api/conversations/', {'userId': self.coach.id, 'text': 'Hello'}, format='json')
+        self.send(text='Camp is open.')
+        titles = lambda: [
+            c['title'] for c in client_for(self.coach).get('/api/conversations/').data['conversations'] if c['kind'] == 'direct'
+        ]
+        self.assertEqual(titles()[0], 'Jo')
+        self.assertEqual(sorted(titles()[1:]), ['Ash', 'Dan', 'Sam'])
+        with self.captureOnCommitCallbacks(execute=True):
+            client_for(self.mom).post(f'/api/conversations/{self.conversation_with(self.mom).id}/messages/', {'text': 'Yes!'}, format='json')
+        self.assertEqual(titles()[:2], ['Sam', 'Jo'])
+        # Those who got it see it at the top, as anything new.
+        self.assertEqual(client_for(self.dad).get('/api/conversations/').data['conversations'][0]['unread'], 1)
+
+    def test_invites_show_their_event_and_need_no_note(self):
+        location = CoachLocation.objects.create(coach=self.coach, name='Gym')
+        camp = CoachEvent.objects.create(
+            coach=self.coach, location=location, title='Camp', date=timezone.localdate() + timedelta(days=10),
+            start=600, end=720, timezone='UTC',
+        )
+        self.send(eventId=camp.id)
+        conversation = self.conversation_with(self.mom)
+        shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages'][-1]
+        self.assertEqual((shown['text'], shown['marketing']['event']['path']), ('', f'/events/{camp.id}'))
+        self.assertTrue(mail.outbox[0].subject.startswith('Pat Lee invited you to Camp'))
+        # Nobody's invited twice, by message or email.
+        self.assertIn('Nobody to invite', self.send(expect=400, eventId=camp.id, via='email')['error'])
+
+    def test_who_blocked_the_coach_is_left_out_and_who_wont_be_told_is_counted(self):
+        audience = lambda: client_for(self.coach).post('/api/outreach/audience/', {'via': 'message'}, format='json').data
+        # Sam is emailed about messages; Dan and Ash have no verified email or phone.
+        self.assertEqual((audience()['recipients'], audience()['notReached']), (3, 2))
+        PushDevice.objects.create(user=self.dad, token='ExponentPushToken[dan]', platform='ios')
+        self.assertEqual(audience()['notReached'], 1)
+        Block.objects.create(user=self.ash, blocked=self.coach)
+        self.assertEqual((audience()['recipients'], audience()['notReached']), (2, 0))
+        # Sam muted Pat.
+        self.send(text='Hi')
+        Member.objects.filter(conversation=self.conversation_with(self.mom), user=self.mom).update(muted=True)
+        self.assertEqual(audience()['notReached'], 1)
+
+    def test_only_coaches_who_can_message_send_as_messages(self):
+        club = Organization.objects.create(name='Westside Hoops')
+        OrganizationStaff.objects.create(organization=club, user=self.coach, role='admin')
+        self.assertIn('Organizations send by email', self.send(expect=400, organizationId=club.id, subject='Hi', text='Hi')['error'])
+        self.assertFalse(client_for(self.coach).get('/api/outreach/builder/', {'organizationId': club.id}).data['canMessage'])
+        self.assertTrue(client_for(self.coach).get('/api/outreach/builder/').data['canMessage'])
+        MessagingBan.objects.create(user=self.coach)
+        self.assertIn('stopped you from sending messages', self.send(expect=400, text='Hi')['error'])
+        self.assertFalse(client_for(self.coach).get('/api/outreach/builder/').data['canMessage'])
+        # Email still works.
+        self.send(via='email', subject='Hi', text='Hi')
 
 def years_ago(years):
     today = timezone.localdate()

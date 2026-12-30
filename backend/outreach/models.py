@@ -4,8 +4,13 @@ from django.db import models
 
 class CoachMessage(models.Model):
     """A message from a coach, or from an organization, to the families of the players they've coached in the last
-    year (accounts/coaching.py): news, or an invite to one of their events. Each family gets it as a notification,
-    with their names filled in (fill.py), and saved as a MessageCopy. Until it's sent, it's a draft."""
+    year (accounts/coaching.py): news, or an invite to one of their events. Each family gets it with their names filled
+    in (fill.py), saved as a MessageCopy: by email, or as a message in their conversation with the coach in Messages.
+    Until it's sent, it's a draft."""
+
+    class Via(models.TextChoices):
+        EMAIL = 'email', 'Email'
+        MESSAGE = 'message', 'Message in EveryGameHQ'
 
     # Who wrote it.
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
@@ -13,7 +18,9 @@ class CoachMessage(models.Model):
     organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     # An invite to this event, whose page has its sign-up.
     event = models.ForeignKey('scheduling.CoachEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
-    # Empty for an event invite, which is about its event.
+    # How it's sent: by email, or into each person's conversation with the coach in Messages.
+    via = models.CharField(max_length=10, choices=Via.choices, default=Via.EMAIL)
+    # Empty for an event invite, which is about its event, and for a message in Messages, which has none.
     subject = models.CharField(max_length=120, blank=True)
     # Optional for an event invite. It can have fill-ins, like {first name} (fill.py).
     text = models.TextField(blank=True)
@@ -64,6 +71,7 @@ class CoachMessage(models.Model):
         """As user got it, or without user, as its sender wrote it, with what only they see."""
         found = {
             'id': self.id,
+            'via': self.via,
             'subject': self.subject,
             'text': self.text_for(user) if user else self.text,
             'from': self.from_json(),

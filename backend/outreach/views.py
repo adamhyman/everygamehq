@@ -2,9 +2,10 @@
 last year (accounts/coaching.py), and people stopping them.
 
 A youth's parents and guardians get them, never the youth; an adult player gets their own. Each person gets one,
-however many of their children it's for, by email, and nothing else: no notification or push. Nobody who stopped
-messages from the sender gets them, and nobody gets a second invite to the same event. The emails carry a link that
-stops them without logging in (stop)."""
+however many of their children it's for, by email, or as a message in their conversation with the coach in Messages
+(send_as_messages), as the coach chooses; never as a notification. Nobody who stopped messages from the sender gets
+them, and nobody gets a second invite to the same event. The emails carry a link that stops them without logging in
+(stop)."""
 
 import logging
 from datetime import timedelta
@@ -24,9 +25,13 @@ from rest_framework.response import Response
 
 from accounts.coaching import COACHED_DAYS, coached_players, org_coached_players, started_within
 from accounts.mail import send
-from accounts.models import Link, Notification, SentEmail, User, public_json
-from accounts.notify import CATEGORY, OFF, email_choice, in_background, page, settings_note
+from accounts.models import Link, Notification, PushDevice, SentEmail, User, public_json
+from accounts.notify import CATEGORY, OFF, email_choice, in_background, page, pushes_on, settings_note
 from accounts.profiles import parse_id
+from messaging import news
+from messaging.members import BANNED, banned
+from messaging.models import Block, Conversation, Member, Message
+from messaging.views import direct
 from organizations.models import Organization
 from scheduling.models import CoachEvent, EventSignup
 from scheduling.times import clock
@@ -48,6 +53,8 @@ LIMIT_PERIOD = timedelta(days=7)
 PLAYER_CHOICES = ('all', 'youth', 'adults')
 STOP_SALT = 'outreach-stop'
 COACH_MESSAGES = CATEGORY['coach_messages']
+MESSAGES = CATEGORY['messages']
+VIA = CoachMessage.Via
 
 logger = logging.getLogger(__name__)
 
@@ -161,9 +168,23 @@ def fits(player, filters):
     return True
 
 
-def audience(sender, organization=None, event=None, filters=None):
+def read_via(data, sender, organization):
+    """How a message is sent: email, or message (in Messages), checked. Raises ValueError."""
+    via = data.get('via') or VIA.EMAIL
+    if via not in VIA.values:
+        raise ValueError('Send it by email or as a message.')
+    if via == VIA.MESSAGE:
+        if organization:
+            raise ValueError('Organizations send by email for now. Send it as yourself to send it as a message.')
+        if banned(sender):
+            raise ValueError(BANNED)
+    return via
+
+
+def audience(sender, organization=None, event=None, filters=None, via=VIA.EMAIL):
     """Who it goes to: [(player, [the people who get it for them])], players by name, only the ones the filters are
-    for. For an event, players already signed up are left out, and so is anyone already invited to it."""
+    for. For an event, players already signed up are left out, and so is anyone already invited to it. As a message,
+    so is anyone who blocked the sender in Messages."""
     filters = filters or {}
     ids = org_coached_players(organization) if organization else coached_players(sender)
     if event:
@@ -180,6 +201,8 @@ def audience(sender, organization=None, event=None, filters=None):
         BlockedSender.objects.stopped().filter(**({'organization': organization} if organization else {'coach': sender}))
         .values_list('user_id', flat=True)
     )
+    if via == VIA.MESSAGE:
+        left_out |= set(Block.objects.filter(blocked=sender).values_list('user_id', flat=True))
     if event:
         left_out |= set(
             MessageCopy.objects.filter(message__event=event, message__sent_at__isnull=False).values_list('user_id', flat=True)
@@ -218,9 +241,28 @@ def recipients(found):
     return sorted(people.values(), key=lambda row: row[0].full_name)
 
 
-def audience_json(sender, organization, event, filters):
-    found = audience(sender, organization, event, filters)
+def not_told(sender, people):
+    """How many of these people won't hear about a message from sender in Messages until they next open EveryGameHQ:
+    nothing goes to their phones, they turned off emails about messages, or they muted their conversation with
+    sender."""
+    ids = [p.pk for p in people]
+    phones = set(PushDevice.objects.filter(user__in=ids).values_list('user_id', flat=True))
+    pairs = {Conversation.pair_of(sender, p) for p in people}
+    muted = set(Member.objects.filter(conversation__pair__in=pairs, user__in=ids, muted=True).values_list('user_id', flat=True))
+
+    def told(person):
+        if person.pk in muted:
+            return False
+        pushed = person.pk in phones and pushes_on(person, MESSAGES)
+        return pushed or bool(person.email and person.email_verified and email_choice(person, MESSAGES) != OFF)
+
+    return sum(1 for p in people if not told(p))
+
+
+def audience_json(sender, organization, event, filters, via):
+    found = audience(sender, organization, event, filters, via)
     people = recipients(found)
+    everyone = [person for person, _ in people]
     return {
         'players': [{'player': public_json(p), 'to': [u.full_name or 'No name' for u in to]} for p, to in found],
         # Each person once, however many of their children it's for.
@@ -232,23 +274,25 @@ def audience_json(sender, organization, event, filters):
         ],
         'fill': event_values(event),
         'noBirthDate': no_birth_date(sender, organization, event, filters),
-        # How many of them won't get it: they have no verified email, or turned off emails from coaches.
-        'notEmailed': sum(1 for person, _ in people if not emailable(person)),
+        # How many of them won't get it by email (no verified email, or they turned off emails from coaches), or as a
+        # message, won't be told about it.
+        'notReached': not_told(sender, everyone) if via == VIA.MESSAGE else sum(1 for p in everyone if not emailable(p)),
     }
 
 
 @api_view(['POST'])
 def audience_view(request):
-    """POST {organizationId} or {eventId}, with filters: who a message, or an invite to the event, would go to now,
-    and their fill-ins."""
+    """POST {organizationId} or {eventId}, with filters and via: who a message, or an invite to the event, would go to
+    now, and their fill-ins."""
     organization, event, refused = find_sender_or_event(request, request.data)
     if refused:
         return refused
     try:
         filters = read_filters(request.data, request.user, organization)
+        via = read_via(request.data, request.user, organization)
     except ValueError as e:
         return error(str(e))
-    return Response(audience_json(request.user, organization, event, filters))
+    return Response(audience_json(request.user, organization, event, filters, via))
 
 
 def event_json(event):
@@ -277,6 +321,8 @@ def builder(request):
         'weeklyLimit': WEEKLY_LIMIT,
         'sentThisWeek': len(lately),
         'nextAt': round((lately[0].sent_at + LIMIT_PERIOD).timestamp() * 1000) if len(lately) >= WEEKLY_LIMIT else None,
+        # Whether it can be sent as a message in Messages, not only by email.
+        'canMessage': organization is None and not banned(request.user),
     })
 
 
@@ -301,9 +347,9 @@ def mine(request, sent):
 @api_view(['GET', 'POST'])
 def messages(request):
     """GET ?organizationId=: the messages and invites you sent as a coach, or that the organization sent, newest
-    first, and the drafts. POST {organizationId, subject, text, adultText, filters} sends a message; POST {eventId,
-    text, adultText, filters} sends an invite to the event, with text optional. Either goes to the audience (see
-    audience_view) by email, each with their names filled in. With draft: true, it's saved, not sent.
+    first, and the drafts. POST {organizationId, via, subject, text, adultText, filters} sends a message; POST
+    {eventId, via, text, adultText, filters} sends an invite to the event, with text optional. Either goes to the
+    audience (see audience_view) by email, or with via: message, in Messages, each with their names filled in. With draft: true, it's saved, not sent.
     Returns the message, with sentTo."""
     if request.method == 'GET':
         organization, refused = find_sender(request, request.query_params.get('organizationId'))
@@ -341,7 +387,9 @@ def save(request, message):
     if refused:
         return refused
     try:
-        subject = '' if event else text_of(data, 'subject', MAX_SUBJECT, required=not draft)
+        via = read_via(data, request.user, organization)
+        # Messages in Messages have no subject.
+        subject = '' if event or via == VIA.MESSAGE else text_of(data, 'subject', MAX_SUBJECT, required=not draft)
         text = text_of(data, 'text', MAX_TEXT, required=event is None and not draft)
         adult_text = text_of(data, 'adultText', MAX_TEXT, required=False)
         filters = read_filters(data, request.user, organization)
@@ -350,13 +398,13 @@ def save(request, message):
     except ValueError as e:
         return error(str(e))
     message.organization, message.event, message.subject, message.text = organization, event, subject, text
-    message.adult_text, message.filters = adult_text, filters
+    message.adult_text, message.filters, message.via = adult_text, filters, via
     if draft:
         created = message.pk is None
         message.save()
         return Response(message.to_json(), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
-    people = recipients(audience(request.user, organization, event, filters))
+    people = recipients(audience(request.user, organization, event, filters, via))
     if not people:
         return error(
             'Nobody to invite: everyone you could invite is signed up, already invited, or has no one to send it to.'
@@ -376,15 +424,31 @@ def save(request, message):
     with transaction.atomic():
         message.sent_to, message.sent_at = len(people), timezone.now()
         message.save()
-        MessageCopy.objects.bulk_create(
+        copies = MessageCopy.objects.bulk_create(
             MessageCopy(
                 message=message, user=person,
                 text=fill(adult_text if adult_text and players == [person] else text, person_values(person, players) | values),
             )
             for person, players in people
         )
-    transaction.on_commit(lambda: in_background(lambda: email_copies(message.pk)))
+        if via == VIA.MESSAGE:
+            send_as_messages(message, copies)
+    if via == VIA.EMAIL:
+        transaction.on_commit(lambda: in_background(lambda: email_copies(message.pk)))
     return Response(message.to_json(), status=status.HTTP_201_CREATED)
+
+
+def send_as_messages(message, copies):
+    """Posts each person's copy in their conversation with whoever sent it, starting one if they have none. It doesn't
+    move those conversations up the sender's list until someone answers (messaging/views.py: listed)."""
+    sender = message.sender
+    for copy in copies:
+        conversation = direct(sender, copy.user)
+        posted = Message.objects.create(conversation=conversation, sender=sender, text=copy.text, coach_message=message)
+        conversation.last_message_at = posted.created_at
+        conversation.save(update_fields=['last_message_at'])
+        Member.objects.filter(conversation=conversation, user=sender).update(last_read=posted.pk)
+        transaction.on_commit(lambda posted=posted: news.tell(posted))
 
 
 def zoneinfo(user):
@@ -547,6 +611,28 @@ def email_copies(message_id):
             send(subject, body, user.email, SentEmail.Type.COACH_MESSAGE, headers=unsubscribe_headers(user, message), written=written)
         except Exception:
             logger.exception('Emailing message %s to %s failed', message.pk, user.email)
+
+
+def marketing_notice(message, user, link):
+    """(subject, body, headers): the email telling someone a message from the Marketing page is waiting for them in
+    Messages, at link. It doesn't say what it says, so it isn't a promotional email, but it says why they got it and
+    how to stop them."""
+    name = message.from_name()
+    event = message.event
+    if event:
+        subject = f'{name} invited you to {event.title}'
+        said = f'{name} invited you to {event.title} on {event.date:%a, %b} {event.date.day}, in a message on EveryGameHQ.'
+    else:
+        subject = f'{name} sent you a message on EveryGameHQ'
+        said = f'{name} sent you a message on EveryGameHQ.'
+    parts = [f'{said} Read it and reply: {link}' if link else said]
+    parts.append(f'{name} sent this because you or your child were on their team or at their event in the last year.')
+    if stop_link := page(f'/stop-messages?token={stop_token(user, message)}'):
+        parts.append(f'To stop messages like this from {name}: {stop_link}')
+    if settings.MAILING_ADDRESS:
+        parts.append(f'EveryGameHQ, {settings.MAILING_ADDRESS}')
+    parts.append(settings_note(CATEGORY['messages']))
+    return subject, '\n\n'.join(parts), unsubscribe_headers(user, message)
 
 
 def email_of(message, user, text):

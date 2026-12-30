@@ -40,6 +40,12 @@ MAX_FOUND = 20
 # How many people reporting a message hides it from everyone while staff review it.
 HIDE_AFTER_REPORTS = 2
 
+# What a message needs looked up with it to show it.
+MESSAGE_RELATED = (
+    'sender', 'poll', 'coach_message__sender', 'coach_message__organization', 'coach_message__event__location',
+    'coach_message__event__coach', 'coach_message__event__organization',
+)
+
 ROLE_LABELS = {
     'coach': 'Coach', 'manager': 'Team manager', 'admin': 'Admin', 'player': 'Player',
     'family': 'Parent or guardian',
@@ -86,6 +92,7 @@ def message_json(message, viewer=None, reported=None):
         'hidden': hidden,
         'createdAt': millis(message.created_at),
         'hasPoll': poll is not None,
+        'marketing': marketing_json(message, viewer),
     }
     if viewer is not None:
         data['poll'] = poll_json(poll, viewer) if poll else None
@@ -93,6 +100,18 @@ def message_json(message, viewer=None, reported=None):
             reported = set(message.reports.filter(reported_by=viewer).values_list('message_id', flat=True))
         # They see it only if they choose to.
         data['youReported'] = message.id in reported
+    return data
+
+
+def marketing_json(message, viewer):
+    """For a message sent from the Marketing page: how many people it went to, the event it invites to, and for whoever
+    got it, whether they've stopped its sender's Marketing messages since. None for any other message."""
+    sent = message.coach_message
+    if sent is None:
+        return None
+    data = {'from': sent.from_name(), 'sentTo': sent.sent_to, 'event': sent.event.notice_json() if sent.event_id else None}
+    if viewer is not None and viewer.pk != message.sender_id:
+        data['stopped'] = sent.stopped_by(viewer)
     return data
 
 
@@ -113,7 +132,7 @@ def conversation_json(user, conversation, full=False):
     team = conversation.team
     # A team's chat in the list needs nothing from its roster, which takes the longest to work out.
     people = people_in(conversation) if full or not team else None
-    last = conversation.messages.select_related('sender', 'poll').last()
+    last = conversation.messages.select_related(*MESSAGE_RELATED).last()
     cant_post = can_post(user, conversation)
     data = {
         'id': conversation.id,
@@ -217,8 +236,15 @@ def listed(user):
         | Q(team__in=teams),
     ).distinct().select_related('team__league', 'player')
     found = [conversation_json(user, c) for c in found]
-    # Ones with no messages yet last: a team's chat nobody has posted in.
-    return sorted(found, key=lambda c: (c['lastMessageAt'] or 0, c['id']), reverse=True)
+
+    def unanswered(c):
+        # Their own Marketing message, with nothing since: it doesn't move the conversation up their list.
+        last = c['lastMessage']
+        return bool(last and last['marketing'] and last['sender'] and last['sender']['id'] == user.pk)
+
+    # Ones with no messages yet after the rest: a team's chat nobody has posted in. Last of all, the ones waiting for
+    # an answer to their Marketing message, newest first.
+    return sorted(found, key=lambda c: (not unanswered(c), c['lastMessageAt'] or 0, c['id']), reverse=True)
 
 
 @api_view(['GET', 'POST'])
@@ -316,7 +342,7 @@ def messages_page(request, conversation):
     state_of(request.user, conversation)
     now = timezone.now()
     query = request.query_params
-    found = conversation.messages.select_related('sender', 'poll')
+    found = conversation.messages.select_related(*MESSAGE_RELATED)
     changed = []
     if query.get('after'):
         after = an_id(query['after']) or 0

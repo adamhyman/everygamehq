@@ -80,6 +80,9 @@ class Message(models.Model):
     removed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     # Hidden from everyone while EveryGameHQ staff review it, once two people have reported it.
     hidden_at = models.DateTimeField(null=True, blank=True)
+    # Sent from the Marketing page to many families at once, each in their own conversation with the coach
+    # (outreach.CoachMessage), which says so, and lets them stop the coach's Marketing messages.
+    coach_message = models.ForeignKey('outreach.CoachMessage', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     # When it last changed after it was sent: removed, hidden, or its poll voted on or closed. Open conversations ask for
     # what changed since they last looked.
     changed_at = models.DateTimeField(null=True, blank=True, db_index=True)

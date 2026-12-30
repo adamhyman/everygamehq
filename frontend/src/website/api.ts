@@ -467,6 +467,8 @@ export type CoachMessage = {
   id: number;
   // On a notification: whether you stopped messages from whoever sent it since.
   stopped?: boolean;
+  // How it was sent: by email, or as a message in Messages.
+  via: MessageVia;
   subject: string;
   text: string;
   from: MessageSender;
@@ -485,31 +487,41 @@ export type CoachMessage = {
 // Who a message or invite would go to: each player coached in the last year, and who gets it for them (a youth's
 // parents and guardians, or an adult player themselves). An empty to means nobody gets it for that player. people is
 // each person it goes to, with their fill-ins (adult: an adult player, who gets the adult version), and fill the
-// event's. noBirthDate: how many players the ages leave out for having no date of birth. notEmailed: how many of the
-// people won't get it, having turned off emails from coaches or not verified an email address.
+// event's. noBirthDate: how many players the ages leave out for having no date of birth. notReached: by email, how many
+// of the people won't get it, having turned off emails from coaches or not verified an email address; as a message, how
+// many won't be told about it until they open EveryGameHQ (no phone app, emails about messages off, or they muted the
+// conversation).
 export type Audience = {
   players: { player: ApiUser; to: string[] }[];
   recipients: number;
   people: { name: string; adult: boolean; fill: Record<string, string> }[];
   fill: Record<string, string>;
   noBirthDate: number;
-  notEmailed: number;
+  notReached: number;
 };
 
 // What writing a message needs: the events it can invite to, the ones in the last year whose players it can be for,
-// and how many more can be sent this week (nextAt: when the next one can, once the limit is reached).
+// and how many more can be sent this week (nextAt: when the next one can, once the limit is reached). canMessage:
+// whether it can be sent as a message in Messages, not only by email (not for organizations, or anyone EveryGameHQ
+// stopped from messaging).
 export type MessageBuilder = {
   upcoming: (CoachEventNotice & { minAge: number | null; maxAge: number | null })[];
   past: (CoachEventNotice & { minAge: number | null; maxAge: number | null })[];
   weeklyLimit: number;
   sentThisWeek: number;
   nextAt: number | null;
+  canMessage: boolean;
 };
+
+// How a message from the Marketing page is sent: by email, or into each person's conversation with the coach in
+// Messages.
+export type MessageVia = 'email' | 'message';
 
 // A message as written in the Message Builder. With draft, it's saved, not sent.
 export type MessageDraft = {
   organizationId?: number;
   eventId?: number;
+  via: MessageVia;
   subject: string;
   text: string;
   adultText: string;
@@ -704,6 +716,9 @@ export type ChatMessage = {
   // Whether it's a poll, whose question is its text. poll is only sent with an opened conversation's messages.
   hasPoll: boolean;
   poll?: ChatPoll | null;
+  // Sent from the Marketing page to many families, each in their own conversation: who it's from, how many got it,
+  // the event it invites to, and for whoever got it, whether they've stopped that coach's Marketing messages.
+  marketing: { from: string; sentTo: number; event: CoachEventNotice | null; stopped?: boolean } | null;
 };
 
 // A question in a team's chat with one answer for each player on the team, given by the player or, for a youth, any of
@@ -1885,7 +1900,8 @@ export const api = {
   guardianRequests: () => call<{ requests: GuardianRequest[] }>('/api/guardian-requests/'),
   // Messages and event invites to the families of players coached in the last year: as a coach, or with an
   // organizationId, as that organization (its admins only). An invite's organization is its event's.
-  audience: (to: { organizationId?: number; eventId?: number; filters?: MessageFilters }) => call<Audience>('/api/outreach/audience/', to),
+  audience: (to: { organizationId?: number; eventId?: number; filters?: MessageFilters; via?: MessageVia }) =>
+    call<Audience>('/api/outreach/audience/', to),
   messageBuilder: (organizationId?: number) =>
     call<MessageBuilder>(`/api/outreach/builder/${organizationId ? `?organizationId=${organizationId}` : ''}`),
   sentMessages: (organizationId?: number) =>

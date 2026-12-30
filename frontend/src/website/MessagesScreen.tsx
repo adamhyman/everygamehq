@@ -11,12 +11,14 @@ import {
   type ApiUser,
   type ChatMessage,
   type ChatRole,
+  type CoachEventNotice,
   type Conversation,
   type ConversationPage,
   type MessagePeople,
   type NewConversation,
   type ReportReason,
 } from './api';
+import { longDate, timeRange } from './CoachScheduleScreen';
 import { PollCard, PollForm } from './Polls';
 import { ReportForm } from './ReportForm';
 import { Button, Card, confirm, Field, Message } from './ui';
@@ -83,6 +85,27 @@ function groupByRole(members: NonNullable<Conversation['members']>) {
 
 const senderName = (m: ChatMessage) => (m.sender ? fullName(m.sender) : 'Former member');
 
+// The event a Marketing invite is for, under its note, with a link to its page where people sign up.
+function EventInvite({ event, mine, spaced, goTo }: { event: CoachEventNotice; mine: boolean; spaced: boolean; goTo: (path: string) => void }) {
+  const { t } = useTheme();
+  const color = mine ? '#fff' : t.text;
+  return (
+    <View style={{ marginTop: spaced ? 8 : 0, padding: 10, borderRadius: 10, gap: 2, backgroundColor: mine ? 'rgba(255,255,255,0.15)' : t.surface }}>
+      <Text style={{ color, fontWeight: '700' }}>{event.title}</Text>
+      <Text style={{ color }}>
+        {longDate(event.date)}, {timeRange(event.date, event.start, event.end)}, at {event.locationName}
+      </Text>
+      <Text
+        accessibilityRole="link"
+        onPress={() => goTo(event.path)}
+        style={{ color: mine ? '#fff' : t.accent, fontWeight: '600', marginTop: 4, textDecorationLine: mine ? 'underline' : 'none' }}
+      >
+        {mine ? 'See it' : 'See it and sign up'}
+      </Text>
+    </View>
+  );
+}
+
 function Badge({ count }: { count: number }) {
   return (
     <View style={{ minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: '#e03131', alignItems: 'center', justifyContent: 'center' }}>
@@ -147,7 +170,7 @@ export function MessagesScreen({ user, goTo }: { user: ApiUser; goTo: (path: str
                 ? 'Message removed'
                 : last.hidden
                   ? 'Message hidden while EveryGameHQ looks into a report'
-                  : `${last.sender?.id === user.id ? 'You' : last.sender?.firstName || 'Former member'}: ${last.hasPoll ? 'Poll: ' : ''}${last.text}`;
+                  : `${last.sender?.id === user.id ? 'You' : last.sender?.firstName || 'Former member'}: ${last.hasPoll ? 'Poll: ' : ''}${last.text || (last.marketing?.event ? `Invite to ${last.marketing.event.title}` : '')}`;
             return (
               <Pressable
                 key={c.id}
@@ -238,6 +261,25 @@ export function ConversationScreen({
   };
 
   // Puts a message that changed in place of the one showing.
+  // Stops this coach's Marketing messages, which only they send to many families at once; they can still message you.
+  const stopMarketing = async (m: ChatMessage) => {
+    if (!m.sender || !m.marketing) return;
+    const coachId = m.sender.id;
+    setNote(null);
+    try {
+      await api.blockSender({ coachId });
+      setMessages((all) =>
+        all.map((x) => (x.marketing && x.sender?.id === coachId ? { ...x, marketing: { ...x.marketing, stopped: true } } : x)),
+      );
+      setNote({
+        text: `You won't get messages like this from ${m.marketing.from} anymore. They can still message you themselves. To start them again, go to the Contact Center on your Account page.`,
+        kind: 'success',
+      });
+    } catch (e) {
+      setNote({ text: errorText(e), kind: 'error' });
+    }
+  };
+
   const replace = (changed: ChatMessage[]) =>
     setMessages((prev) => prev.map((p) => changed.find((c) => c.id === p.id) ?? p));
 
@@ -572,13 +614,36 @@ export function ConversationScreen({
                   ) : m.hidden ? (
                     <Text style={{ color: t.muted, fontStyle: 'italic' }}>Hidden while EveryGameHQ looks into a report</Text>
                   ) : (
-                    <Text selectable style={{ color: mine ? '#fff' : t.text, fontSize: 15 }}>
-                      {m.text}
-                    </Text>
+                    <>
+                      {!!m.text && (
+                        <Text selectable style={{ color: mine ? '#fff' : t.text, fontSize: 15 }}>
+                          {m.text}
+                        </Text>
+                      )}
+                      {m.marketing?.event && <EventInvite event={m.marketing.event} mine={mine} spaced={!!m.text} goTo={goTo} />}
+                    </>
                   )}
                 </Pressable>
               )}
               <Text style={{ color: t.muted, fontSize: 11, marginTop: 2, marginHorizontal: 4 }}>{when(m.createdAt)}</Text>
+              {m.marketing && !m.removed && !m.hidden && (
+                <Text style={{ color: t.muted, fontSize: 12, marginTop: 2, marginHorizontal: 4, maxWidth: '80%', textAlign: mine ? 'right' : 'left' }}>
+                  {mine ? (
+                    `Sent from Marketing to ${m.marketing.sentTo} ${m.marketing.sentTo === 1 ? 'person' : 'people'}, each in their own conversation.`
+                  ) : (
+                    <>
+                      {`Sent to families of players ${m.marketing.from} has coached. `}
+                      {m.marketing.stopped ? (
+                        'You stopped messages like this.'
+                      ) : (
+                        <Text accessibilityRole="button" style={{ color: t.accent }} onPress={() => stopMarketing(m)}>
+                          Stop messages like this
+                        </Text>
+                      )}
+                    </>
+                  )}
+                </Text>
+              )}
               {open && (
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
                   {canRemove && <Button label="Remove" kind="secondary" onPress={() => remove(m)} />}

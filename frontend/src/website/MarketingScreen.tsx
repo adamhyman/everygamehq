@@ -17,6 +17,7 @@ import {
   type MessageBuilder,
   type MessageDraft,
   type MessageFilters,
+  type MessageVia,
   type OrganizationRef,
 } from './api';
 import { longDate, timeRange } from './CoachScheduleScreen';
@@ -46,11 +47,11 @@ const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
 const ageOf = (text: string) => (/^\d{1,3}$/.test(text.trim()) ? Number(text.trim()) : undefined);
 
 // Who it goes to: how many people, and a list by player that opens.
-function Recipients({ audience, invite, from }: { audience: Audience | null; invite: boolean; from: string }) {
+function Recipients({ audience, invite, from, via }: { audience: Audience | null; invite: boolean; from: string; via: MessageVia }) {
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
   if (!audience) return <ActivityIndicator style={{ alignSelf: 'flex-start', marginBottom: 10 }} />;
-  const { players, recipients, noBirthDate, notEmailed } = audience;
+  const { players, recipients, noBirthDate, notReached } = audience;
   return (
     <View style={{ marginBottom: 12 }}>
       {players.length === 0 ? (
@@ -68,9 +69,11 @@ function Recipients({ audience, invite, from }: { audience: Audience | null; inv
           </Text>
         </Text>
       )}
-      {!!notEmailed && (
+      {!!notReached && (
         <Text style={{ color: t.muted, lineHeight: 20, marginTop: 4 }}>
-          {notEmailed} of {recipients} won't get it: they turned off emails from coaches, or haven't verified an email address.
+          {via === 'message'
+            ? `${notReached} of ${recipients} won't be told about it: they don't have the app, turned off emails about messages, or muted their conversation with you. They'll see it next time they open EveryGameHQ.`
+            : `${notReached} of ${recipients} won't get it: they turned off emails from coaches, or haven't verified an email address.`}
         </Text>
       )}
       {!!noBirthDate && (
@@ -139,6 +142,9 @@ function Builder({
   const { t } = useTheme();
   const startEvent = draft ? (draft.eventId ?? null) : eventId;
   const [invite, setInvite] = useState(startEvent !== null);
+  const [chosenVia, setVia] = useState<MessageVia>(draft?.via ?? 'message');
+  const via: MessageVia = builder.canMessage ? chosenVia : 'email';
+  const asMessage = via === 'message';
   const [event, setEvent] = useState<number | null>(startEvent ?? builder.upcoming[0]?.id ?? null);
   const [subject, setSubject] = useState(draft?.subject ?? '');
   const [text, setText] = useState(draft?.text ?? '');
@@ -168,14 +174,14 @@ function Builder({
     players,
   };
   const about = invitingTo ? { eventId: invitingTo.id } : { ...(organization && { organizationId: organization.id }) };
-  const key = JSON.stringify([about, chosen]);
+  const key = JSON.stringify([about, chosen, via]);
 
   // Who it goes to, again once the choices stop changing.
   useEffect(() => {
     let current = true;
     setAudience(null);
     const timer = setTimeout(() => {
-      api.audience({ ...about, filters: chosen }).then(
+      api.audience({ ...about, filters: chosen, via }).then(
         (found) => {
           if (!current) return;
           setAudience(found);
@@ -209,7 +215,7 @@ function Builder({
     (field === 'text' ? setText : setAdultText)(next);
   };
 
-  const body = (): MessageDraft => ({ ...about, subject: invitingTo ? '' : subject, text, adultText, filters: chosen });
+  const body = (): MessageDraft => ({ ...about, via, subject: invitingTo || asMessage ? '' : subject, text, adultText, filters: chosen });
 
   const save = async () => {
     setError(null);
@@ -330,10 +336,29 @@ function Builder({
           )}
         </View>
       )}
-      <Recipients audience={audience} invite={!!invitingTo} from={from} />
+      <Recipients audience={audience} invite={!!invitingTo} from={from} via={via} />
+
+      {builder.canMessage && (
+        <>
+          <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 8, marginTop: 4 }}>Send as</Text>
+          <Choice
+            options={[
+              { key: 'message', label: 'Message in EveryGameHQ' },
+              { key: 'email', label: 'Email' },
+            ]}
+            value={via}
+            onChange={setVia}
+          />
+          <Text style={{ color: t.muted, marginTop: -4, marginBottom: 12, lineHeight: 20 }}>
+            {asMessage
+              ? "Each family gets it in their conversation with you in Messages, where they can reply. They're told it's waiting as they chose for messages, and that it went to other families too."
+              : "Each family gets it by email, with a link to reply to you in Messages."}
+          </Text>
+        </>
+      )}
 
       <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 8, marginTop: 4 }}>Message</Text>
-      {!invitingTo && (
+      {!invitingTo && !asMessage && (
         <Field label="Subject" value={subject} onChangeText={setSubject} maxLength={120} placeholder="Summer camp sign-ups are open" />
       )}
       <Field
@@ -348,7 +373,13 @@ function Builder({
             ? 'Hi {first name},\n\nI\'m running a clinic {event day} from {event time}. It would be great if {player} can come!\n\nThanks,\nCoach'
             : 'Hi {first name},\n\n…'
         }
-        hint={invitingTo ? `Their email has a button to ${invitingTo.title}'s page, where they sign up.` : undefined}
+        hint={
+          invitingTo
+            ? asMessage
+              ? `Under it, they see ${invitingTo.title} with a button to its page, where they sign up.`
+              : `Their email has a button to ${invitingTo.title}'s page, where they sign up.`
+            : undefined
+        }
         {...fieldProps('text')}
       />
       {hasAdults && (
@@ -382,7 +413,7 @@ function Builder({
           </Pressable>
         ))}
       </View>
-      {audience && <Preview audience={audience} subject={invitingTo ? '' : subject} text={text} adultText={adultText} />}
+      {audience && <Preview audience={audience} subject={invitingTo || asMessage ? '' : subject} text={text} adultText={adultText} />}
 
       <Text style={{ color: t.muted, marginBottom: 10 }}>
         {left > 0
@@ -394,7 +425,7 @@ function Builder({
           label={invitingTo ? 'Send invites' : 'Send'}
           onPress={send}
           busy={busy === 'send'}
-          disabled={!!busy || left <= 0 || !audience?.recipients || (invite && !invitingTo) || (!invitingTo && (!subject.trim() || !text.trim()))}
+          disabled={!!busy || left <= 0 || !audience?.recipients || (invite && !invitingTo) || (!invitingTo && ((!asMessage && !subject.trim()) || !text.trim()))}
         />
         <Button label="Save draft" kind="secondary" onPress={save} busy={busy === 'save'} disabled={!!busy} />
       </View>
@@ -423,10 +454,11 @@ function MessageList({
         <View key={m.id} style={{ paddingVertical: 8, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
           <Pressable onPress={() => setOpen(open === m.id ? null : m.id)} accessibilityRole="button">
             <Text style={{ color: t.text, fontWeight: '600' }}>
-              {m.event ? `Invite to ${m.event.title}` : m.subject || 'No subject yet'}
+              {m.event ? `Invite to ${m.event.title}` : m.subject || (m.via === 'message' && m.text ? m.text.split('\n')[0] : 'No subject yet')}
             </Text>
             <Text style={{ color: t.muted, marginTop: 2 }}>
               {m.sentAt ? `${formatDate(m.sentAt)} · to ${people(m.sentTo)}` : `Started ${formatDate(m.createdAt)}`}
+              {m.via === 'message' ? ' · in Messages' : ' · by email'}
             </Text>
             {open === m.id && !!m.text && <Text style={{ color: t.mutedStrong, marginTop: 6, lineHeight: 20 }}>{m.text}</Text>}
           </Pressable>
