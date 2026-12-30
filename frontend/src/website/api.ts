@@ -485,13 +485,15 @@ export type CoachMessage = {
 // Who a message or invite would go to: each player coached in the last year, and who gets it for them (a youth's
 // parents and guardians, or an adult player themselves). An empty to means nobody gets it for that player. people is
 // each person it goes to, with their fill-ins (adult: an adult player, who gets the adult version), and fill the
-// event's. noBirthDate: how many players the ages leave out for having no date of birth.
+// event's. noBirthDate: how many players the ages leave out for having no date of birth. notEmailed: how many of the
+// people won't get it, having turned off emails from coaches or not verified an email address.
 export type Audience = {
   players: { player: ApiUser; to: string[] }[];
   recipients: number;
   people: { name: string; adult: boolean; fill: Record<string, string> }[];
   fill: Record<string, string>;
   noBirthDate: number;
+  notEmailed: number;
 };
 
 // What writing a message needs: the events it can invite to, the ones in the last year whose players it can be for,
@@ -1628,6 +1630,8 @@ export type NotificationCategory = {
   text: boolean | null;
   // Whether it's pushed to their phones with the app.
   push: boolean;
+  // Only emailed, right away or not at all: no daily summary or phone notifications to choose.
+  emailOnly: boolean;
 };
 // When texts wait until morning, in minutes after midnight where they live. One that ends before it starts runs
 // overnight. weekend: other times for Friday and Saturday nights. urgent: news about an event starting before they

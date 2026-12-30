@@ -13,7 +13,7 @@ from scheduling.models import CoachEvent, CoachLocation, EventSignup
 from sync.models import next_version
 from teams.models import Team, TeamMember, TeamStaff
 
-from .models import BlockedSender, CoachMessage
+from .models import BlockedSender, CoachMessage, MessageCopy
 
 
 def client_for(user):
@@ -59,14 +59,18 @@ class OutreachTests(TestCase):
         )
         # Sam has two children in it, but is one person.
         self.assertEqual(res['recipients'], 3)
+        # Only Sam has a verified email.
+        self.assertEqual(res['notEmailed'], 2)
+        self.mom.notification_settings = {'email': {'coach_messages': 'off'}}
+        self.mom.save()
+        self.assertEqual(self.audience().data['notEmailed'], 3)
 
     def test_a_message_goes_once_to_each_parent_and_adult_player_never_to_youth(self):
         sent = self.send(subject='Summer camp', text='Sign-ups open Monday.')
         self.assertEqual((sent['sentTo'], sent['from']['name'], sent['from']['coach']['id']), (3, 'Pat Lee', self.coach.id))
-        notes = Notification.objects.filter(kind='coach_message')
-        self.assertEqual(sorted(n.user.first_name for n in notes), ['Ash', 'Dan', 'Sam'])
-        note = client_for(self.mom).get('/api/notifications/').data['notifications'][0]
-        self.assertEqual((note['kind'], note['coachMessage']['subject'], note['coachMessage']['text']), ('coach_message', 'Summer camp', 'Sign-ups open Monday.'))
+        self.assertEqual(sorted(c.user.first_name for c in MessageCopy.objects.all()), ['Ash', 'Dan', 'Sam'])
+        # It's an email, and nothing else: no notification.
+        self.assertFalse(Notification.objects.exists())
         # Sam is emailed right away, with what Pat wrote and a link that stops Pat's messages.
         [email] = mail.outbox
         self.assertEqual((email.to, email.subject), (['sam@example.com'], 'Summer camp'))
@@ -111,14 +115,23 @@ class OutreachTests(TestCase):
         self.assertEqual([p['player']['firstName'] for p in res['players']], ['Ash', 'Lee'])
         sent = self.send(eventId=camp.id, text='Bring water.')
         self.assertEqual((sent['subject'], sent['event']['title'], sent['sentTo']), ('', 'Camp', 2))
-        note = client_for(self.mom).get('/api/notifications/').data['notifications'][0]
-        self.assertEqual((note['kind'], note['coachMessage']['event']['path']), ('event_invite', f'/events/{camp.id}'))
+        self.assertFalse(Notification.objects.exists())
         [email] = mail.outbox
         self.assertTrue(email.subject.startswith('Pat Lee invited you to Camp on '))
         self.assertIn(f'See it and sign up: https://web.example.com/events/{camp.id}', email.body)
         self.assertIn('Bring water.', email.body)
         # Nobody's invited twice.
         self.assertIn('Nobody to invite', self.send(expect=400, eventId=camp.id)['error'])
+
+    def test_invites_sent_as_notifications_before_still_count(self):
+        location = CoachLocation.objects.create(coach=self.coach, name='Gym')
+        camp = CoachEvent.objects.create(
+            coach=self.coach, location=location, title='Camp', date=timezone.localdate() + timedelta(days=10),
+            start=600, end=720, timezone='UTC',
+        )
+        old = CoachMessage.objects.create(sender=self.coach, event=camp, sent_at=timezone.now())
+        Notification.objects.create(user=self.mom, kind='event_invite', coach_message=old)
+        self.assertEqual([p['to'] for p in self.audience(eventId=camp.id).data['players']], [['Ash'], ['Dan'], []])
 
     def test_invites_only_to_events_you_run_that_are_still_open(self):
         event = went_to_event(self.coach, self.lee, days_ago=1)
@@ -160,7 +173,7 @@ class OutreachTests(TestCase):
         club = Organization.objects.create(name='Westside Hoops')
         sam = client_for(self.mom)
         self.send(subject='Summer camp', text='Hi')
-        stopped = lambda: sam.get('/api/notifications/').data['notifications'][0]['coachMessage']['stopped']
+        stopped = lambda: any(b['coach'] for b in sam.get('/api/outreach/blocked/').data['blocked'])
         self.assertFalse(stopped())
         sam.post('/api/outreach/blocked/', {'coachId': self.coach.id}, format='json')
         self.assertTrue(stopped())
@@ -189,6 +202,13 @@ class OutreachTests(TestCase):
         self.assertEqual(mail.outbox, [])
         categories = client_for(self.mom).get('/api/auth/notification-settings/').data['categories']
         self.assertIn(('coach_messages', 'off'), [(c['key'], c['email']) for c in categories])
+        # They're emailed right away or not at all. A daily summary chosen before is right away.
+        res = client_for(self.mom).put('/api/auth/notification-settings/', {'notifications': {'email': {'coach_messages': 'digest'}}}, format='json')
+        self.assertEqual(res.data['error'], 'Messages from coaches are emailed right away or not at all.')
+        self.mom.notification_settings = {'email': {'coach_messages': 'digest'}}
+        self.mom.save()
+        self.send(subject='Again', text='Hi')
+        self.assertEqual([e.subject for e in mail.outbox], ['Again'])
 
     @override_settings(API_URL='https://api.example.com')
     def test_email_apps_unsubscribe_in_one_click(self):
@@ -289,11 +309,11 @@ class MarketingTests(TestCase):
         )
         self.assertEqual(res['fill']['event time'], '8:00 AM to 10:00 AM')
         self.send(eventId=camp.id, text=text, adultText='Hi {first name}, hope you can make {event day}!')
-        sam = client_for(self.mom).get('/api/notifications/').data['notifications'][0]['coachMessage']['text']
+        sam = MessageCopy.objects.get(user=self.mom).text
         self.assertEqual(
             sam, f"Hi Sam,\n\nIt would be great if Kim, Lee, and Max can come!\n\nHere's a link: https://web.example.com/events/{camp.id}\n\nThanks,\nCoach Pat",
         )
-        ash = client_for(self.ash).get('/api/notifications/').data['notifications'][0]['coachMessage']['text']
+        ash = MessageCopy.objects.get(user=self.ash).text
         self.assertEqual(ash, f'Hi Ash, hope you can make {camp.date:%A, %B} {camp.date.day}!')
         # The coach sees what they wrote.
         sent = client_for(self.coach).get('/api/outreach/messages/').data['messages'][0]
@@ -315,8 +335,6 @@ class MarketingTests(TestCase):
         self.send(filters={'players': 'adults'}, subject='Summer camp', text='Sign-ups open Monday.')
         [email] = mail.outbox
         self.assertIn(f'Reply to Pat Lee: https://web.example.com/messages/new?to={self.coach.id}', email.body)
-        note = client_for(self.ash).get('/api/notifications/').data['notifications'][0]
-        self.assertEqual(note['coachMessage']['from']['replyTo']['id'], self.coach.id)
 
     @override_settings(MAILING_ADDRESS='123 Main St, Springfield, IL 62701')
     def test_emails_have_the_mailing_address(self):
@@ -331,12 +349,12 @@ class MarketingTests(TestCase):
         self.assertIn('needs an event', self.send(expect=400, subject='Hi', text='See {event link}')['error'])
         # Any case and spacing.
         self.send(subject='Hi', text='Hi {First  Name}')
-        self.assertEqual(client_for(self.mom).get('/api/notifications/').data['notifications'][0]['coachMessage']['text'], 'Hi Sam')
+        self.assertEqual(MessageCopy.objects.get(user=self.mom).text, 'Hi Sam')
 
     def test_drafts_are_kept_until_sent(self):
         draft = self.send(draft=True, subject='', text='Half written', filters={'minAge': 12})
         self.assertIsNone(draft['sentAt'])
-        self.assertEqual(Notification.objects.count(), 0)
+        self.assertFalse(MessageCopy.objects.exists())
         listed = client_for(self.coach).get('/api/outreach/messages/').data
         self.assertEqual(([d['id'] for d in listed['drafts']], listed['messages']), ([draft['id']], []))
         coach = client_for(self.coach)
@@ -347,7 +365,7 @@ class MarketingTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             res = coach.put(f"/api/outreach/messages/{draft['id']}/", {'subject': 'Camp', 'text': 'Better', 'filters': {'minAge': 12}}, format='json')
         self.assertEqual((res.status_code, res.data['sentTo']), (201, 1))
-        self.assertEqual([n.user for n in Notification.objects.all()], [self.mom])
+        self.assertEqual([c.user for c in MessageCopy.objects.all()], [self.mom])
         # Sent, it isn't a draft anymore.
         self.assertEqual(coach.delete(f"/api/outreach/messages/{draft['id']}/").status_code, 404)
         other = self.send(draft=True, subject='Later', text='')

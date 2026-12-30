@@ -2,9 +2,11 @@
 last year (accounts/coaching.py), and people stopping them.
 
 A youth's parents and guardians get them, never the youth; an adult player gets their own. Each person gets one,
-however many of their children it's for. Nobody who stopped messages from the sender gets them, and nobody gets a
-second invite to the same event. Emails about them carry a link that stops them without logging in (stop)."""
+however many of their children it's for, by email, and nothing else: no notification or push. Nobody who stopped
+messages from the sender gets them, and nobody gets a second invite to the same event. The emails carry a link that
+stops them without logging in (stop)."""
 
+import logging
 from datetime import timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -23,7 +25,7 @@ from rest_framework.response import Response
 from accounts.coaching import COACHED_DAYS, coached_players, org_coached_players, started_within
 from accounts.mail import send
 from accounts.models import Link, Notification, SentEmail, User, public_json
-from accounts.notify import page
+from accounts.notify import CATEGORY, OFF, email_choice, in_background, page, settings_note
 from accounts.profiles import parse_id
 from organizations.models import Organization
 from scheduling.models import CoachEvent, EventSignup
@@ -45,6 +47,9 @@ LIMIT_PERIOD = timedelta(days=7)
 # Who of the players coached a message can be for.
 PLAYER_CHOICES = ('all', 'youth', 'adults')
 STOP_SALT = 'outreach-stop'
+COACH_MESSAGES = CATEGORY['coach_messages']
+
+logger = logging.getLogger(__name__)
 
 
 def error(message, code=status.HTTP_400_BAD_REQUEST):
@@ -177,6 +182,10 @@ def audience(sender, organization=None, event=None, filters=None):
     )
     if event:
         left_out |= set(
+            MessageCopy.objects.filter(message__event=event, message__sent_at__isnull=False).values_list('user_id', flat=True)
+        )
+        # Invites sent before they went by email alone were notifications.
+        left_out |= set(
             Notification.objects.filter(kind=Notification.Kind.EVENT_INVITE, coach_message__event=event)
             .values_list('user_id', flat=True)
         )
@@ -223,6 +232,8 @@ def audience_json(sender, organization, event, filters):
         ],
         'fill': event_values(event),
         'noBirthDate': no_birth_date(sender, organization, event, filters),
+        # How many of them won't get it: they have no verified email, or turned off emails from coaches.
+        'notEmailed': sum(1 for person, _ in people if not emailable(person)),
     }
 
 
@@ -292,7 +303,7 @@ def messages(request):
     """GET ?organizationId=: the messages and invites you sent as a coach, or that the organization sent, newest
     first, and the drafts. POST {organizationId, subject, text, adultText, filters} sends a message; POST {eventId,
     text, adultText, filters} sends an invite to the event, with text optional. Either goes to the audience (see
-    audience_view) as a notification, each with their names filled in. With draft: true, it's saved, not sent.
+    audience_view) by email, each with their names filled in. With draft: true, it's saved, not sent.
     Returns the message, with sentTo."""
     if request.method == 'GET':
         organization, refused = find_sender(request, request.query_params.get('organizationId'))
@@ -361,7 +372,6 @@ def save(request, message):
             f'{who} sent {WEEKLY_LIMIT} messages and invites this week, the most there can be. You can send another '
             f'on {again:%A, %B} {again.day} at {clock_time(again)}.'
         )
-    kind = Notification.Kind.EVENT_INVITE if event else Notification.Kind.COACH_MESSAGE
     values = event_values(event)
     with transaction.atomic():
         message.sent_to, message.sent_at = len(people), timezone.now()
@@ -373,7 +383,7 @@ def save(request, message):
             )
             for person, players in people
         )
-        Notification.objects.bulk_create(Notification(user=person, kind=kind, coach_message=message) for person, _ in people)
+    transaction.on_commit(lambda: in_background(lambda: email_copies(message.pk)))
     return Response(message.to_json(), status=status.HTTP_201_CREATED)
 
 
@@ -459,12 +469,12 @@ def stop_one_click(request, token):
     return HttpResponse('You won\'t get these messages anymore.', content_type='text/plain')
 
 
-def unsubscribe_headers(notification):
+def unsubscribe_headers(user, message):
     """The headers that let email apps show their own Unsubscribe button for a message's email, which stops its
     sender in one click. None without an API address to send them to."""
     if not settings.API_URL:
         return None
-    token = stop_token(notification.user, notification.coach_message)
+    token = stop_token(user, message)
     return {
         'List-Unsubscribe': f'<{settings.API_URL}/api/outreach/stop/{token}/>',
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
@@ -520,29 +530,50 @@ def tell_stopped(user, name):
     transaction.on_commit(lambda: send(f'You stopped messages from {name}', body, user.email, SentEmail.Type.OTHER))
 
 
-def email_parts(notification, line, link):
-    """(paragraphs, written): the paragraphs of an email about a message or invite: what they wrote, the event's
-    link, how to reply, why they got it, and how to stop them. written is the paragraphs the sender wrote, which
-    are shown as they are, never as the email's button."""
-    message, user = notification.coach_message, notification.user
+def emailable(user):
+    """Whether someone gets messages from coaches by email: they have a verified email and didn't turn them off."""
+    return bool(user.is_active and user.email and user.email_verified and email_choice(user, COACH_MESSAGES) != OFF)
+
+
+def email_copies(message_id):
+    """Emails each person their copy of a message that was just sent."""
+    message = CoachMessage.objects.select_related('sender', 'organization', 'event__location').get(pk=message_id)
+    for copy in message.copies.select_related('user'):
+        user = copy.user
+        if not emailable(user):
+            continue
+        try:
+            subject, body, written = email_of(message, user, copy.text)
+            send(subject, body, user.email, SentEmail.Type.COACH_MESSAGE, headers=unsubscribe_headers(user, message), written=written)
+        except Exception:
+            logger.exception('Emailing message %s to %s failed', message.pk, user.email)
+
+
+def email_of(message, user, text):
+    """(subject, body, written): someone's email of a message or invite: what they wrote, the event's link, how to
+    reply, why they got it, and how to stop them. written is the paragraphs the sender wrote, which are shown as they
+    are, never as the email's button."""
     name = message.from_name()
-    text = message.text_for(user)
+    event = message.event
     written = [p.strip('\n') for p in text.split('\n\n') if p.strip()]
-    parts = [text] if not message.event_id else [line, *([text] if text else [])]
     sender = message.sender if message.sender.is_active else None
     reply = sender and page(f'/messages/new?to={sender.pk}')
-    if message.event_id:
-        if link:
+    if event:
+        subject = f'{name} invited you to {event.title} on {event.date:%a, %b} {event.date.day}.'
+        parts = [subject, *([text] if text else [])]
+        if link := page(event.page_path()):
             parts.append(f'See it and sign up: {link}')
         if reply:
             parts.append(f'To reply to {sender.full_name or "them"}: {reply}')
-    elif reply:
-        parts.append(f'Reply to {sender.full_name or "them"}: {reply}')
-    elif link:
-        parts.append(f'See it on EveryGameHQ: {link}')
+    else:
+        subject = message.subject
+        parts = [text]
+        if reply:
+            parts.append(f'Reply to {sender.full_name or "them"}: {reply}')
     parts.append(f'{name} sent this because you or your child were on their team or at their event in the last year.')
     if stop_link := page(f'/stop-messages?token={stop_token(user, message)}'):
         parts.append(f'To stop messages from {name}: {stop_link}')
     if settings.MAILING_ADDRESS:
         parts.append(f'EveryGameHQ, {settings.MAILING_ADDRESS}')
-    return parts, written
+    parts.append(settings_note(COACH_MESSAGES))
+    return subject, '\n\n'.join(parts), written

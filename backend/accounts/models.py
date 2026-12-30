@@ -526,7 +526,8 @@ class Notification(models.Model):
         # To a coach an organization's admin put on one of its events, to run it or help.
         ORGANIZATION_EVENT_COACHING = 'organization_event_coaching', "Working an organization's event"
         # To the families of players a coach or organization coached in the last year: a message from them, or an
-        # invite to one of their events. coach_message is what they sent.
+        # invite to one of their events. coach_message is what they sent. Only ones sent before these went by email
+        # alone (outreach/views.py); there are no new ones.
         COACH_MESSAGE = 'coach_message', 'Message from a coach'
         EVENT_INVITE = 'event_invite', 'Invite to an event'
         # To whoever runs a team (its coaches and manager, and its admins), but not who reported it or whose it is: a
@@ -845,6 +846,8 @@ class SentEmail(models.Model):
         NOTIFICATION = 'notification', 'Notification'
         # A day's notifications in one email, for someone who chose a daily summary.
         DIGEST = 'digest', 'Daily summary'
+        # A message or event invite a coach or organization sent by email from the Marketing page (outreach).
+        COACH_MESSAGE = 'coach_message', 'Message from a coach'
         # Anything sent without saying what it is, like Django's own emails.
         OTHER = 'other', 'Other'
 

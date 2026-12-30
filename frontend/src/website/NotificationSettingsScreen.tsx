@@ -101,15 +101,17 @@ export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId
             <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{c.label}</Text>
             <Text style={[body, { marginBottom: 8 }]}>{c.about}</Text>
             <Choice
-              options={EMAIL_CHOICES}
+              options={c.emailOnly ? EMAIL_CHOICES.filter((o) => o.key !== 'digest') : EMAIL_CHOICES}
               value={c.email}
               onChange={(email) => email !== c.email && save('categories', { notifications: { email: { [c.key]: email } } })}
             />
-            <Checkbox
-              checked={c.push}
-              label="On my phone"
-              onPress={() => save('categories', { notifications: { push: { [c.key]: !c.push } } })}
-            />
+            {!c.emailOnly && (
+              <Checkbox
+                checked={c.push}
+                label="On my phone"
+                onPress={() => save('categories', { notifications: { push: { [c.key]: !c.push } } })}
+              />
+            )}
             {c.text !== null && (
               <Checkbox
                 checked={c.text}

@@ -230,13 +230,13 @@ export const HELP_ARTICLES: HelpArticle[] = [
     summary: 'Send news and event invites to the families of players you\'ve coached in the last year, with their names filled in.',
     for: ['coaches'],
     body: [
-      { p: 'Messages go to the families of players you coached in the last year, on one of your teams or at one of your events. A youth\'s parents and guardians get them, never the youth; adult players get their own. Each person gets one, however many of their children you coached.' },
+      { p: 'Messages go to the families of players you coached in the last year, on one of your teams or at one of your events. A youth\'s parents and guardians get them, never the youth; adult players get their own. Each person gets one, however many of their children you coached. They\'re sent by email.' },
       { h: 'Write a message' },
       {
         steps: [
           'Go to **Marketing** (in the header, or on Home).',
           'Choose **News**, or **Invite to an event** and pick the event.',
-          'Under **Who it\'s for**, choose all players, youth players, or adult players, and if you like, the youngest and oldest age and the events they came to. **See who** lists everyone it goes to.',
+          'Under **Who it\'s for**, choose all players, youth players, or adult players, and if you like, the youngest and oldest age and the events they came to. **See who** lists everyone it goes to, and it says how many of them won\'t get it because they turned off emails from coaches or haven\'t verified an email address.',
           'Write your message. Choose a fill-in, like **{first name}** or **{player}**, to put each family\'s names in it. Below it, see what each person will get.',
           'Choose **Send**, or **Save draft** to finish it later from **Drafts**.',
         ],
@@ -245,7 +245,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { p: 'Ages are on the day you send it. Players with no date of birth are left out when you choose an age, unless you choose **Include players with no date of birth**.' },
       { p: 'When you invite families to an event, families who are already signed up, or already invited, aren\'t invited again. Each invite has a button to the event\'s page, where they sign up. **Invite past players** on the event\'s page opens the Message Builder with it chosen.' },
       { tip: 'An organization\'s admins send messages from the organization, to its players: choose **From** and the organization at the top of Marketing. Its events\' invites come from the organization too.' },
-      { p: 'You can send 5 messages and invites a week. Families can reply to you in Messages, and stop your messages at any time, from the message or from the link in its email.' },
+      { p: 'You can send 5 messages and invites a week. Families can reply to you in Messages, and stop your messages at any time, from the link in its email or in the Contact Center on their Account page.' },
     ],
   },
   {

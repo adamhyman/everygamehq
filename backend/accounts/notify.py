@@ -50,6 +50,8 @@ class Category:
     kinds: frozenset
     # Whether they're texted unless they choose otherwise. None for categories that are never texted.
     text: bool | None = None
+    # Only emailed, right away or not at all: no daily summary, and nothing on their phones.
+    email_only: bool = False
 
 
 # In the order the settings page and the daily summary list them.
@@ -111,7 +113,7 @@ CATEGORIES = (
         'coach_messages', 'Messages from coaches',
         'Messages and event invites from coaches and organizations whose teams or events you or your children were '
         'part of in the last year. You can stop any one of them.',
-        NOW, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}),
+        NOW, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}), email_only=True,
     ),
     Category(
         'reports', 'Reports',
@@ -136,6 +138,8 @@ EMAILED_ELSEWHERE = EVENT_CHANGES.kinds | {K.PARENT_INVITE}
 def email_choice(user, category):
     """NOW, DIGEST, or OFF: how they're emailed about this category."""
     chosen = (user.notification_settings or {}).get('email', {}).get(category.key)
+    if category.email_only and chosen == DIGEST:
+        return NOW
     return chosen if chosen in EMAIL_CHOICES else category.email
 
 
@@ -161,6 +165,8 @@ def parse_settings(value, current):
     for key, choice in value.get('email', {}).items():
         if key not in CATEGORY or choice not in EMAIL_CHOICES:
             raise ValidationError('Choose right away, daily summary, or no emails.')
+        if CATEGORY[key].email_only and choice == DIGEST:
+            raise ValidationError(f'{CATEGORY[key].label} are emailed right away or not at all.')
         merged['email'][key] = choice
     for key, on in value.get('text', {}).items():
         if key not in CATEGORY or CATEGORY[key].text is None:
@@ -216,6 +222,7 @@ def settings_json(user, can_change):
             {
                 'key': c.key, 'label': c.label, 'about': c.about, 'email': email_choice(user, c),
                 'text': texts_on(user, c) if c.text is not None else None, 'push': pushes_on(user, c),
+                'emailOnly': c.email_only,
             }
             for c in CATEGORIES
         ],
@@ -283,12 +290,11 @@ def settings_note(category, what='emails'):
 
 def deliver(user, category, *, subject, body, line, link=None, text=None, path=None, alert=None, starts_at=None,
             notification=None,
-            email=True, email_type=SentEmail.Type.NOTIFICATION, headers=None, written=None):
+            email=True, email_type=SentEmail.Type.NOTIFICATION):
     """Emails this person about something, now or in their daily summary, pushes it to their phones, and texts them,
     now or once their silent hours end, as they chose for its category. subject and body are the email, line how the
     summary and the push say it, and link its page (path on the website, which the push opens). alert: what the push
-    says instead, if not line. text is the text, for news that's texted, and starts_at when the event it's about starts. email: False when it's emailed some other way. headers: extra headers for the email sent right away.
-    written: paragraphs someone wrote, shown as they are (email_layout.py).
+    says instead, if not line. text is the text, for news that's texted, and starts_at when the event it's about starts. email: False when it's emailed some other way.
     Nothing goes to an email or phone they haven't verified. Sending failures are logged, and saved with the sent emails
     and texts."""
     if not user.is_active:
@@ -306,7 +312,7 @@ def deliver(user, category, *, subject, body, line, link=None, text=None, path=N
     if email and user.email and user.email_verified and choice != OFF:
         if choice == NOW:
             try:
-                send(subject, body, user.email, email_type, headers=headers, written=written)
+                send(subject, body, user.email, email_type)
             except Exception:
                 logger.exception('Email to %s failed', user.email)
         else:
@@ -370,18 +376,10 @@ def send_notifications(ids):
                 continue
             line, path = said
             link = page(path)
-            headers = written = None
-            if n.coach_message_id:
-                from outreach.views import email_parts, unsubscribe_headers
-
-                parts, written = email_parts(n, line, link)
-                headers = unsubscribe_headers(n)
-            else:
-                parts = [line] + ([f'See it on EveryGameHQ: {link}'] if link else [])
-            subject = n.coach_message.subject if n.coach_message_id and n.coach_message.subject else line
+            parts = [line] + ([f'See it on EveryGameHQ: {link}'] if link else [])
             deliver(
-                user, category, subject=subject, body='\n\n'.join([*parts, settings_note(category)]), line=line,
-                link=link, path=path, notification=n, email=bool(emailed), headers=headers, written=written,
+                user, category, subject=line, body='\n\n'.join([*parts, settings_note(category)]), line=line,
+                link=link, path=path, notification=n, email=bool(emailed),
             )
         except Exception:
             logger.exception('Sending notification %s failed', n.pk)

@@ -18,7 +18,7 @@ import {
   type NotificationCategory,
 } from './api';
 import { useGoTo } from './routes';
-import { Button, Card, Checkbox, Choice, Message } from './ui';
+import { Button, Card, Choice, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -27,7 +27,6 @@ const CATEGORY = 'coach_messages';
 
 const EMAIL_CHOICES: { key: EmailChoice; label: string }[] = [
   { key: 'now', label: 'Email right away' },
-  { key: 'digest', label: 'Daily summary' },
   { key: 'off', label: 'No emails' },
 ];
 
@@ -77,14 +76,9 @@ export function ContactCenter() {
     }
   };
 
-  const saveChannel = (changes: { email?: EmailChoice; push?: boolean }) =>
+  const saveEmail = (email: EmailChoice) =>
     act(async () => {
-      const settings = await api.saveNotificationSettings({
-        notifications: {
-          ...(changes.email && { email: { [CATEGORY]: changes.email } }),
-          ...(changes.push !== undefined && { push: { [CATEGORY]: changes.push } }),
-        },
-      });
+      const settings = await api.saveNotificationSettings({ notifications: { email: { [CATEGORY]: email } } });
       setCategory(settings.categories.find((c) => c.key === CATEGORY) ?? null);
     }, 'Saved.');
 
@@ -123,11 +117,10 @@ export function ContactCenter() {
       {category && (
         <Card title="How they reach you">
           <Text style={[body, { marginBottom: 8 }]}>
-            Messages and invites always show on your Notifications page. They're never texted. Choose whether they're emailed
-            too, and sent to your phone. These are the same as Messages from coaches on the Notifications tab.
+            Messages and invites come by email. They're never texted. This is the same as Messages from coaches on the
+            Notifications tab.
           </Text>
-          <Choice options={EMAIL_CHOICES} value={category.email} onChange={(email) => email !== category.email && saveChannel({ email })} />
-          <Checkbox checked={category.push} label="On my phone" detail="with the EveryGameHQ app" onPress={() => saveChannel({ push: !category.push })} />
+          <Choice options={EMAIL_CHOICES} value={category.email} onChange={(email) => email !== category.email && saveEmail(email)} />
         </Card>
       )}
 

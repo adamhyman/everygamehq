@@ -50,7 +50,7 @@ function Recipients({ audience, invite, from }: { audience: Audience | null; inv
   const { t } = useTheme();
   const [open, setOpen] = useState(false);
   if (!audience) return <ActivityIndicator style={{ alignSelf: 'flex-start', marginBottom: 10 }} />;
-  const { players, recipients, noBirthDate } = audience;
+  const { players, recipients, noBirthDate, notEmailed } = audience;
   return (
     <View style={{ marginBottom: 12 }}>
       {players.length === 0 ? (
@@ -66,6 +66,11 @@ function Recipients({ audience, invite, from }: { audience: Audience | null; inv
           <Text accessibilityRole="button" style={{ color: t.accent }} onPress={() => setOpen((v) => !v)}>
             {open ? 'Hide who' : 'See who'}
           </Text>
+        </Text>
+      )}
+      {!!notEmailed && (
+        <Text style={{ color: t.muted, lineHeight: 20, marginTop: 4 }}>
+          {notEmailed} of {recipients} won't get it: they turned off emails from coaches, or haven't verified an email address.
         </Text>
       )}
       {!!noBirthDate && (
