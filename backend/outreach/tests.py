@@ -43,7 +43,7 @@ class OutreachTests(TestCase):
         went_to_event(self.coach, self.lee, days_ago=200)
 
     def audience(self, user=None, **params):
-        return client_for(user or self.coach).get('/api/outreach/audience/', params)
+        return client_for(user or self.coach).post('/api/outreach/audience/', params, format='json')
 
     def send(self, user=None, expect=201, **data):
         with self.captureOnCommitCallbacks(execute=True):
@@ -209,6 +209,167 @@ class OutreachTests(TestCase):
     def test_no_unsubscribe_header_without_the_apis_address(self):
         self.send(subject='Summer camp', text='Hi')
         self.assertNotIn('List-Unsubscribe', mail.outbox[0].extra_headers)
+
+
+def years_ago(years):
+    today = timezone.localdate()
+    return today.replace(year=today.year - years) - timedelta(days=1)
+
+
+@override_settings(WEB_APP_URL='https://web.example.com')
+class MarketingTests(TestCase):
+    """Choosing who a message is for, filling in their names, drafts, and the weekly limit."""
+
+    def setUp(self):
+        self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Lee', is_coach=True)
+        self.mom = User.objects.create_user('sam@example.com', None, first_name='Sam', is_parent=True, email_verified=True)
+        self.dad = User.objects.create_user('dan@example.com', None, first_name='Dan', is_parent=True)
+        self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH, birth_date=years_ago(10))
+        self.lee = User.objects.create_user(None, None, first_name='Lee', type=User.Type.YOUTH, birth_date=years_ago(14))
+        self.max = User.objects.create_user(None, None, first_name='Max', type=User.Type.YOUTH)
+        self.ash = User.objects.create_user('ash@example.com', None, first_name='Ash', is_player=True, email_verified=True)
+        for child in (self.kim, self.lee, self.max):
+            link(self.mom, child)
+        link(self.dad, self.kim)
+        coach_team(self.coach, self.kim, self.ash, self.max)
+        self.clinic = went_to_event(self.coach, self.lee, days_ago=200)
+        EventSignup.objects.create(event=self.clinic, person=self.kim, signed_up_by=self.mom)
+
+    def audience(self, **data):
+        res = client_for(self.coach).post('/api/outreach/audience/', data, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        return res.data
+
+    def send(self, user=None, expect=201, **data):
+        with self.captureOnCommitCallbacks(execute=True):
+            res = client_for(user or self.coach).post('/api/outreach/messages/', data, format='json')
+        self.assertEqual(res.status_code, expect, res.data)
+        return res.data
+
+    def players(self, **filters):
+        return [p['player']['firstName'] for p in self.audience(filters=filters)['players']]
+
+    def camp(self, **fields):
+        location = CoachLocation.objects.create(coach=self.coach, name='Gym')
+        return CoachEvent.objects.create(
+            coach=self.coach, location=location, title='Clinic', date=timezone.localdate() + timedelta(days=5),
+            start=480, end=600, timezone='UTC', **fields,
+        )
+
+    def test_choosing_players_by_age(self):
+        self.assertEqual(self.players(), ['Ash', 'Kim', 'Lee', 'Max'])
+        self.assertEqual(self.players(minAge=12), ['Lee'])
+        self.assertEqual(self.players(maxAge=12), ['Kim'])
+        self.assertEqual(self.players(minAge=9, maxAge=14), ['Kim', 'Lee'])
+        # Ash and Max have no date of birth: the coach is told, and can include them.
+        self.assertEqual(self.audience(filters={'minAge': 9})['noBirthDate'], 2)
+        self.assertEqual(self.players(minAge=9, noAge=True), ['Ash', 'Kim', 'Lee', 'Max'])
+        res = client_for(self.coach).post('/api/outreach/audience/', {'filters': {'minAge': 15, 'maxAge': 9}}, format='json')
+        self.assertEqual(res.data['error'], "The youngest age can't be more than the oldest.")
+
+    def test_choosing_players_who_came_to_an_event_or_youth_or_adults(self):
+        self.assertEqual(self.players(eventIds=[self.clinic.id]), ['Kim', 'Lee'])
+        self.assertEqual(self.players(players='adults'), ['Ash'])
+        self.assertEqual(self.players(players='youth'), ['Kim', 'Lee', 'Max'])
+        # Only their own events from the last year.
+        other = User.objects.create_user('cy@example.com', None, is_coach=True)
+        theirs = went_to_event(other, self.lee, days_ago=3)
+        res = client_for(self.coach).post('/api/outreach/audience/', {'filters': {'eventIds': [theirs.id]}}, format='json')
+        self.assertEqual(res.data['error'], 'Choose from your events in the last year.')
+        builder = client_for(self.coach).get('/api/outreach/builder/').data
+        self.assertEqual([e['id'] for e in builder['past']], [self.clinic.id])
+
+    def test_each_person_gets_their_own_names_filled_in(self):
+        camp = self.camp()
+        text = "Hi {first name},\n\nIt would be great if {player} can come!\n\nHere's a link: {event link}\n\nThanks,\nCoach Pat"
+        res = self.audience(eventId=camp.id)
+        self.assertEqual(
+            [(p['name'], p['fill']['player']) for p in res['people']],
+            [('Ash', 'you'), ('Dan', 'Kim'), ('Sam', 'Kim, Lee, and Max')],
+        )
+        self.assertEqual(res['fill']['event time'], '8:00 AM to 10:00 AM')
+        self.send(eventId=camp.id, text=text, adultText='Hi {first name}, hope you can make {event day}!')
+        sam = client_for(self.mom).get('/api/notifications/').data['notifications'][0]['coachMessage']['text']
+        self.assertEqual(
+            sam, f"Hi Sam,\n\nIt would be great if Kim, Lee, and Max can come!\n\nHere's a link: https://web.example.com/events/{camp.id}\n\nThanks,\nCoach Pat",
+        )
+        ash = client_for(self.ash).get('/api/notifications/').data['notifications'][0]['coachMessage']['text']
+        self.assertEqual(ash, f'Hi Ash, hope you can make {camp.date:%A, %B} {camp.date.day}!')
+        # The coach sees what they wrote.
+        sent = client_for(self.coach).get('/api/outreach/messages/').data['messages'][0]
+        self.assertEqual((sent['text'], sent['adultText']), (text, 'Hi {first name}, hope you can make {event day}!'))
+
+    def test_the_coachs_own_link_stays_in_what_they_wrote(self):
+        camp = self.camp()
+        self.send(eventId=camp.id, filters={'players': 'youth'}, text="Here's a link to the event: {event link}\n\nThanks,\nCoach Pat")
+        [email] = mail.outbox
+        html = email.alternatives[0][0]
+        # What Pat wrote comes before the button, with Pat's link in it, not made into the button.
+        written = html.split('See it and sign up', 1)[0]
+        self.assertIn(f'a link to the event: <a href="https://web.example.com/events/{camp.id}"', written)
+        self.assertIn('Thanks,<br>Coach Pat', written)
+        # Sam can reply to Pat in Messages.
+        self.assertIn(f'To reply to Pat Lee: https://web.example.com/messages/new?to={self.coach.id}', email.body)
+
+    def test_a_message_replies_to_whoever_sent_it(self):
+        self.send(filters={'players': 'adults'}, subject='Summer camp', text='Sign-ups open Monday.')
+        [email] = mail.outbox
+        self.assertIn(f'Reply to Pat Lee: https://web.example.com/messages/new?to={self.coach.id}', email.body)
+        note = client_for(self.ash).get('/api/notifications/').data['notifications'][0]
+        self.assertEqual(note['coachMessage']['from']['replyTo']['id'], self.coach.id)
+
+    @override_settings(MAILING_ADDRESS='123 Main St, Springfield, IL 62701')
+    def test_emails_have_the_mailing_address(self):
+        self.send(subject='Summer camp', text='Hi')
+        self.assertIn('EveryGameHQ, 123 Main St, Springfield, IL 62701', mail.outbox[0].body)
+
+    def test_fill_ins_are_checked(self):
+        self.assertEqual(
+            self.send(expect=400, subject='Hi', text='Hi {name}')['error'],
+            "There's no fill-in called {name}. Use {first name}, {player}, {event link}, {event day}, or {event time}.",
+        )
+        self.assertIn('needs an event', self.send(expect=400, subject='Hi', text='See {event link}')['error'])
+        # Any case and spacing.
+        self.send(subject='Hi', text='Hi {First  Name}')
+        self.assertEqual(client_for(self.mom).get('/api/notifications/').data['notifications'][0]['coachMessage']['text'], 'Hi Sam')
+
+    def test_drafts_are_kept_until_sent(self):
+        draft = self.send(draft=True, subject='', text='Half written', filters={'minAge': 12})
+        self.assertIsNone(draft['sentAt'])
+        self.assertEqual(Notification.objects.count(), 0)
+        listed = client_for(self.coach).get('/api/outreach/messages/').data
+        self.assertEqual(([d['id'] for d in listed['drafts']], listed['messages']), ([draft['id']], []))
+        coach = client_for(self.coach)
+        res = coach.put(f"/api/outreach/messages/{draft['id']}/", {'draft': True, 'subject': 'Camp', 'text': 'Better', 'filters': {'minAge': 12}}, format='json')
+        self.assertEqual(res.data['text'], 'Better')
+        # Only its writer sees it.
+        self.assertEqual(client_for(self.dad).put(f"/api/outreach/messages/{draft['id']}/", {}, format='json').status_code, 404)
+        with self.captureOnCommitCallbacks(execute=True):
+            res = coach.put(f"/api/outreach/messages/{draft['id']}/", {'subject': 'Camp', 'text': 'Better', 'filters': {'minAge': 12}}, format='json')
+        self.assertEqual((res.status_code, res.data['sentTo']), (201, 1))
+        self.assertEqual([n.user for n in Notification.objects.all()], [self.mom])
+        # Sent, it isn't a draft anymore.
+        self.assertEqual(coach.delete(f"/api/outreach/messages/{draft['id']}/").status_code, 404)
+        other = self.send(draft=True, subject='Later', text='')
+        self.assertEqual(coach.delete(f"/api/outreach/messages/{other['id']}/").status_code, 204)
+
+    def test_organization_drafts_are_shared_by_its_admins(self):
+        club = Organization.objects.create(name='Westside Hoops')
+        OrganizationStaff.objects.create(organization=club, user=self.dad, role='admin')
+        OrganizationStaff.objects.create(organization=club, user=self.coach, role='admin')
+        draft = self.send(organizationId=club.id, draft=True, subject='Tryouts', text='Saturday')
+        res = client_for(self.dad).get('/api/outreach/messages/', {'organizationId': club.id}).data
+        self.assertEqual([d['id'] for d in res['drafts']], [draft['id']])
+
+    def test_a_week_has_a_limit(self):
+        for i in range(5):
+            self.send(subject=f'News {i}', text='Hi')
+        self.assertEqual(client_for(self.coach).get('/api/outreach/builder/').data['sentThisWeek'], 5)
+        self.assertIn('sent 5 messages and invites this week', self.send(expect=400, subject='More', text='Hi')['error'])
+        # Drafts don't count, and a week later it's open again.
+        self.send(draft=True, subject='More', text='Hi')
+        CoachMessage.objects.filter(sent_at__isnull=False).update(sent_at=timezone.now() - timedelta(days=8))
+        self.send(subject='More', text='Hi')
 
 
 class ContactCenterTests(TestCase):

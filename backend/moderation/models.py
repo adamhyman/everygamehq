@@ -15,6 +15,7 @@ class StaffAction(models.Model):
         LIFT_BAN = 'lift_ban', 'Let someone send messages again'
         KEEP_PERSON = 'keep_person', 'Took no action on a reported person'
         TURN_OFF = 'turn_off', 'Turned off an account'
+        VIEW_ACCOUNT = 'view_account', 'Looked at an account'
 
     # Kept when the staff member's account is deleted, without them.
     staff = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name='+')

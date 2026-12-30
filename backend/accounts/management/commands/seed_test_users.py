@@ -14,7 +14,8 @@ from teams.models import Team, TeamMember, TeamStaff
 
 # Who they are, and how they're connected: the coach coaches the youth on the coach's team, and the parent is the
 # youth's parent. The
-# player isn't linked to anyone. Grandparent is the youth's grandparent, managing them like a parent. Parent2 is only Youth2's parent, with no coach. CoachMS is a
+# player isn't linked to anyone. Grandparent is the youth's grandparent, managing them like a parent. Parent2 is only Youth2's parent, with no coach. Parent3 is a parent with no
+# children yet. CoachMS is a
 # coach with the multi-sport beta, and no players yet. ParentMS is YouthMS's and YouthMS2's parent, and all three have the
 # multi-sport beta.
 # Coach2 is a second coach, with no team or players yet. Staff is EveryGameHQ staff, who sees the Reports page.
@@ -33,6 +34,7 @@ ACCOUNTS = [
     {'key': 'parent2', 'first_name': 'Parent2', 'last_name': 'Test', 'username': 'parent2', 'is_parent': True, 'birth_date': date(1988, 6, 30)},
     {'key': 'youth2', 'first_name': 'Youth2', 'last_name': 'Test', 'username': 'youth2', 'type': User.Type.YOUTH,
      'birth_date': date(2016, 9, 20)},
+    {'key': 'parent3', 'first_name': 'Parent3', 'last_name': 'Test', 'username': 'parent3', 'is_parent': True, 'birth_date': date(1991, 3, 22)},
     {'key': 'CoachMS', 'first_name': 'CoachMS', 'last_name': 'Test', 'username': 'coachms', 'is_coach': True,
      'beta_features': [User.BetaFeature.MULTISPORT], 'birth_date': date(1990, 1, 18)},
     {'key': 'ParentMS', 'first_name': 'ParentMS', 'last_name': 'Test', 'username': 'parentms', 'is_parent': True,

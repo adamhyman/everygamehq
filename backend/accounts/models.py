@@ -618,7 +618,7 @@ class Notification(models.Model):
             'eventAsk': self.event_ask.to_json() if self.event_ask else None,
             'organizationStaff': self.organization_staff_json() if self.kind == self.Kind.ORGANIZATION_STAFF else None,
             # stopped: whether they stopped messages from whoever sent it since.
-            'coachMessage': self.coach_message.to_json() | {'stopped': self.coach_message.stopped_by(self.user)}
+            'coachMessage': self.coach_message.to_json(self.user) | {'stopped': self.coach_message.stopped_by(self.user)}
             if self.coach_message else None,
             'chatMessage': self.chat_message_json() if self.chat_message else None,
             'media': {'id': self.media.id, 'kind': self.media.kind, 'caption': self.media.caption} if self.media else None,

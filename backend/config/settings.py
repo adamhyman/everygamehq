@@ -249,6 +249,8 @@ WEB_APP_URL = os.environ.get('WEB_APP_URL', 'http://localhost:8081' if DEBUG els
 # This API's own address, e.g. https://api.everygamehq.com, for links in emails that the API answers itself, like the
 # one-click unsubscribe that Gmail and Yahoo show for messages from coaches. Without it there's no such link.
 API_URL = os.environ.get('API_URL', 'http://localhost:8000' if DEBUG else '').rstrip('/')
+# EveryGameHQ's mailing address, which the law (CAN-SPAM) says goes in the emails of coaches' messages to families.
+MAILING_ADDRESS = os.environ.get('MAILING_ADDRESS', '')
 
 # The website calls the API from another address. It sends a token header, not cookies.
 CORS_URLS_REGEX = r'^/api/.*$'

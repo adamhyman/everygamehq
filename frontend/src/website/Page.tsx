@@ -12,6 +12,7 @@ import { InviteScreen } from './InviteScreen';
 import { LeagueManageScreen } from './LeagueManageScreen';
 import { LeagueScreen } from './LeagueScreen';
 import { LegalScreen } from './LegalScreen';
+import { MarketingScreen } from './MarketingScreen';
 import { ConversationScreen, MessagesScreen, NewMessageScreen } from './MessagesScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { OrganizationManageScreen } from './OrganizationManageScreen';
@@ -19,10 +20,9 @@ import { OrganizationScreen } from './OrganizationScreen';
 import { StopMessagesScreen } from './Outreach';
 import { PersonScreen } from './PersonScreen';
 import { PhotosScreen } from './PhotosScreen';
-import { ReportsScreen } from './ReportsScreen';
 import { SECTION_PATHS, type Route } from './routes';
 import { hasSchedule, ScheduleScreen } from './ScheduleScreen';
-import { Inbox, TeamsAndPractice } from './Tabbed';
+import { Inbox, StaffTools, TeamsAndPractice } from './Tabbed';
 import { TeamEventScreen } from './TeamSchedule';
 import { TeamScreen } from './TeamScreen';
 
@@ -96,7 +96,18 @@ export function Page({
   if (route.page === 'teamEvent') return <TeamEventScreen key={route.id} id={route.id} goTo={goTo} />;
   if (route.page === 'conversation') return <ConversationScreen key={route.id} id={route.id} user={user} goTo={goTo} />;
   if (route.page === 'teamChat') return <ConversationScreen key={`team-${route.teamId}`} teamId={route.teamId} user={user} goTo={goTo} />;
-  if (route.page === 'reports') return <ReportsScreen key={user.id} user={user} goTo={goTo} />;
+  if (route.page === 'reports') return <StaffTools key={user.id} user={user} goTo={goTo} start="reports" account={null} />;
+  if (route.page === 'staffAccounts')
+    return <StaffTools key={`${user.id}-${route.id}`} user={user} goTo={goTo} start="accounts" account={route.id} />;
+  if (route.page === 'marketing')
+    return (
+      <MarketingScreen
+        key={`${user.id}-${route.organizationId}-${route.eventId}`}
+        user={user}
+        organizationId={route.organizationId}
+        eventId={route.eventId}
+      />
+    );
   if (route.page === 'newMessage')
     return <NewMessageScreen key={`${route.to}-${route.player}`} user={user} to={route.to} player={route.player} goTo={goTo} redirect={redirect} />;
   const account = { user, onUserChanged: setUser, onLogOut };

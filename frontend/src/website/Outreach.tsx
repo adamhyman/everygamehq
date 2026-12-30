@@ -1,188 +1,30 @@
 // Messages and event invites from coaches and organizations to the families of players they coached in the last
-// year (backend/outreach): writing one, seeing who it goes to and what was sent, and the page an email's stop link
-// opens. People see and stop who can message them in the Contact Center (ContactCenter.tsx).
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+// year (backend/outreach): the way into writing one on the Marketing page (MarketingScreen.tsx), and the page an
+// email's stop link opens. People see and stop who can message them in the Contact Center (ContactCenter.tsx).
+import { useEffect, useState } from 'react';
+import { ActivityIndicator, Text, View } from 'react-native';
 
-import { formatDate } from '../dates';
 import { useTheme } from '../theme';
-import { api, ApiError, fullName, type Audience, type CoachMessage, type OrganizationRef, type StopInfo } from './api';
-import { Button, Card, Field, Message } from './ui';
+import { api, ApiError, type OrganizationRef, type StopInfo } from './api';
+import { useGoTo } from './routes';
+import { Button, Card, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
-// Who it goes to: how many people, and a list by player that opens.
-function Recipients({ audience, invite }: { audience: Audience | null; invite: boolean }) {
-  const { t } = useTheme();
-  const [open, setOpen] = useState(false);
-  if (!audience) return <ActivityIndicator style={{ alignSelf: 'flex-start', marginBottom: 10 }} />;
-  const { players, recipients } = audience;
-  if (players.length === 0) {
-    return (
-      <Text style={{ color: t.muted, lineHeight: 20, marginBottom: 10 }}>
-        {invite
-          ? "Nobody to invite: the players you've coached in the last year are signed up already, or there are none yet."
-          : "Nobody yet. Messages go to the families of players you've coached in the last year, on a team or at an event."}
-      </Text>
-    );
-  }
-  return (
-    <View style={{ marginBottom: 12 }}>
-      <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>
-        Goes to {recipients} {recipients === 1 ? 'person' : 'people'}: the parents and guardians of {players.length}{' '}
-        {players.length === 1 ? 'player' : 'players'} you've coached in the last year, or the players themselves if they're
-        adults.{' '}
-        <Text accessibilityRole="button" style={{ color: t.accent }} onPress={() => setOpen((v) => !v)}>
-          {open ? 'Hide who' : 'See who'}
-        </Text>
-      </Text>
-      {open &&
-        players.map(({ player, to }) => (
-          <Text key={player.id} style={{ color: t.text, lineHeight: 22, marginTop: 4 }}>
-            {fullName(player)}
-            <Text style={{ color: t.muted }}>
-              {' · '}
-              {to.length ? `to ${to.join(', ')}` : invite ? 'already invited, or no one to send it to' : 'no one to send it to'}
-            </Text>
-          </Text>
-        ))}
-    </View>
-  );
-}
-
-// Writing a message to the families of players coached in the last year, or with event, an invite to it. With
-// organization, it's from the organization, to its players.
-export function WriteMessage({
-  organization,
-  event,
-  onSent,
-  onCancel,
-}: {
-  organization?: OrganizationRef;
-  event?: { id: number; title: string };
-  onSent: (message: CoachMessage) => void;
-  onCancel?: () => void;
-}) {
-  const [audience, setAudience] = useState<Audience | null>(null);
-  const [subject, setSubject] = useState('');
-  const [text, setText] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    api.audience(event ? { eventId: event.id } : { organizationId: organization?.id }).then(setAudience, (e) => setError(errorText(e)));
-  }, [event?.id, organization?.id]);
-
-  const send = async () => {
-    setError(null);
-    setBusy(true);
-    try {
-      onSent(
-        await api.sendMessage(event ? { eventId: event.id, text } : { ...(organization && { organizationId: organization.id }), subject, text }),
-      );
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <View>
-      <Message text={error} />
-      <Recipients audience={audience} invite={!!event} />
-      {!event && <Field label="Subject" value={subject} onChangeText={setSubject} maxLength={120} placeholder="Summer camp sign-ups are open" />}
-      <Field
-        label={event ? 'Note (optional)' : 'Message'}
-        value={text}
-        onChangeText={setText}
-        multiline
-        numberOfLines={event ? 3 : 6}
-        maxLength={5000}
-        hint={event ? `They get a link to ${event.title}'s page, where they sign up.` : undefined}
-      />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        <Button
-          label={event ? 'Send invites' : 'Send'}
-          onPress={send}
-          busy={busy}
-          disabled={!audience?.recipients || (!event && (!subject.trim() || !text.trim()))}
-        />
-        {onCancel && <Button label="Cancel" kind="secondary" onPress={onCancel} />}
-      </View>
-    </View>
-  );
-}
-
-// The messages and invites sent, newest first.
-function SentList({ messages }: { messages: CoachMessage[] }) {
-  const { t } = useTheme();
-  const [open, setOpen] = useState<number | null>(null);
-  if (messages.length === 0) return null;
-  return (
-    <View style={{ marginTop: 16 }}>
-      <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 4 }}>Sent</Text>
-      {messages.map((m) => (
-        <Pressable
-          key={m.id}
-          onPress={() => setOpen(open === m.id ? null : m.id)}
-          accessibilityRole="button"
-          style={{ paddingVertical: 8, borderTopWidth: 1, borderTopColor: t.grid }}
-        >
-          <Text style={{ color: t.text, fontWeight: '600' }}>{m.event ? `Invite to ${m.event.title}` : m.subject}</Text>
-          <Text style={{ color: t.muted, marginTop: 2 }}>
-            {formatDate(m.createdAt)} · to {m.sentTo} {m.sentTo === 1 ? 'person' : 'people'}
-          </Text>
-          {open === m.id && !!m.text && <Text style={{ color: t.mutedStrong, marginTop: 6, lineHeight: 20 }}>{m.text}</Text>}
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
-// A card for messaging the families of players coached in the last year: a coach's own, or an organization's.
+// A card for messaging the families of players coached in the last year, a coach's own or an organization's, which
+// opens the Marketing page (MarketingScreen.tsx).
 export function MessageFamilies({ organization }: { organization?: OrganizationRef }) {
   const { t } = useTheme();
-  const [writing, setWriting] = useState(false);
-  const [sent, setSent] = useState<CoachMessage[]>([]);
-  const [note, setNote] = useState<string | null>(null);
-
-  const load = useCallback(() => {
-    api.sentMessages(organization?.id).then((res) => setSent(res.messages), () => {});
-  }, [organization?.id]);
-  useEffect(load, [load]);
-
+  const goTo = useGoTo();
   return (
     <Card title="Message families">
-      {note && <Message kind="success" text={note} />}
-      {writing ? (
-        <WriteMessage
-          organization={organization}
-          onCancel={() => setWriting(false)}
-          onSent={(m) => {
-            setWriting(false);
-            setNote(`Sent to ${m.sentTo} ${m.sentTo === 1 ? 'person' : 'people'}.`);
-            load();
-          }}
-        />
-      ) : (
-        <>
-          <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 12 }}>
-            Send news to the families of players {organization ? `${organization.name} has` : "you've"} coached in the last
-            year, on a team or at an event. They can stop your messages at any time.
-          </Text>
-          <View style={{ flexDirection: 'row' }}>
-            <Button
-              label="Write a message"
-              onPress={() => {
-                setNote(null);
-                setWriting(true);
-              }}
-            />
-          </View>
-        </>
-      )}
-      <SentList messages={sent} />
+      <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 12 }}>
+        Send news and event invites to the families of players {organization ? `${organization.name} has` : "you've"} coached in the
+        last year, on a team or at an event, chosen by age and by the events they came to. They can stop your messages at any time.
+      </Text>
+      <View style={{ flexDirection: 'row' }}>
+        <Button label="Open Marketing" onPress={() => goTo(organization ? `/marketing?org=${organization.id}` : '/marketing')} />
+      </View>
     </Card>
   );
 }

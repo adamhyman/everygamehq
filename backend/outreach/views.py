@@ -5,6 +5,9 @@ A youth's parents and guardians get them, never the youth; an adult player gets 
 however many of their children it's for. Nobody who stopped messages from the sender gets them, and nobody gets a
 second invite to the same event. Emails about them carry a link that stops them without logging in (stop)."""
 
+from datetime import timedelta
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
 from django.conf import settings
 from django.core import signing
 from django.db import transaction
@@ -17,21 +20,30 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts.coaching import coached_players, org_coached_players
+from accounts.coaching import COACHED_DAYS, coached_players, org_coached_players, started_within
 from accounts.mail import send
 from accounts.models import Link, Notification, SentEmail, User, public_json
 from accounts.notify import page
 from accounts.profiles import parse_id
 from organizations.models import Organization
-from scheduling.models import CoachEvent
+from scheduling.models import CoachEvent, EventSignup
+from scheduling.times import clock
 
 from .contacts import contact_center
-from .models import BlockedSender, CoachMessage
+from .fill import check, event_values, fill, person_values
+from .models import BlockedSender, CoachMessage, MessageCopy
 
 MAX_SUBJECT = 120
 MAX_TEXT = 5000
 # How many sent messages the list shows.
 SENT_SHOWN = 50
+# How many upcoming events a message can invite to are listed.
+UPCOMING_SHOWN = 50
+# How many messages and invites a coach, or an organization, can send in a week, so families aren't flooded.
+WEEKLY_LIMIT = 5
+LIMIT_PERIOD = timedelta(days=7)
+# Who of the players coached a message can be for.
+PLAYER_CHOICES = ('all', 'youth', 'adults')
 STOP_SALT = 'outreach-stop'
 
 
@@ -69,13 +81,92 @@ def find_event(request, event_id):
     return event, None
 
 
-def audience(sender, organization=None, event=None):
-    """Who it goes to: [(player, [the people who get it for them])], players by name. For an event, players already
-    signed up are left out, and so is anyone already invited to it."""
+def find_sender_or_event(request, data):
+    """(organization, event, None) for what the request is from and about, or (None, None, an error response). An
+    invite to an organization's event is from the organization."""
+    if data.get('eventId') is not None:
+        event, refused = find_event(request, data.get('eventId'))
+        return (None, None, refused) if refused else (event.organization, event, None)
+    organization, refused = find_sender(request, data.get('organizationId'))
+    return organization, None, refused
+
+
+def past_events(sender, organization):
+    """The events that started in the last year whose players a message can be for: the organization's, or the ones
+    the coach worked."""
+    events = CoachEvent.objects.filter(organization=organization) if organization else CoachEvent.objects.filter(
+        CoachEvent.worked_by(sender)
+    )
+    found = started_within(events.select_related('location', 'coach', 'organization'), COACHED_DAYS)
+    return sorted(found, key=lambda e: e.starts_at(), reverse=True)
+
+
+def upcoming_events(sender, organization):
+    """The events they can invite people to: the organization's, or the coach's own, that haven't started."""
+    events = CoachEvent.objects.filter(organization=organization) if organization else CoachEvent.objects.filter(
+        coach=sender, organization__isnull=True
+    )
+    events = events.filter(canceled_at__isnull=True, date__gte=timezone.localdate() - timedelta(days=1))
+    return [e for e in events.select_related('location', 'coach', 'organization')[:UPCOMING_SHOWN] if not e.started()]
+
+
+def read_filters(data, sender, organization):
+    """The filters sent with a message, checked: {minAge, maxAge, noAge, eventIds, players}. Raises ValueError."""
+    found = data.get('filters') or {}
+    if not isinstance(found, dict):
+        raise ValueError('filters must be an object.')
+    filters = {}
+    for name in ('minAge', 'maxAge'):
+        value = found.get(name)
+        if value is None or value == '':
+            continue
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= 120:
+            raise ValueError('Ages are whole numbers of years.')
+        filters[name] = value
+    if filters.get('minAge', 0) > filters.get('maxAge', 120):
+        raise ValueError("The youngest age can't be more than the oldest.")
+    if found.get('noAge'):
+        filters['noAge'] = True
+    ids = found.get('eventIds') or []
+    if not isinstance(ids, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in ids):
+        raise ValueError('eventIds must be a list of ids.')
+    if ids:
+        known = {e.pk for e in past_events(sender, organization)}
+        if not set(ids) <= known:
+            raise ValueError('Choose from your events in the last year.')
+        filters['eventIds'] = sorted(set(ids))
+    players = found.get('players') or 'all'
+    if players not in PLAYER_CHOICES:
+        raise ValueError('players must be all, youth, or adults.')
+    if players != 'all':
+        filters['players'] = players
+    return filters
+
+
+def fits(player, filters):
+    """Whether a player is one the filters are for."""
+    kind = filters.get('players')
+    if (kind == 'youth' and player.type != User.Type.YOUTH) or (kind == 'adults' and player.type == User.Type.YOUTH):
+        return False
+    if 'minAge' in filters or 'maxAge' in filters:
+        age = player.age
+        if age is None:
+            return bool(filters.get('noAge'))
+        return filters.get('minAge', 0) <= age <= filters.get('maxAge', 200)
+    return True
+
+
+def audience(sender, organization=None, event=None, filters=None):
+    """Who it goes to: [(player, [the people who get it for them])], players by name, only the ones the filters are
+    for. For an event, players already signed up are left out, and so is anyone already invited to it."""
+    filters = filters or {}
     ids = org_coached_players(organization) if organization else coached_players(sender)
     if event:
         ids -= set(event.signups.values_list('person_id', flat=True))
+    if filters.get('eventIds'):
+        ids &= set(EventSignup.objects.filter(event__in=filters['eventIds']).values_list('person_id', flat=True))
     players = list(User.objects.filter(pk__in=ids, is_active=True).order_by('first_name', 'last_name'))
+    players = [p for p in players if fits(p, filters)]
     families = {}
     youth = [p.pk for p in players if p.type == User.Type.YOUTH]
     for link in Link.objects.filter(member__in=youth, deleted=False, manager__is_active=True).select_related('manager'):
@@ -96,29 +187,86 @@ def audience(sender, organization=None, event=None):
     return found
 
 
-def audience_json(found):
+def no_birth_date(sender, organization, event, filters):
+    """How many players an age filter leaves out because nobody added their date of birth, so the coach can choose to
+    include them."""
+    if filters.get('noAge') or not ({'minAge', 'maxAge'} & filters.keys()):
+        return 0
+    everyone = audience(sender, organization, event, {**filters, 'noAge': True})
+    return sum(1 for player, _ in everyone if player.birth_date is None)
+
+
+def recipients(found):
+    """[(person, [their players it's for])], each person once. Someone who's a player and a parent in it gets it
+    about their children."""
+    people = {}
+    for player, to in found:
+        for person in to:
+            people.setdefault(person.pk, (person, []))[1].append(player)
+    for person, players in people.values():
+        if len(players) > 1 and person in players:
+            players.remove(person)
+    return sorted(people.values(), key=lambda row: row[0].full_name)
+
+
+def audience_json(sender, organization, event, filters):
+    found = audience(sender, organization, event, filters)
+    people = recipients(found)
     return {
-        'players': [{'player': public_json(p), 'to': [u.full_name or 'No name' for u in people]} for p, people in found],
+        'players': [{'player': public_json(p), 'to': [u.full_name or 'No name' for u in to]} for p, to in found],
         # Each person once, however many of their children it's for.
-        'recipients': len({u.pk for _, people in found for u in people}),
+        'recipients': len(people),
+        # What each person's fill-ins will be, to preview the message as they'll get it.
+        'people': [
+            {'name': person.full_name or 'No name', 'adult': players == [person], 'fill': person_values(person, players)}
+            for person, players in people
+        ],
+        'fill': event_values(event),
+        'noBirthDate': no_birth_date(sender, organization, event, filters),
     }
 
 
-@api_view(['GET'])
+@api_view(['POST'])
 def audience_view(request):
-    """GET ?organizationId= or ?eventId=: who a message, or an invite to the event, would go to now."""
-    data = request.query_params
-    event = None
-    if data.get('eventId') is not None:
-        event, refused = find_event(request, data.get('eventId'))
-        if refused:
-            return refused
-        organization = event.organization
-    else:
-        organization, refused = find_sender(request, data.get('organizationId'))
-        if refused:
-            return refused
-    return Response(audience_json(audience(request.user, organization, event)))
+    """POST {organizationId} or {eventId}, with filters: who a message, or an invite to the event, would go to now,
+    and their fill-ins."""
+    organization, event, refused = find_sender_or_event(request, request.data)
+    if refused:
+        return refused
+    try:
+        filters = read_filters(request.data, request.user, organization)
+    except ValueError as e:
+        return error(str(e))
+    return Response(audience_json(request.user, organization, event, filters))
+
+
+def event_json(event):
+    return {**event.notice_json(), 'minAge': event.min_age, 'maxAge': event.max_age}
+
+
+def sent_lately(sender, organization):
+    """The messages sent in the last week, oldest first, that count toward the weekly limit."""
+    found = CoachMessage.objects.filter(sent_at__gt=timezone.now() - LIMIT_PERIOD, organization=organization)
+    if organization is None:
+        found = found.filter(sender=sender)
+    return list(found.order_by('sent_at'))
+
+
+@api_view(['GET'])
+def builder(request):
+    """GET ?organizationId=: what writing a message needs: the events it can invite to, the past ones whose players it
+    can be for, and how many more can be sent this week."""
+    organization, refused = find_sender(request, request.query_params.get('organizationId'))
+    if refused:
+        return refused
+    lately = sent_lately(request.user, organization)
+    return Response({
+        'upcoming': [event_json(e) for e in upcoming_events(request.user, organization)],
+        'past': [event_json(e) for e in past_events(request.user, organization)],
+        'weeklyLimit': WEEKLY_LIMIT,
+        'sentThisWeek': len(lately),
+        'nextAt': round((lately[0].sent_at + LIMIT_PERIOD).timestamp() * 1000) if len(lately) >= WEEKLY_LIMIT else None,
+    })
 
 
 def text_of(data, field, max_length, required):
@@ -133,49 +281,111 @@ def text_of(data, field, max_length, required):
     return value
 
 
+def mine(request, sent):
+    """The messages whoever's asking sent, or that the organization sent."""
+    found = CoachMessage.objects.filter(organization=sent['organization'])
+    return found.filter(sender=request.user) if sent['organization'] is None else found
+
+
 @api_view(['GET', 'POST'])
 def messages(request):
-    """GET ?organizationId=: the messages and invites you sent as a coach, or that the organization sent, newest first.
-    POST {organizationId, subject, text} sends a message; POST {eventId, text} sends an invite to the event, with text
-    optional. Either goes to the audience (see audience_view) as a notification. Returns the message, with sentTo."""
-    data = request.data if request.method == 'POST' else request.query_params
-    event = None
-    if request.method == 'POST' and data.get('eventId') is not None:
-        event, refused = find_event(request, data.get('eventId'))
-        if refused:
-            return refused
-        organization = event.organization
-    else:
-        organization, refused = find_sender(request, data.get('organizationId'))
-        if refused:
-            return refused
+    """GET ?organizationId=: the messages and invites you sent as a coach, or that the organization sent, newest
+    first, and the drafts. POST {organizationId, subject, text, adultText, filters} sends a message; POST {eventId,
+    text, adultText, filters} sends an invite to the event, with text optional. Either goes to the audience (see
+    audience_view) as a notification, each with their names filled in. With draft: true, it's saved, not sent.
+    Returns the message, with sentTo."""
     if request.method == 'GET':
-        sent = CoachMessage.objects.filter(organization=organization)
-        if organization is None:
-            sent = sent.filter(sender=request.user)
-        sent = sent.select_related('sender', 'organization', 'event__location', 'event__coach', 'event__organization')
-        return Response({'messages': [m.to_json() for m in sent[:SENT_SHOWN]]})
+        organization, refused = find_sender(request, request.query_params.get('organizationId'))
+        if refused:
+            return refused
+        found = mine(request, {'organization': organization}).select_related(
+            'sender', 'organization', 'event__location', 'event__coach', 'event__organization'
+        )
+        return Response({
+            'messages': [m.to_json() for m in found.filter(sent_at__isnull=False)[:SENT_SHOWN]],
+            'drafts': [m.to_json() for m in found.filter(sent_at__isnull=True).order_by('-updated_at')],
+        })
+    return save(request, CoachMessage(sender=request.user))
 
+
+@api_view(['PUT', 'DELETE'])
+def message_one(request, message_id):
+    """A draft: PUT changes it, as POST to messages takes, and sends it unless draft is true. DELETE deletes it."""
+    message = CoachMessage.objects.filter(pk=message_id, sent_at__isnull=True).select_related('organization').first()
+    if message is None or not (message.organization.is_admin(request.user) if message.organization_id else message.sender_id == request.user.pk):
+        return error('No such draft.', status.HTTP_404_NOT_FOUND)
+    if request.method == 'DELETE':
+        message.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    # Whoever sends it is who it's from.
+    message.sender = request.user
+    return save(request, message)
+
+
+def save(request, message):
+    """Saves a message from what was sent, as a draft, or sends it."""
+    data = request.data
+    draft = bool(data.get('draft'))
+    organization, event, refused = find_sender_or_event(request, data)
+    if refused:
+        return refused
     try:
-        subject = '' if event else text_of(data, 'subject', MAX_SUBJECT, required=True)
-        text = text_of(data, 'text', MAX_TEXT, required=event is None)
+        subject = '' if event else text_of(data, 'subject', MAX_SUBJECT, required=not draft)
+        text = text_of(data, 'text', MAX_TEXT, required=event is None and not draft)
+        adult_text = text_of(data, 'adultText', MAX_TEXT, required=False)
+        filters = read_filters(data, request.user, organization)
+        for written in (subject, text, adult_text):
+            check(written, event)
     except ValueError as e:
         return error(str(e))
-    people = {u.pk: u for _, found in audience(request.user, organization, event) for u in found}
+    message.organization, message.event, message.subject, message.text = organization, event, subject, text
+    message.adult_text, message.filters = adult_text, filters
+    if draft:
+        created = message.pk is None
+        message.save()
+        return Response(message.to_json(), status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+    people = recipients(audience(request.user, organization, event, filters))
     if not people:
         return error(
             'Nobody to invite: everyone you could invite is signed up, already invited, or has no one to send it to.'
             if event else
-            "Nobody to send it to yet. It goes to the families of players you've coached in the last year, on a team "
-            'or at one of your events.'
+            "Nobody to send it to. It goes to the families of players you've coached in the last year, on a team or "
+            'at one of your events, that fit who you chose.'
+        )
+    lately = sent_lately(request.user, organization)
+    if len(lately) >= WEEKLY_LIMIT:
+        again = timezone.localtime(lately[0].sent_at + LIMIT_PERIOD, zoneinfo(request.user))
+        who = 'The organization has' if organization else "You've"
+        return error(
+            f'{who} sent {WEEKLY_LIMIT} messages and invites this week, the most there can be. You can send another '
+            f'on {again:%A, %B} {again.day} at {clock_time(again)}.'
         )
     kind = Notification.Kind.EVENT_INVITE if event else Notification.Kind.COACH_MESSAGE
+    values = event_values(event)
     with transaction.atomic():
-        message = CoachMessage.objects.create(
-            sender=request.user, organization=organization, event=event, subject=subject, text=text, sent_to=len(people),
+        message.sent_to, message.sent_at = len(people), timezone.now()
+        message.save()
+        MessageCopy.objects.bulk_create(
+            MessageCopy(
+                message=message, user=person,
+                text=fill(adult_text if adult_text and players == [person] else text, person_values(person, players) | values),
+            )
+            for person, players in people
         )
-        Notification.objects.bulk_create(Notification(user=u, kind=kind, coach_message=message) for u in people.values())
+        Notification.objects.bulk_create(Notification(user=person, kind=kind, coach_message=message) for person, _ in people)
     return Response(message.to_json(), status=status.HTTP_201_CREATED)
+
+
+def zoneinfo(user):
+    try:
+        return ZoneInfo(user.timezone or 'UTC')
+    except (ValueError, ZoneInfoNotFoundError):
+        return ZoneInfo('UTC')
+
+
+def clock_time(moment):
+    return clock(moment.hour * 60 + moment.minute)
 
 
 def block_json(user):
@@ -311,14 +521,28 @@ def tell_stopped(user, name):
 
 
 def email_parts(notification, line, link):
-    """The paragraphs of an email about a message or invite: what they wrote, the event's link, why they got it, and
-    how to stop them."""
+    """(paragraphs, written): the paragraphs of an email about a message or invite: what they wrote, the event's
+    link, how to reply, why they got it, and how to stop them. written is the paragraphs the sender wrote, which
+    are shown as they are, never as the email's button."""
     message, user = notification.coach_message, notification.user
     name = message.from_name()
-    parts = [message.text] if not message.event_id else [line, *([message.text] if message.text else [])]
-    if link:
-        parts.append(f'See it and sign up: {link}' if message.event_id else f'See it on EveryGameHQ: {link}')
+    text = message.text_for(user)
+    written = [p.strip('\n') for p in text.split('\n\n') if p.strip()]
+    parts = [text] if not message.event_id else [line, *([text] if text else [])]
+    sender = message.sender if message.sender.is_active else None
+    reply = sender and page(f'/messages/new?to={sender.pk}')
+    if message.event_id:
+        if link:
+            parts.append(f'See it and sign up: {link}')
+        if reply:
+            parts.append(f'To reply to {sender.full_name or "them"}: {reply}')
+    elif reply:
+        parts.append(f'Reply to {sender.full_name or "them"}: {reply}')
+    elif link:
+        parts.append(f'See it on EveryGameHQ: {link}')
     parts.append(f'{name} sent this because you or your child were on their team or at their event in the last year.')
     if stop_link := page(f'/stop-messages?token={stop_token(user, message)}'):
         parts.append(f'To stop messages from {name}: {stop_link}')
-    return parts
+    if settings.MAILING_ADDRESS:
+        parts.append(f'EveryGameHQ, {settings.MAILING_ADDRESS}')
+    return parts, written

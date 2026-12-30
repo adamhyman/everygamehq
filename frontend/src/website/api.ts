@@ -447,8 +447,19 @@ export type AppNotification = {
   media: { id: number; kind: 'photo' | 'video'; caption: string } | null;
 };
 
-// Who a message is from: a coach, or an organization (sent by one of its admins).
-export type MessageSender = { name: string; coach: ApiUser | null; organization: OrganizationRef | null };
+// Who a message is from: a coach, or an organization (sent by one of its admins). replyTo is who wrote it, to
+// answer in Messages.
+export type MessageSender = { name: string; coach: ApiUser | null; organization: OrganizationRef | null; replyTo: ApiUser | null };
+
+// Which of the players coached in the last year a message is for. Ages are on the day it's sent; noAge includes
+// players with no date of birth when an age is chosen. eventIds: only players who came to any of these events.
+export type MessageFilters = {
+  minAge?: number;
+  maxAge?: number;
+  noAge?: boolean;
+  eventIds?: number[];
+  players?: 'all' | 'youth' | 'adults';
+};
 
 // A message, or an invite to an event (event set, subject empty, text optional), from a coach or organization to the
 // families of players they coached in the last year.
@@ -463,11 +474,46 @@ export type CoachMessage = {
   // How many people got it.
   sentTo: number;
   createdAt: number;
+  // null for a draft.
+  sentAt: number | null;
+  // Only for its sender: what adult players get instead of text, who it's for, and the event it invites to.
+  adultText?: string;
+  filters?: MessageFilters;
+  eventId?: number | null;
 };
 
 // Who a message or invite would go to: each player coached in the last year, and who gets it for them (a youth's
-// parents and guardians, or an adult player themselves). An empty to means nobody gets it for that player.
-export type Audience = { players: { player: ApiUser; to: string[] }[]; recipients: number };
+// parents and guardians, or an adult player themselves). An empty to means nobody gets it for that player. people is
+// each person it goes to, with their fill-ins (adult: an adult player, who gets the adult version), and fill the
+// event's. noBirthDate: how many players the ages leave out for having no date of birth.
+export type Audience = {
+  players: { player: ApiUser; to: string[] }[];
+  recipients: number;
+  people: { name: string; adult: boolean; fill: Record<string, string> }[];
+  fill: Record<string, string>;
+  noBirthDate: number;
+};
+
+// What writing a message needs: the events it can invite to, the ones in the last year whose players it can be for,
+// and how many more can be sent this week (nextAt: when the next one can, once the limit is reached).
+export type MessageBuilder = {
+  upcoming: (CoachEventNotice & { minAge: number | null; maxAge: number | null })[];
+  past: (CoachEventNotice & { minAge: number | null; maxAge: number | null })[];
+  weeklyLimit: number;
+  sentThisWeek: number;
+  nextAt: number | null;
+};
+
+// A message as written in the Message Builder. With draft, it's saved, not sent.
+export type MessageDraft = {
+  organizationId?: number;
+  eventId?: number;
+  subject: string;
+  text: string;
+  adultText: string;
+  filters: MessageFilters;
+  draft?: boolean;
+};
 
 // A coach or organization you stopped messages from.
 export type BlockedSender = { id: number; name: string; coach: ApiUser | null; organization: OrganizationRef | null };
@@ -565,6 +611,76 @@ export type ReportsPage = {
   bans: MessagingBan[];
   done: StaffAction[];
   waiting: number;
+};
+
+// An account in staff's search results.
+export type FoundAccount = StaffPerson & { email: string | null; phone: string | null; joinedAt: number };
+
+// A report about something of theirs, or about them: a photo or video they added, a message they sent, or them.
+export type AccountReport = {
+  id: number;
+  about: 'photo' | 'video' | 'message' | 'person';
+  reason: string;
+  reasonLabel: string | null;
+  details: string;
+  reportedBy: StaffPerson | null;
+  createdAt: number;
+  open: boolean;
+};
+
+type TeamRow = { id: number; name: string };
+
+// Everything about an account, for EveryGameHQ staff (backend/moderation/accounts.py).
+export type StaffAccountPage = {
+  account: FoundAccount & {
+    emailVerified: boolean;
+    phoneVerified: boolean;
+    birthDate: string | null;
+    age: number | null;
+    timezone: string | null;
+    claimed: boolean;
+    canRsvp: boolean;
+    createdBy: StaffPerson | null;
+    // Null when they haven't logged in since it started being kept.
+    lastLogin: number | null;
+    loggedIn: boolean;
+    betaFeatures: string[];
+    staff: boolean;
+    djangoAdmin: boolean;
+  };
+  // Who turned it off, if it's off: themselves, a parent (byPerson), or EveryGameHQ.
+  state: { on: boolean; by: 'self' | 'parent' | 'everygamehq' | null; byPerson?: StaffPerson | null; at: number | null; deleteAfter: number | null };
+  ban: { staff: ApiUser | null; createdAt: number } | null;
+  devices: { platform: string; addedAt: number; usedAt: number }[];
+  calendarFeed: boolean;
+  family: {
+    parents: { person: StaffPerson; relationship: string | null }[];
+    children: { person: StaffPerson; relationship: string | null }[];
+    requests: { player: StaffPerson; parent: StaffPerson; createdAt: number }[];
+  };
+  teams: {
+    playing: (TeamRow & { joinedAt: number; leftAt: number | null })[];
+    running: (TeamRow & { role: string })[];
+    past: (TeamRow & { role: string })[];
+  };
+  organizations: (TeamRow & { role: string })[];
+  leagues: { slug: string; name: string }[];
+  events: {
+    coaching: number;
+    coachingUpcoming: number;
+    signups: number;
+    recentSignups: { id: number; title: string; date: string; signedUpBy: StaffPerson }[];
+    registrations: { league: string; season: string; division: string; status: string; createdAt: number }[];
+  };
+  photos: { uploaded: number; deleted: number; hidden: number; taggedIn: number };
+  messages: { conversations: number; sent: number; removed: number; blocked: StaffPerson[]; blockedBy: StaffPerson[] };
+  practice: { stats: number; practiceSessions: number; drillSessions: number };
+  reports: AccountReport[];
+  reportsMade: number;
+  notifications: { total: number; unread: number };
+  emails: { subject: string; type: string; status: string; error: string; sentAt: number }[];
+  texts: { type: string; status: string; error: string; sentAt: number }[];
+  staffActions: StaffAction[];
 };
 
 // Conversations between adults (backend/messaging): two people, a group, or a team's chat, whose members come from its
@@ -749,6 +865,7 @@ export const TEST_ACCOUNTS = __DEV__
       { identifier: 'player@everygamehq.test', label: 'Player' },
       { identifier: 'parent2@everygamehq.test', label: 'Parent2' },
       { identifier: 'youth2@everygamehq.test', label: 'Youth2' },
+      { identifier: 'parent3@everygamehq.test', label: 'Parent3' },
       { identifier: 'coachms@everygamehq.test', label: 'CoachMS' },
       { identifier: 'parentms@everygamehq.test', label: 'ParentMS' },
       { identifier: 'youthms@everygamehq.test', label: 'YouthMS' },
@@ -1764,12 +1881,15 @@ export const api = {
   guardianRequests: () => call<{ requests: GuardianRequest[] }>('/api/guardian-requests/'),
   // Messages and event invites to the families of players coached in the last year: as a coach, or with an
   // organizationId, as that organization (its admins only). An invite's organization is its event's.
-  audience: (to: { organizationId?: number; eventId?: number }) =>
-    call<Audience>(`/api/outreach/audience/?${to.eventId ? `eventId=${to.eventId}` : to.organizationId ? `organizationId=${to.organizationId}` : ''}`),
+  audience: (to: { organizationId?: number; eventId?: number; filters?: MessageFilters }) => call<Audience>('/api/outreach/audience/', to),
+  messageBuilder: (organizationId?: number) =>
+    call<MessageBuilder>(`/api/outreach/builder/${organizationId ? `?organizationId=${organizationId}` : ''}`),
   sentMessages: (organizationId?: number) =>
-    call<{ messages: CoachMessage[] }>(`/api/outreach/messages/${organizationId ? `?organizationId=${organizationId}` : ''}`),
-  sendMessage: (message: { organizationId?: number; subject: string; text: string } | { eventId: number; text: string }) =>
-    call<CoachMessage>('/api/outreach/messages/', message),
+    call<{ messages: CoachMessage[]; drafts: CoachMessage[] }>(`/api/outreach/messages/${organizationId ? `?organizationId=${organizationId}` : ''}`),
+  // Sends it, or with draft, saves it. With id, it's a draft saved before.
+  sendMessage: (message: MessageDraft, id?: number) =>
+    id ? call<CoachMessage>(`/api/outreach/messages/${id}/`, message, 'PUT') : call<CoachMessage>('/api/outreach/messages/', message),
+  deleteDraft: (id: number) => call<void>(`/api/outreach/messages/${id}/`, undefined, 'DELETE'),
   contactCenter: () => call<ContactCenter>('/api/outreach/contacts/'),
   blockedSenders: () => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/'),
   blockSender: (sender: { coachId: number } | { organizationId: number }) => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/', sender),
@@ -1789,6 +1909,10 @@ export const api = {
   // keep: take no action; ban: stop them sending messages; turnOff: turn off their account.
   reviewPerson: (reportId: number, action: 'keep' | 'ban' | 'turnOff') => call<ReportsPage>(`/api/staff/person-reports/${reportId}/`, { action }),
   liftMessagingBan: (banId: number) => call<ReportsPage>(`/api/staff/bans/${banId}/`, undefined, 'DELETE'),
+  // By name, email, phone, username, or id.
+  staffFindAccounts: (q: string) => call<{ accounts: FoundAccount[] }>(`/api/staff/accounts/?q=${encodeURIComponent(q)}`),
+  // Staff looking is kept.
+  staffAccount: (id: number) => call<StaffAccountPage>(`/api/staff/accounts/${id}/`),
   conversations: () => call<{ conversations: Conversation[] }>('/api/conversations/'),
   unreadMessages: () => call<{ unread: number }>('/api/conversations/unread/'),
   startConversation: (start: NewConversation) => call<Conversation>('/api/conversations/', start),

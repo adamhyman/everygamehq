@@ -10,6 +10,7 @@ import { api, restoreSession, saveToken, whenSignedOut, type ApiUser } from './a
 import { HELP_PATH, helpTitle } from './HelpScreen';
 import { type Section } from './HomeScreen';
 import { APP_NAME, BRAND_NAME, LEGAL_PATHS } from './LegalScreen';
+import { canMarket } from './MarketingScreen';
 import { canMessage, onMessagesRead } from './MessagesScreen';
 import { Page } from './Page';
 import { GoToContext, routeFromPath, SECTION_PATHS, SECTION_TITLES } from './routes';
@@ -30,6 +31,8 @@ export default function Website() {
   const [unreadMessages, setUnreadMessages] = useState(0);
   // For EveryGameHQ staff: how many reports are waiting.
   const [waitingReports, setWaitingReports] = useState(0);
+  // Reports and Accounts share the header's Staff link.
+  const staffPage = route.page === 'reports' || route.page === 'staffAccounts';
   // The part of the site in the header that's open, if it's one of them.
   // Links to notification settings, the Contact Center, and the app icon open the Account page.
   const view =
@@ -83,7 +86,7 @@ export default function Website() {
     api.notifications().then((res) => setUnread(res.unread), () => {});
   }, [user?.id, route]);
 
-  // The count on staff's Reports link, checked as they move around and every minute.
+  // The count of waiting reports on staff's Staff link, checked as they move around and every minute.
   useEffect(() => {
     if (!user?.staff) return setWaitingReports(0);
     const check = () => void api.staffWaiting().then((res) => setWaitingReports(res.waiting), () => {});
@@ -121,8 +124,12 @@ export default function Website() {
             ? 'App icon'
             : route.page === 'contactCenter'
             ? 'Contact Center'
+            : route.page === 'marketing'
+            ? 'Marketing'
             : route.page === 'reports'
             ? 'Reports'
+            : route.page === 'staffAccounts'
+            ? 'Accounts'
             : route.page === 'stopMessages'
             ? 'Stop messages'
             : view
@@ -189,15 +196,29 @@ export default function Website() {
                   {canMessage(user) && navLink('messages', unreadMessages ? `Messages (${unreadMessages})` : 'Messages')}
                   {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
                   {navLink('account', 'Account')}
+                  {canMarket(user) && (
+                    <Pressable
+                      onPress={() => goTo('/marketing')}
+                      accessibilityRole="link"
+                      accessibilityState={{ selected: route.page === 'marketing' }}
+                      style={{
+                        paddingVertical: 6,
+                        borderBottomWidth: 2,
+                        borderBottomColor: route.page === 'marketing' ? t.accent : 'transparent',
+                      }}
+                    >
+                      <Text style={{ color: route.page === 'marketing' ? t.heading : t.mutedStrong, fontWeight: '600' }}>Marketing</Text>
+                    </Pressable>
+                  )}
                   {user.staff && (
                     <Pressable
                       onPress={() => goTo('/staff/reports')}
                       accessibilityRole="link"
-                      accessibilityState={{ selected: route.page === 'reports' }}
-                      style={{ paddingVertical: 6, borderBottomWidth: 2, borderBottomColor: route.page === 'reports' ? t.accent : 'transparent' }}
+                      accessibilityState={{ selected: staffPage }}
+                      style={{ paddingVertical: 6, borderBottomWidth: 2, borderBottomColor: staffPage ? t.accent : 'transparent' }}
                     >
-                      <Text style={{ color: route.page === 'reports' ? t.heading : t.mutedStrong, fontWeight: '600' }}>
-                        {waitingReports ? `Reports (${waitingReports})` : 'Reports'}
+                      <Text style={{ color: staffPage ? t.heading : t.mutedStrong, fontWeight: '600' }}>
+                        {waitingReports ? `Staff (${waitingReports})` : 'Staff'}
                       </Text>
                     </Pressable>
                   )}

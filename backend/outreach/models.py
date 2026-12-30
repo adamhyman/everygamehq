@@ -4,7 +4,8 @@ from django.db import models
 
 class CoachMessage(models.Model):
     """A message from a coach, or from an organization, to the families of the players they've coached in the last
-    year (accounts/coaching.py): news, or an invite to one of their events. Each family gets it as a notification."""
+    year (accounts/coaching.py): news, or an invite to one of their events. Each family gets it as a notification,
+    with their names filled in (fill.py), and saved as a MessageCopy. Until it's sent, it's a draft."""
 
     # Who wrote it.
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
@@ -14,14 +15,21 @@ class CoachMessage(models.Model):
     event = models.ForeignKey('scheduling.CoachEvent', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     # Empty for an event invite, which is about its event.
     subject = models.CharField(max_length=120, blank=True)
-    # Optional for an event invite.
+    # Optional for an event invite. It can have fill-ins, like {first name} (fill.py).
     text = models.TextField(blank=True)
+    # What adult players get instead, since there's no parent to write to. Empty sends them text.
+    adult_text = models.TextField(blank=True)
+    # Which of the players they've coached it's for (audience.py): {minAge, maxAge, noAge, eventIds, players}.
+    filters = models.JSONField(default=dict, blank=True)
     # How many people got it.
     sent_to = models.PositiveIntegerField(default=0)
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    # None for a draft.
+    sent_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        ordering = ['-created_at', '-id']
+        ordering = ['-sent_at', '-created_at', '-id']
 
     def __str__(self):
         return f'{self.from_name()}: {self.subject or self.event}'
@@ -30,7 +38,8 @@ class CoachMessage(models.Model):
         return self.organization.name if self.organization_id else self.sender.full_name or 'A coach'
 
     def from_json(self):
-        """Who it's from: the organization, or the coach. Blocking takes either."""
+        """Who it's from: the organization, or the coach. Blocking takes either. replyTo is who wrote it, to answer
+        in Messages."""
         from accounts.models import public_json
 
         org = self.organization
@@ -38,6 +47,7 @@ class CoachMessage(models.Model):
             'name': self.from_name(),
             'coach': None if org else public_json(self.sender),
             'organization': {'id': org.id, 'slug': org.slug, 'name': org.name} if org else None,
+            'replyTo': public_json(self.sender) if self.sender.is_active else None,
         }
 
     def stopped_by(self, user):
@@ -45,16 +55,40 @@ class CoachMessage(models.Model):
         sender = {'organization': self.organization_id} if self.organization_id else {'coach': self.sender_id}
         return BlockedSender.objects.stopped().filter(user=user, **sender).exists()
 
-    def to_json(self):
-        return {
+    def text_for(self, user):
+        """What this person got: their copy, with their names filled in."""
+        copy = self.copies.filter(user=user).first()
+        return copy.text if copy else self.text
+
+    def to_json(self, user=None):
+        """As user got it, or without user, as its sender wrote it, with what only they see."""
+        found = {
             'id': self.id,
             'subject': self.subject,
-            'text': self.text,
+            'text': self.text_for(user) if user else self.text,
             'from': self.from_json(),
             'event': self.event.notice_json() if self.event_id else None,
             'sentTo': self.sent_to,
             'createdAt': round(self.created_at.timestamp() * 1000),
+            'sentAt': round(self.sent_at.timestamp() * 1000) if self.sent_at else None,
         }
+        if user is None:
+            found |= {'adultText': self.adult_text, 'filters': self.filters, 'eventId': self.event_id}
+        return found
+
+
+class MessageCopy(models.Model):
+    """What one person got of a message: its text with their name and their children's filled in."""
+
+    message = models.ForeignKey(CoachMessage, on_delete=models.CASCADE, related_name='copies')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    text = models.TextField(blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['message', 'user'], name='one_copy_each')]
+
+    def __str__(self):
+        return f'{self.message} to {self.user}'
 
 
 class BlockedSenderQuerySet(models.QuerySet):

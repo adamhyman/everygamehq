@@ -1,4 +1,5 @@
-// Parts of the site that share one place: Teams with Practice, and in the app, Messages with Notifications (Inbox).
+// Parts of the site that share one place: Teams with Practice, in the app, Messages with Notifications (Inbox), and
+// for EveryGameHQ staff, Reports with Accounts.
 import { useEffect, useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 
@@ -6,7 +7,9 @@ import { api, type ApiUser } from './api';
 import { canMessage, MessagesScreen, onMessagesRead } from './MessagesScreen';
 import { NotificationsScreen } from './NotificationsScreen';
 import { PracticeScreen } from './PracticeScreen';
+import { ReportsScreen } from './ReportsScreen';
 import { showAddress, SECTION_PATHS } from './routes';
+import { StaffAccountsScreen } from './StaffAccountsScreen';
 import { TeamsScreen } from './TeamScreen';
 import { Choice } from './ui';
 
@@ -94,6 +97,37 @@ export function Inbox({
       onChange={setTab}
     >
       {tab === 'messages' ? <MessagesScreen user={user} goTo={goTo} /> : notifications}
+    </Tabs>
+  );
+}
+
+// For EveryGameHQ staff: Reports, and Accounts (with account, the one being looked at). Each keeps its own address.
+export function StaffTools({
+  user,
+  goTo,
+  start,
+  account,
+}: {
+  user: ApiUser;
+  goTo: (path: string) => void;
+  start: 'reports' | 'accounts';
+  account: number | null;
+}) {
+  const [tab, setTab] = useState(start);
+  const choose = (next: 'reports' | 'accounts') => {
+    setTab(next);
+    showAddress(next === 'reports' ? '/staff/reports' : account ? `/staff/accounts/${account}` : '/staff/accounts');
+  };
+  return (
+    <Tabs
+      options={[
+        { key: 'reports' as const, label: 'Reports' },
+        { key: 'accounts' as const, label: 'Accounts' },
+      ]}
+      value={tab}
+      onChange={choose}
+    >
+      {tab === 'reports' ? <ReportsScreen user={user} goTo={goTo} /> : <StaffAccountsScreen user={user} id={account} goTo={goTo} />}
     </Tabs>
   );
 }

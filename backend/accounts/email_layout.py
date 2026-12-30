@@ -3,7 +3,8 @@
 The text is paragraphs separated by blank lines. A paragraph that ends with a web address ("See it and sign up:
 https://...") is a link: the first becomes a button, and everything after the button is the email's small print, like
 why they got it and where to change that. Lines starting with "- " are a list, each item linked to the address on the
-line under it. A login or verification code is shown large."""
+line under it. A login or verification code is shown large. Paragraphs someone wrote, like a coach's message, are
+shown as they are: a web address in them is a link, never the button."""
 
 import re
 
@@ -66,15 +67,19 @@ def list_html(paragraph):
     return format_html('{}<ul style="margin:0;padding-left:20px">{}</ul>', title, rows)
 
 
-def blocks(body, secret=None):
-    """The pieces of the email, in order: [(where, html)], where is 'main', 'button', or 'small' for small print."""
+def blocks(body, secret=None, written=None):
+    """The pieces of the email, in order: [(where, html)], where is 'main', 'button', or 'small' for small print.
+    written: paragraphs shown as they are."""
     found, button = [], False
+    written = {p.strip() for p in written or ()}
     where = lambda: 'small' if button else 'main'
     for paragraph in (p.strip('\n') for p in body.split('\n\n')):
         if not paragraph.strip():
             continue
         linked = LINKED.fullmatch(paragraph.strip())
-        if any(line.startswith('- ') for line in paragraph.split('\n')):
+        if paragraph.strip() in written:
+            found.append((where(), format_html('<p style="margin:0">{}</p>', text_html(paragraph))))
+        elif any(line.startswith('- ') for line in paragraph.split('\n')):
             found.append((where(), list_html(paragraph)))
         elif linked and not button:
             before, last = split_last_sentence(linked['label'].strip())
@@ -98,9 +103,9 @@ def blocks(body, secret=None):
     return found
 
 
-def email_html(subject, body, secret=None):
+def email_html(subject, body, secret=None, written=None):
     """The HTML version of an email whose text is body."""
-    parts = blocks(body, secret)
+    parts = blocks(body, secret, written)
     return render_to_string('accounts/email.html', {
         'subject': subject,
         'logo': logo_url(),

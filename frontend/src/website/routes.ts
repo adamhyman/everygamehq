@@ -52,12 +52,17 @@ export type Route =
   | { page: 'newMessage'; to: number | null; player: number | null }
   // For EveryGameHQ staff: reported photos and messages.
   | { page: 'reports' }
+  // For EveryGameHQ staff: finding an account, or with id, everything about it.
+  | { page: 'staffAccounts'; id: number | null }
   | { page: 'invite'; token: string }
   // How you're told about notifications, or with youthId, one of your children.
   | { page: 'notificationSettings'; youthId: number | null }
   // Choosing the app's icon, in the phone app.
   | { page: 'appIcon' }
   | { page: 'contactCenter' }
+  // Coaches and organizations' admins writing messages and event invites to families: as the organization, and
+  // inviting to an event, when they're set.
+  | { page: 'marketing'; organizationId: number | null; eventId: number | null }
   // Sign-up, maybe with the account type picked.
   | { page: 'signup'; role: Role | null }
   // Stopping messages from a coach or organization, from the link in a message's email. No login needed.
@@ -97,7 +102,10 @@ export function routeFromPath(address: string): Route {
   if ((m = path.match(/^\/account\/notifications(?:\/(\d+))?$/))) return { page: 'notificationSettings', youthId: m[1] ? Number(m[1]) : null };
   if (path === '/account/app-icon') return { page: 'appIcon' };
   if (path === '/staff/reports') return { page: 'reports' };
+  if ((m = path.match(/^\/staff\/accounts(?:\/(\d+))?$/))) return { page: 'staffAccounts', id: m[1] ? Number(m[1]) : null };
   if (path === '/account/contact-center') return { page: 'contactCenter' };
+  if (path === '/marketing')
+    return { page: 'marketing', organizationId: Number(queryValue(query, 'org')) || null, eventId: Number(queryValue(query, 'event')) || null };
   const token = path === '/invite' ? queryValue(query, 'token') : null;
   if (token) return { page: 'invite', token };
   const stopToken = path === '/stop-messages' ? queryValue(query, 'token') : null;

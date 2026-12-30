@@ -246,3 +246,45 @@ class PersonReportTests(ChatReportTestCase):
         self.assertEqual((page['people'], [b['person']['firstName'] for b in page['bans']]), ([], ['Val']))
         self.assertEqual(list(Notification.objects.filter(user=self.mom).values_list('kind', flat=True)), ['report_reviewed'])
         self.assertFalse(Notification.objects.filter(user=stranger).exists())
+
+
+class AccountsPageTests(GalleryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.staff = User.objects.create_user('ann@everygamehq.com', None, first_name='Ann', is_moderator=True)
+
+    def test_only_staff_find_and_see_accounts(self):
+        for user in (self.alex, self.sam):
+            self.assertEqual(client_for(user).get('/api/staff/accounts/?q=sam').status_code, 404)
+            self.assertEqual(client_for(user).get(f'/api/staff/accounts/{self.kid.id}/').status_code, 404)
+
+    def test_staff_find_accounts_by_name_email_username_or_id(self):
+        def found(q):
+            res = client_for(self.staff).get('/api/staff/accounts/', {'q': q})
+            self.assertEqual(res.status_code, 200)
+            return {a['id'] for a in res.data['accounts']}
+
+        self.assertEqual(found('riley@'), {self.riley.id})
+        self.assertEqual(found('kim'), {self.kid.id})
+        self.assertIn(self.sam.id, found(str(self.sam.id)))
+        self.assertEqual(found(''), set())
+
+    def test_an_account_shows_its_family_teams_and_reports_and_looking_is_kept(self):
+        media = self.upload(self.alex)
+        client_for(self.sam).post(f'/api/media/{media["id"]}/report/', {'reason': 'spam'}, format='json')
+        res = client_for(self.staff).get(f'/api/staff/accounts/{self.kid.id}/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([p['person']['id'] for p in res.data['family']['parents']], [self.sam.id])
+        self.assertEqual(len(res.data['teams']['playing']), 1)
+        self.assertTrue(res.data['state']['on'])
+
+        alex = client_for(self.staff).get(f'/api/staff/accounts/{self.alex.id}/').data
+        self.assertEqual([(r['about'], r['reason'], r['open']) for r in alex['reports']], [('photo', 'spam', True)])
+        self.assertEqual(alex['photos']['uploaded'], 1)
+        self.assertEqual(
+            StaffAction.objects.filter(staff=self.staff, action=StaffAction.Action.VIEW_ACCOUNT).count(), 2,
+        )
+
+    def test_shows_who_turned_an_account_off(self):
+        User.objects.filter(pk=self.alex.pk).update(is_active=False)
+        self.assertEqual(client_for(self.staff).get(f'/api/staff/accounts/{self.alex.id}/').data['state']['by'], 'everygamehq')

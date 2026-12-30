@@ -5,7 +5,7 @@ from .models import BlockedSender, CoachMessage
 
 @admin.register(CoachMessage)
 class CoachMessageAdmin(admin.ModelAdmin):
-    list_display = ['created_at', 'sender', 'organization', 'subject', 'event', 'sent_to']
+    list_display = ['created_at', 'sent_at', 'sender', 'organization', 'subject', 'event', 'sent_to']
 
 
 @admin.register(BlockedSender)

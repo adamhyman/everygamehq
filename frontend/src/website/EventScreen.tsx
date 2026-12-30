@@ -6,7 +6,6 @@ import { useTheme } from '../theme';
 import { activeSports, agesLabel, api, money, priceLabel, ApiError, fullName, mediumDate, organizationPath, repeatLabel, type ApiUser, type CoachLocation, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
 import { EventForm, EventSignups, longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
-import { WriteMessage } from './Outreach';
 import { showAddress } from './routes';
 import { zoneName } from './timezones';
 import { Button, Card, confirm, Message } from './ui';
@@ -35,7 +34,6 @@ export function EventScreen({
   // The coach's places and time zone, which the form needs, while they edit the event.
   const [editing, setEditing] = useState<{ locations: CoachLocation[]; coachZone: string } | null>(null);
   const [opening, setOpening] = useState(false);
-  const [inviting, setInviting] = useState(false);
   // The address the page loads from. Changing the event's link name changes it.
   const [pageKey, setPageKey] = useState(eventKey);
 
@@ -231,27 +229,17 @@ export function EventScreen({
       )}
       {event.youRun && !event.canceled && !event.started && (
         <Card title="Invite past players">
-          {inviting ? (
-            <WriteMessage
-              event={event}
-              onCancel={() => setInviting(false)}
-              onSent={(m) => {
-                setInviting(false);
-                setError(null);
-                setNote(`Invited ${m.sentTo} ${m.sentTo === 1 ? 'person' : 'people'}.`);
-              }}
+          <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 12 }}>
+            Send this event to the families of players {event.organization ? `${event.organization.name} has` : "you've"} coached
+            in the last year, who aren't signed up, chosen by age and by the events they came to. Each family is invited once.
+          </Text>
+          <View style={{ flexDirection: 'row' }}>
+            <Button
+              label="Invite past players"
+              kind="secondary"
+              onPress={() => goTo(`/marketing?event=${event.id}${event.organization ? `&org=${event.organization.id}` : ''}`)}
             />
-          ) : (
-            <>
-              <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 12 }}>
-                Send this event to the families of players {event.organization ? `${event.organization.name} has` : "you've"}{' '}
-                coached in the last year, who aren't signed up. Each family is invited once.
-              </Text>
-              <View style={{ flexDirection: 'row' }}>
-                <Button label="Invite past players" kind="secondary" onPress={() => setInviting(true)} />
-              </View>
-            </>
-          )}
+          </View>
         </Card>
       )}
       {event.signups && (

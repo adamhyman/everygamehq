@@ -74,6 +74,10 @@ services:
       # This API's own address, for the one-click unsubscribe in emails of messages from coaches.
       - key: API_URL
         value: https://api.everygamehq.com
+      # EveryGameHQ's mailing address, which the law (CAN-SPAM) says goes in emails of messages from coaches. Entered
+      # in the Render dashboard.
+      - key: MAILING_ADDRESS
+        sync: false
 
   # Sends the texts held until people's silent hours end, and the daily summary emails, every 10 minutes
   # (accounts/notify.py). Cron jobs aren't free: the smallest plan costs about $1 a month at this size.

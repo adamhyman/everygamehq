@@ -25,7 +25,7 @@ import { howEarly, longDate, timeLabel, timeRange } from './CoachScheduleScreen'
 import { APP_NAME } from './LegalScreen';
 import { MediaView } from './PhotosScreen';
 import { ReportForm } from './ReportForm';
-import { useOpenPage } from './routes';
+import { useGoTo, useOpenPage } from './routes';
 import { zoneNote } from './timezones';
 import { Button, Card, confirm, Message, NameLink } from './ui';
 
@@ -191,6 +191,7 @@ function Item({
 }) {
   const { t } = useTheme();
   const openPage = useOpenPage();
+  const goTo = useGoTo();
   // Reporting the photo or video someone tagged them in.
   const [reporting, setReporting] = useState(false);
   const body = { color: t.text, fontSize: 16, lineHeight: 22 };
@@ -225,6 +226,13 @@ function Item({
         {!!m.text && <Text style={[body, { color: t.mutedStrong }]}>{m.text}</Text>}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {m.event && <Button label="See it and sign up" onPress={() => openPage(m.event!.path)} />}
+          {m.from.replyTo && (
+            <Button
+              label={`Reply to ${fullName(m.from.replyTo)}`}
+              kind={m.event ? 'secondary' : 'primary'}
+              onPress={() => goTo(`/messages/new?to=${m.from.replyTo!.id}`)}
+            />
+          )}
           {m.stopped ? (
             <Text style={{ color: t.muted, alignSelf: 'center' }}>You stopped messages from {m.from.name}.</Text>
           ) : (

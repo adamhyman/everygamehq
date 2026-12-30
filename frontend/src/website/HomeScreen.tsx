@@ -7,6 +7,7 @@ import { hasRole, type ApiUser } from './api';
 import { canMessage } from './MessagesScreen';
 import { CoachingDay } from './CoachingDay';
 import { EventList } from './EventList';
+import { canMarket } from './MarketingScreen';
 import { NeedsYou } from './NotificationsScreen';
 import { PlayerCards } from './PlayerCards';
 import { hasSchedule } from './ScheduleScreen';
@@ -75,14 +76,30 @@ export function HomeScreen({
         {user.firstName ? `Hi, ${user.firstName}` : 'Welcome'}
       </Text>
       {user.staff && (
-        <Card title="Reports">
-          <Text style={{ color: t.mutedStrong, marginBottom: 12 }}>Reported photos, videos, and messages waiting for EveryGameHQ staff.</Text>
-          <Button label="Open Reports" onPress={() => goTo('/staff/reports')} />
+        <Card title="Staff">
+          <Text style={{ color: t.mutedStrong, marginBottom: 12 }}>
+            Reported photos, videos, and messages waiting for EveryGameHQ staff, and any account, with everything about it.
+          </Text>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            <Button label="Open Reports" onPress={() => goTo('/staff/reports')} />
+            <Button label="Find an account" kind="secondary" onPress={() => goTo('/staff/accounts')} />
+          </View>
         </Card>
       )}
       <NeedsYou user={user} unread={unread} onUnreadChanged={onUnreadChanged} seeAll={() => open('notifications')} />
       <PlayerCards user={user} goTo={goTo} />
       {hasRole(user, 'coach') && <CoachingDay goTo={goTo} />}
+      {canMarket(user) && (
+        <Card title="Marketing">
+          <Text style={{ color: t.mutedStrong, marginBottom: 12 }}>
+            Invite the families of players you've coached in the last year to your events, or send them news, chosen by
+            age and by the events they came to, with their names filled in.
+          </Text>
+          <View style={{ flexDirection: 'row' }}>
+            <Button label="Write a message" onPress={() => goTo('/marketing')} />
+          </View>
+        </Card>
+      )}
       {hasSchedule(user) && (
         <Card title="Coming up">
           <EventList coach={hasRole(user, 'coach')} days={7} goTo={goTo} />

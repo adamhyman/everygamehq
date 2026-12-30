@@ -181,7 +181,8 @@ def page():
     messages = sorted((message_json(m) for m in messages), key=lambda m: m['reports'][0]['createdAt'] if m['reports'] else 0)
     people = [person_report_json(r) for r in waiting_people().select_related('person', 'reported_by', 'conversation').order_by('created_at')]
     bans = MessagingBan.objects.current().select_related('user', 'staff')
-    done = StaffAction.objects.select_related('staff', 'person')[:DONE_SHOWN]
+    # Looking at accounts is kept, but would crowd out everything else here.
+    done = StaffAction.objects.exclude(action=StaffAction.Action.VIEW_ACCOUNT).select_related('staff', 'person')[:DONE_SHOWN]
     return {
         'photos': photos,
         'messages': messages,

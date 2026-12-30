@@ -283,11 +283,12 @@ def settings_note(category, what='emails'):
 
 def deliver(user, category, *, subject, body, line, link=None, text=None, path=None, alert=None, starts_at=None,
             notification=None,
-            email=True, email_type=SentEmail.Type.NOTIFICATION, headers=None):
+            email=True, email_type=SentEmail.Type.NOTIFICATION, headers=None, written=None):
     """Emails this person about something, now or in their daily summary, pushes it to their phones, and texts them,
     now or once their silent hours end, as they chose for its category. subject and body are the email, line how the
     summary and the push say it, and link its page (path on the website, which the push opens). alert: what the push
     says instead, if not line. text is the text, for news that's texted, and starts_at when the event it's about starts. email: False when it's emailed some other way. headers: extra headers for the email sent right away.
+    written: paragraphs someone wrote, shown as they are (email_layout.py).
     Nothing goes to an email or phone they haven't verified. Sending failures are logged, and saved with the sent emails
     and texts."""
     if not user.is_active:
@@ -305,7 +306,7 @@ def deliver(user, category, *, subject, body, line, link=None, text=None, path=N
     if email and user.email and user.email_verified and choice != OFF:
         if choice == NOW:
             try:
-                send(subject, body, user.email, email_type, headers=headers)
+                send(subject, body, user.email, email_type, headers=headers, written=written)
             except Exception:
                 logger.exception('Email to %s failed', user.email)
         else:
@@ -369,18 +370,18 @@ def send_notifications(ids):
                 continue
             line, path = said
             link = page(path)
-            headers = None
+            headers = written = None
             if n.coach_message_id:
                 from outreach.views import email_parts, unsubscribe_headers
 
-                parts = email_parts(n, line, link)
+                parts, written = email_parts(n, line, link)
                 headers = unsubscribe_headers(n)
             else:
                 parts = [line] + ([f'See it on EveryGameHQ: {link}'] if link else [])
             subject = n.coach_message.subject if n.coach_message_id and n.coach_message.subject else line
             deliver(
                 user, category, subject=subject, body='\n\n'.join([*parts, settings_note(category)]), line=line,
-                link=link, path=path, notification=n, email=bool(emailed), headers=headers,
+                link=link, path=path, notification=n, email=bool(emailed), headers=headers, written=written,
             )
         except Exception:
             logger.exception('Sending notification %s failed', n.pk)

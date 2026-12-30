@@ -8,6 +8,7 @@ from django.db.models import F, Q
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.timezone import now
 from rest_framework import status
 from rest_framework.authtoken.models import Token
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
@@ -70,6 +71,8 @@ def logged_in(user, code=status.HTTP_200_OK, timezone=None):
             user.save(update_fields=['timezone'])
         except ValueError:
             pass
+    # Kept for EveryGameHQ staff's Accounts page. update() so it isn't a change other devices sync.
+    User.objects.filter(pk=user.pk).update(last_login=now())
     token, _ = Token.objects.get_or_create(user=user)
     return Response({'token': token.key, 'user': user.own_json(), 'welcomeBack': welcome}, status=code)
 
