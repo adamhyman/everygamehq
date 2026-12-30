@@ -6,7 +6,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
-    "icon": "./assets/app-icons/blue.png",
+    "icon": "./assets/app-icons/center-court.png",
     "ios": {
       "bundleIdentifier": "com.everygamehq.app",
       "associatedDomains": [
@@ -20,8 +20,8 @@
     "android": {
       "package": "com.everygamehq.app",
       "adaptiveIcon": {
-        "foregroundImage": "./assets/app-icons/blue-android.png",
-        "backgroundColor": "#0E5AA8"
+        "foregroundImage": "./assets/app-icons/center-court-android.png",
+        "backgroundColor": "#C49156"
       },
       "intentFilters": [
         {
@@ -45,7 +45,7 @@
       ]
     },
     "web": {
-      "favicon": "./assets/app-icons/blue.png"
+      "favicon": "./assets/logo/favicon.png"
     },
     "plugins": [
       "expo-status-bar",
@@ -60,6 +60,14 @@
       [
         "expo-alternate-app-icons",
         [
+          {
+            "name": "Blue",
+            "ios": "./assets/app-icons/blue.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/blue-android.png",
+              "backgroundColor": "#0E5AA8"
+            }
+          },
           {
             "name": "Navy",
             "ios": "./assets/app-icons/navy.png",
@@ -98,6 +106,14 @@
             "android": {
               "foregroundImage": "./assets/app-icons/red-white-blue-android.png",
               "backgroundColor": "#122945"
+            }
+          },
+          {
+            "name": "Court",
+            "ios": "./assets/app-icons/court.png",
+            "android": {
+              "foregroundImage": "./assets/app-icons/court-android.png",
+              "backgroundColor": "#C59257"
             }
           }
         ]

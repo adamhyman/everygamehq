@@ -23,12 +23,14 @@ export const canChooseAppIcon = !!appIcons;
 
 // Each name matches one in the expo-alternate-app-icons plugin in app.json; null is the app's own icon.
 const ICONS: { name: string | null; label: string; preview: number }[] = [
-  { name: null, label: 'Blue', preview: require('../../assets/app-icons/previews/blue.png') },
+  { name: null, label: 'Center court', preview: require('../../assets/app-icons/previews/center-court.png') },
+  { name: 'Blue', label: 'Blue', preview: require('../../assets/app-icons/previews/blue.png') },
   { name: 'Navy', label: 'Navy', preview: require('../../assets/app-icons/previews/navy.png') },
   { name: 'Purple', label: 'Purple', preview: require('../../assets/app-icons/previews/purple.png') },
   { name: 'PurpleGold', label: 'Purple and gold', preview: require('../../assets/app-icons/previews/purple-gold.png') },
   { name: 'RedGlow', label: 'Red glow', preview: require('../../assets/app-icons/previews/red-glow.png') },
   { name: 'RedWhiteBlue', label: 'Red, white, and blue', preview: require('../../assets/app-icons/previews/red-white-blue.png') },
+  { name: 'Court', label: 'Court', preview: require('../../assets/app-icons/previews/court.png') },
 ];
 
 export function AppIconChoice() {

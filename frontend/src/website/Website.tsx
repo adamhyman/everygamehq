@@ -183,9 +183,9 @@ export default function Website() {
               <Pressable
                 onPress={() => show('home')}
                 accessibilityRole="link"
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
               >
-                <Logo height={30} />
+                <Logo height={44} />
                 <Text style={{ fontSize: 20, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
               </Pressable>
               {user && route.page !== 'invite' && (
