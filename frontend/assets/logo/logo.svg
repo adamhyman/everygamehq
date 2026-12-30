@@ -30,6 +30,6 @@
     <rect x="37" y="72" width="5" height="5" rx="1" fill="#f47b20"/>
   </g>
   <use href="#e" fill="none" stroke="#111" stroke-width="3" stroke-linejoin="round"/>
-  <rect x="16" y="16" width="5" height="11" rx="2.5" fill="#14233c"/>
-  <rect x="39" y="16" width="5" height="11" rx="2.5" fill="#14233c"/>
+  <rect x="16" y="16" width="5" height="11" rx="2.5" fill="#111"/>
+  <rect x="39" y="16" width="5" height="11" rx="2.5" fill="#111"/>
 </svg>

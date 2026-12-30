@@ -21,7 +21,7 @@ const MARKED = [
 ];
 
 export function Logo({ height = 32 }: { height?: number }) {
-  const rings = useTheme() === DARK_THEME ? '#fff' : '#14233c';
+  const rings = useTheme() === DARK_THEME ? '#fff' : INK;
   return (
     <Svg width={(height * 112) / 78} height={height} viewBox="4 10 112 78" accessibilityLabel="EveryGameHQ">
       <Defs>
