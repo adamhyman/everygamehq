@@ -57,6 +57,15 @@ def can_log_in():
     return Q(is_active=True) | Q(deactivated_at__isnull=False, deactivated_by=F('pk'))
 
 
+def who_logs_in(via, contact):
+    """The user who logs in with this email or phone, or None. An email they haven't verified doesn't work once their
+    phone is verified: it could be mistyped, and whoever has that address could get into their account."""
+    user = User.objects.filter(can_log_in(), **{via: contact}).first()
+    if user is not None and via == 'email' and not user.email_verified and user.phone and user.phone_verified:
+        return None
+    return user
+
+
 def logged_in(user, code=status.HTTP_200_OK, timezone=None):
     """The login: its token and the account. timezone is the device's, which becomes where they live if that isn't
     known yet. An account its owner turned off is turned back on, and welcomeBack says so: {wasDeleting}, whether it
@@ -162,14 +171,14 @@ def register(request):
 @throttle_classes([LoginCodeThrottle])
 def login_code_start(request):
     """Sends a login code to {identifier}, an email or phone number. Answers the same whether or not there's an
-    account, so it can't be used to find out who's signed up."""
+    account, or its email still has to be verified, so it can't be used to find out who's signed up."""
     try:
         via, contact = contact_from(request.data.get('identifier'))
     except ValidationError as e:
         return error(e.messages[0])
     if via == 'phone' and not sms.available():
         return error("We can't text codes yet. Use your email instead.")
-    user = User.objects.filter(can_log_in(), **{via: contact}).first()
+    user = who_logs_in(via, contact)
     # Test accounts use the fixed code, so there's nothing to send.
     if user is not None and not is_test_account(user):
         try:
@@ -179,7 +188,10 @@ def login_code_start(request):
         except OSError:
             logger.exception('Could not send a login code')
             return error(f"We couldn't send a code to {contact} just now. Try again in a few minutes, or use your email.", 502)
-    return Response({'detail': f"If there's an account for {contact}, we sent it a code. It expires in 15 minutes."})
+    detail = f"If there's an account for {contact}, we sent it a code. It expires in 15 minutes."
+    if via == 'email':
+        detail += " If you haven't verified this email yet, log in with your phone number instead."
+    return Response({'detail': detail})
 
 
 @api_view(['POST'])
@@ -192,7 +204,7 @@ def login_code_verify(request):
         via, contact = contact_from(request.data.get('identifier'))
     except ValidationError:
         return wrong
-    user = User.objects.filter(can_log_in(), **{via: contact}).first()
+    user = who_logs_in(via, contact)
     if user is None:
         return wrong
     code = str(request.data.get('code') or '').strip()
@@ -369,7 +381,7 @@ def verify_email_start(request):
     if user.email_verified:
         return error('Your email is already verified.')
     if not send_code(user, VerificationCode.Purpose.VERIFY_EMAIL, triggered_by=user):
-        return error('A code was sent less than a minute ago.', status.HTTP_429_TOO_MANY_REQUESTS)
+        return error('We sent a code less than a minute ago. Wait a minute, then ask for a new one.', status.HTTP_429_TOO_MANY_REQUESTS)
     return Response({'detail': f'Code sent to {user.email}.'})
 
 

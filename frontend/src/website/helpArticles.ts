@@ -554,7 +554,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { p: 'Everything about you is on **Account**. Parents see their children there too: pick a name to see the same tabs for them.' },
       {
         list: [
-          '**Profile**: name, username, email, phone, what you are (player, parent, coach), and for coaches, what your coach page shows.',
+          '**Profile**: name, username, email, phone, what you are (player, parent, coach), and for coaches, what your coach page shows. When you add or change your email, enter the code we send to it to verify it. Until then, you don\'t get emails there, and once you\'ve logged in with your phone, you can\'t log in with it.',
           '**Login**: verify your email, log out, or deactivate or delete your account. For a child, make a login link for their phone.',
           '**Notifications**: what\'s also emailed, texted, and sent to your phone, and silent hours.',
           '**Contact Center** (for you, not your children): the coaches and organizations that can send you messages and event invites, and for which of your players, who sees your email and phone number, and whether each one can reach you with messages in EveryGameHQ, emails, both, or neither.',

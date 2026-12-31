@@ -93,7 +93,16 @@ function Badge({ ok, text }: { ok: boolean; text: string }) {
   );
 }
 
-function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) => void }) {
+// onCodeSent gets the new email once a code to verify it is on its way.
+function Profile({
+  user,
+  onSaved,
+  onCodeSent,
+}: {
+  user: ApiUser;
+  onSaved: (user: ApiUser) => void;
+  onCodeSent: (email: string) => void;
+}) {
   const { t } = useTheme();
   const openPage = useOpenPage();
   const [editing, setEditing] = useState(false);
@@ -178,7 +187,15 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
         setNote({ text: rejected.reason, kind: 'error' });
         return;
       }
-      onSaved(await api.me());
+      const saved = await api.me();
+      if (saved.email && !saved.emailVerified && saved.email !== user.email) {
+        // The profile is saved even if the code can't be sent; "Verify your email" has a button to ask for one.
+        try {
+          await api.verifyEmailStart();
+          onCodeSent(saved.email);
+        } catch {}
+      }
+      onSaved(saved);
       setEditing(false);
       setNote({ text: 'Saved.', kind: 'success' });
     } catch (e) {
@@ -225,7 +242,11 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
                   autoCapitalize="none"
                   inputMode="email"
                   autoComplete="email"
-                  hint={email.trim().toLowerCase() !== (user.email ?? '') ? "You'll need to verify the new address." : undefined}
+                  hint={
+                    email.trim() && email.trim().toLowerCase() !== (user.email ?? '')
+                      ? "We'll email a code to the new address, for you to verify it."
+                      : undefined
+                  }
                 />
                 <Field label="Phone" value={phone} onChangeText={setPhone} inputMode="tel" autoComplete="tel" />
               </View>
@@ -474,9 +495,19 @@ function Guardians({ user }: { user: ApiUser }) {
   );
 }
 
-function VerifyEmail({ user, onVerified }: { user: ApiUser; onVerified: (user: ApiUser) => void }) {
+// sent is whether a code has gone to this email, so it asks for the code.
+function VerifyEmail({
+  user,
+  sent,
+  onCodeSent,
+  onVerified,
+}: {
+  user: ApiUser;
+  sent: boolean;
+  onCodeSent: (email: string) => void;
+  onVerified: (user: ApiUser) => void;
+}) {
   const { t } = useTheme();
-  const [sent, setSent] = useState(false);
   const [code, setCode] = useState('');
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
@@ -496,8 +527,8 @@ function VerifyEmail({ user, onVerified }: { user: ApiUser; onVerified: (user: A
   const send = () =>
     run(async () => {
       await api.verifyEmailStart();
-      setSent(true);
-      setNote({ text: `We emailed a code to ${user.email}. It expires in 15 minutes.`, kind: 'success' });
+      onCodeSent(user.email!);
+      setNote({ text: 'We sent a new code.', kind: 'success' });
     });
 
   const confirm = () => run(async () => onVerified(await api.verifyEmailConfirm(code)));
@@ -506,7 +537,9 @@ function VerifyEmail({ user, onVerified }: { user: ApiUser; onVerified: (user: A
     <Card title="Verify your email">
       {note && <Message text={note.text} kind={note.kind} />}
       <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
-        Confirm that {user.email} is yours, so it can be used to reach you.
+        {sent
+          ? `Enter the code we emailed to ${user.email}. It expires in 15 minutes. Check your spam folder if you don't see it.`
+          : `Confirm that ${user.email} is yours, so you can get emails and log in with it.`}
       </Text>
       {sent ? (
         <>
@@ -712,17 +745,27 @@ export function YourAccount({
   onLogOut: () => void;
 }) {
   const { t } = useTheme();
+  // The email the last code to verify it went to.
+  const [codeSentTo, setCodeSentTo] = useState<string | null>(null);
   return (
     <View style={{ maxWidth: 720, width: '100%', gap: 16 }}>
+      {(tab === 'profile' || tab === 'login') && user.email && !user.emailVerified && (
+        <VerifyEmail
+          key={user.email}
+          user={user}
+          sent={codeSentTo === user.email}
+          onCodeSent={setCodeSentTo}
+          onVerified={onUserChanged}
+        />
+      )}
       {tab === 'profile' && (
         <>
-          <Profile user={user} onSaved={onUserChanged} />
+          <Profile user={user} onSaved={onUserChanged} onCodeSent={setCodeSentTo} />
           {user.hasPage && hasRole(user, 'coach') && <CoachPageContact user={user} onSaved={onUserChanged} />}
         </>
       )}
       {tab === 'login' && (
         <>
-          {user.email && !user.emailVerified && <VerifyEmail user={user} onVerified={onUserChanged} />}
           <LogOut onLogOut={onLogOut} />
           {user.type === 'youth' ? (
             <Card title="Deactivate or delete your account">

@@ -141,6 +141,25 @@ class RegisterAndLoginTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['user']['phone'], '+15551234567')
 
+    def test_an_unverified_email_doesnt_log_in_once_the_phone_is_verified(self):
+        self.register(email='typo@example.com')
+        user = User.objects.get(phone='+15551234567')
+        # A code sent before the phone was verified stops working too.
+        VerificationCode.objects.all().delete()
+        self.client.post('/api/auth/code/', {'identifier': 'typo@example.com'}, format='json')
+        code = emailed_code()
+        User.objects.filter(pk=user.pk).update(phone_verified=True)
+        login = {'identifier': 'typo@example.com', 'code': code}
+        self.assertEqual(self.client.post('/api/auth/code/verify/', login, format='json').status_code, 401)
+        mail.outbox.clear()
+        VerificationCode.objects.all().delete()
+        res = self.client.post('/api/auth/code/', {'identifier': 'typo@example.com'}, format='json')
+        self.assertEqual((res.status_code, len(mail.outbox)), (200, 0))
+        self.assertEqual(self.log_in('555-123-4567').status_code, 200)
+        # Once it's verified, it works.
+        User.objects.filter(pk=user.pk).update(email_verified=True)
+        self.assertEqual(self.log_in('typo@example.com').status_code, 200)
+
     def test_logging_in_says_where_they_live_the_first_time(self):
         self.register()
         login = lambda zone: self.client.post(
@@ -1517,7 +1536,9 @@ class SentTextTests(TestCase):
     """Texts are saved like emails, and outside of development the saved copies hide login codes."""
 
     def setUp(self):
-        self.user = User.objects.create_user('pat@example.com', PASSWORD, phone='+15551234567', phone_verified=True)
+        self.user = User.objects.create_user(
+            'pat@example.com', PASSWORD, email_verified=True, phone='+15551234567', phone_verified=True,
+        )
         cache.clear()
 
     def ask_for_code(self, identifier):

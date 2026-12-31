@@ -49,6 +49,8 @@ Send `Authorization: Token <token>` on everything except register, login, and cl
 | Endpoint | Body | |
 |---|---|---|
 | `POST /api/auth/register/` | `firstName, lastName, roles, birthDate` (YYYY-MM-DD), `phone`, and optional `email` | Texts a login code to the phone; `POST /api/auth/code/verify/` with it finishes signing up. Refused for anyone under 18, whose parent or guardian signs up and adds them |
+| `POST /api/auth/code/` | `identifier` (email or phone) | Sends a login code to it. Answers the same whether or not there's an account. An email that isn't verified gets none once the account's phone is verified, since it could be mistyped and someone else's |
+| `POST /api/auth/code/verify/` | `identifier, code, timezone` | Logs in with the code, which also verifies that email or phone. Returns `{token, user, welcomeBack}` |
 | `POST /api/auth/login/` | `identifier` (email or phone), `password` | Returns `{token, user}` |
 | `POST /api/auth/logout/` | | Logs out all devices, and stops pushes to all of them |
 | `POST /api/auth/push-devices/` | `token, platform` | From the app, once it may send notifications: this phone's Expo push token (like `ExponentPushToken[...]`) and `ios` or `android`. Notifications are pushed to it (`accounts/push.py`) until they log out, or someone else adds the same phone. Phones Expo says no longer have the app are forgotten |
@@ -58,7 +60,7 @@ Send `Authorization: Token <token>` on everything except register, login, and cl
 | `POST /api/auth/youth/<id>/reactivation/` | | One of a youth's parents or guardians turns their account back on, so it isn't deleted. Returns the youth. A 403 if EveryGameHQ turned it off in the admin |
 | `POST /api/auth/password/` | `currentPassword, newPassword` | Changes your password |
 | `POST /api/auth/account-type/` | `type`, and `password` for a youth with none | Switches between Player, Coach, and Parent. A Youth can switch at 18 once their email or phone is verified. Syncing can't change account types |
-| `POST /api/auth/verify-email/start/` | | Emails a new code |
+| `POST /api/auth/verify-email/start/` | | Emails a new code to verify your email, at most one a minute. The website asks for one when you save a new email |
 | `POST /api/auth/verify-email/confirm/` | `code` | |
 | `POST /api/auth/claim/start/` | `email` | Emails a code to a user a parent added |
 | `POST /api/auth/claim/finish/` | `email, code, password` | Sets the password, returns `{token, user}` |
