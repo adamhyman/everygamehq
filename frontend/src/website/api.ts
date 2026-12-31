@@ -529,12 +529,19 @@ export type MessageDraft = {
   draft?: boolean;
 };
 
-// A coach or organization you stopped messages from.
-export type BlockedSender = { id: number; name: string; coach: ApiUser | null; organization: OrganizationRef | null };
+// A coach or organization you stopped messages from: the ones they send as messages in EveryGameHQ, by email, or both.
+export type BlockedSender = {
+  id: number;
+  name: string;
+  coach: ApiUser | null;
+  organization: OrganizationRef | null;
+  messages: boolean;
+  emails: boolean;
+};
 
 // The Contact Center: who can reach you, and how. players are you and your children, by id. Each sender can send
 // messages and event invites about the players in players (coached in the last year), sees your email and phone on
-// the rosters of teams, or both; stoppedId is set when you stopped their messages. A league's admins see your email
+// the rosters of teams, or both; stopped says which of theirs you stopped, as messages or by email. A league's admins see your email
 // and phone for its players on a team, or ones you signed up.
 export type ContactSender = {
   name: string;
@@ -542,7 +549,7 @@ export type ContactSender = {
   organization: OrganizationRef | null;
   players: number[];
   teams: { id: number; name: string }[];
-  stoppedId: number | null;
+  stopped: { id: number; messages: boolean; emails: boolean } | null;
 };
 export type ContactCenter = {
   players: { id: number; firstName: string; you: boolean }[];
@@ -551,7 +558,8 @@ export type ContactCenter = {
 };
 
 // What an email's stop link stops: messages from name, to the email or phone in to (partly hidden).
-export type StopInfo = { name: string; to: string | null; stopped: boolean };
+// via: which of the sender's this stops, the ones sent as messages or by email, or null for both.
+export type StopInfo = { name: string; to: string | null; via: 'message' | 'email' | null; stopped: boolean };
 
 // Why someone reports something (backend/moderation/reasons.py).
 export type ReportReason = 'bullying' | 'not_for_kids' | 'spam' | 'safety' | 'other';
@@ -1922,7 +1930,8 @@ export const api = {
   deleteDraft: (id: number) => call<void>(`/api/outreach/messages/${id}/`, undefined, 'DELETE'),
   contactCenter: () => call<ContactCenter>('/api/outreach/contacts/'),
   blockedSenders: () => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/'),
-  blockSender: (sender: { coachId: number } | { organizationId: number }) => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/', sender),
+  // stopMessages and stopEmails stop (true) or start again (false) only the ones sent that way; with neither, both stop.
+  blockSender: (sender: ({ coachId: number } | { organizationId: number }) & { stopMessages?: boolean; stopEmails?: boolean }) => call<{ blocked: BlockedSender[] }>('/api/outreach/blocked/', sender),
   unblockSender: (id: number) => call<{ blocked: BlockedSender[] }>(`/api/outreach/blocked/${id}/`, undefined, 'DELETE'),
   // No login: the page an email's stop link opens says who it's from; stopping needs a tap, since email apps open links.
   stopInfo: (token: string) => call<StopInfo>(`/api/outreach/stop/?token=${encodeURIComponent(token)}`),

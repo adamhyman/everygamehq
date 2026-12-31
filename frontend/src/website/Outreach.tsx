@@ -51,6 +51,9 @@ export function StopMessagesScreen({ token }: { token: string }) {
     }
   };
 
+  // Which of theirs the link stops: the ones sent the way the message it came with was.
+  const what = info?.via === 'message' ? 'messages in EveryGameHQ' : info?.via === 'email' ? 'emails' : 'messages and event invites';
+
   return (
     <View style={{ maxWidth: 560, width: '100%', alignSelf: 'center' }}>
       <Card title="Stop messages">
@@ -61,18 +64,18 @@ export function StopMessagesScreen({ token }: { token: string }) {
         ) : info.stopped ? (
           <Message
             kind="success"
-            text={`${info.to ? `${info.to} won't` : "You won't"} get messages or event invites from ${info.name} anymore.`}
+            text={`${info.to ? `${info.to} won't` : "You won't"} get ${what} from ${info.name} anymore.`}
           />
         ) : (
           <>
             <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 12 }}>
-              Stop messages and event invites from {info.name}
+              Stop {what} from {info.name}
               {info.to ? <Text style={{ fontWeight: '700', color: t.text }}> to {info.to}</Text> : null}?
               {info.to ? ` If that isn't you, someone forwarded you their email, and this stops their messages, not yours.` : ''}{' '}
               They can be started again from the Contact Center on the Account page.
             </Text>
             <View style={{ flexDirection: 'row' }}>
-              <Button label={`Stop messages from ${info.name}`} onPress={stop} busy={busy} />
+              <Button label={`Stop ${info.via === 'email' ? 'emails' : 'messages'} from ${info.name}`} onPress={stop} busy={busy} />
             </View>
           </>
         )}

@@ -113,7 +113,8 @@ def contact_center(user):
             'players': sorted(row['players']),
             # The teams whose roster shows them this person's email and phone number.
             'teams': [{'id': t.id, 'name': t.name} for t in sorted(row['teams'], key=lambda t: t.name)],
-            'stoppedId': block.id if block else None,
+            # Which of theirs they stopped: sent as messages in EveryGameHQ, by email, or both. None for neither.
+            'stopped': {'id': block.id, 'messages': block.messages, 'emails': block.emails} if block else None,
         })
     listed.sort(key=lambda r: r['name'].lower())
 

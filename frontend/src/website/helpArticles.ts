@@ -248,7 +248,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { p: 'Ages are on the day you send it. Players with no date of birth are left out when you choose an age, unless you choose **Include players with no date of birth**.' },
       { p: 'When you invite families to an event, families who are already signed up, or already invited, aren\'t invited again. Each invite has a button to the event\'s page, where they sign up. **Invite past players** on the event\'s page opens the Message Builder with it chosen.' },
       { tip: 'An organization\'s admins send messages from the organization, to its players: choose **From** and the organization at the top of Marketing. Its events\' invites come from the organization too. Sent as a message, each family gets it in their conversation with the organization, which all of its admins see and answer in as the organization.' },
-      { p: 'You can send 5 messages and invites a week. Families can reply to you in Messages, and stop your messages at any time: **Stop messages like this** under a message, the link in an email, or the Contact Center on their Account page. Stopping them doesn\'t stop you messaging them yourself.' },
+      { p: 'You can send 5 messages and invites a week. Families can reply to you in Messages, and stop your messages, your emails, or both, at any time: **Stop messages like this** under a message, the link in an email, or the Contact Center on their Account page. Stopping them doesn\'t stop you messaging them yourself.' },
     ],
   },
   {
@@ -512,7 +512,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
           'A youth player\'s requests, such as to become a Junior Coach, which their parent answers.',
         ],
       },
-      { p: 'Coaches and organizations that coached you or your child in the last year can send messages and invites to their events. To see who can, go to **Account** and open **Contact Center**. To stop one, choose **Stop messages** there or on a message, or use the link in its email. To start them again, choose **Start again** in **Contact Center**.' },
+      { p: 'Coaches and organizations that coached you or your child in the last year can send messages and invites to their events. They send them as a message in EveryGameHQ or by email. To see who can, go to **Account** and open **Contact Center**, where each one has **Messages in EveryGameHQ** and **Emails** to check or clear. You can also choose **Stop messages like this** on a message, or use the link in an email, which stops the ones sent that way.' },
       { tip: 'Parents get and answer their children\'s notifications.' },
       { h: 'Emails and texts' },
       {
@@ -557,7 +557,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
           '**Profile**: name, username, email, phone, what you are (player, parent, coach), and for coaches, what your coach page shows.',
           '**Login**: verify your email, log out, or deactivate or delete your account. For a child, make a login link for their phone.',
           '**Notifications**: what\'s also emailed, texted, and sent to your phone, and silent hours.',
-          '**Contact Center** (for you, not your children): the coaches and organizations that can send you messages and event invites, and for which of your players, how they reach you, who sees your email and phone number, and stopping or restarting each one.',
+          '**Contact Center** (for you, not your children): the coaches and organizations that can send you messages and event invites, and for which of your players, who sees your email and phone number, and whether each one can reach you with messages in EveryGameHQ, emails, both, or neither.',
           '**Calendar**: your time zone and your calendar link.',
           '**Family**: your parents and guardians, or a child\'s, and who follows you.',
           '**App** (in the phone app): the app icon.',

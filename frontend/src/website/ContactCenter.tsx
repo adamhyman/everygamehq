@@ -1,6 +1,6 @@
 // The Contact Center on Account: the coaches and organizations that can send you messages and event invites, and for
-// which of your players, how those reach you, who sees your email and phone number, and stopping or restarting each
-// sender (backend/outreach/contacts.py).
+// which of your players, who sees your email and phone number, and for each sender, whether they reach you as messages
+// in EveryGameHQ, by email, both, or neither (backend/outreach/contacts.py).
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
@@ -17,7 +17,7 @@ import {
   type NotificationCategory,
 } from './api';
 import { useGoTo } from './routes';
-import { Button, Card, Checkbox, Message } from './ui';
+import { Card, Checkbox, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -83,13 +83,19 @@ export function ContactCenter() {
   const names = new Map(contacts.players.map((p) => [p.id, p.you ? 'you' : p.firstName]));
   const who = (ids: number[]) => listed(ids.map((id) => names.get(id) ?? 'a player'));
 
-  const stop = (s: ContactSender) =>
+  // Stops, or starts again, one sender's messages in EveryGameHQ or emails.
+  const toggle = (s: ContactSender, way: 'messages' | 'emails') => {
+    const stop = !s.stopped?.[way];
+    const what = way === 'messages' ? 'messages in EveryGameHQ' : 'emails';
     act(
-      () => api.blockSender(s.organization ? { organizationId: s.organization.id } : { coachId: s.coach!.id }),
-      `You won't get messages or event invites from ${s.name} anymore.`,
+      () =>
+        api.blockSender({
+          ...(s.organization ? { organizationId: s.organization.id } : { coachId: s.coach!.id }),
+          ...(way === 'messages' ? { stopMessages: stop } : { stopEmails: stop }),
+        }),
+      stop ? `You won't get ${what} from ${s.name} anymore.` : `You'll get ${what} from ${s.name} again.`,
     );
-  const restart = (s: ContactSender) =>
-    act(() => api.unblockSender(s.stoppedId!), `You'll get messages and event invites from ${s.name} again.`);
+  };
 
   const pageOf = (s: ContactSender) =>
     s.organization
@@ -102,17 +108,18 @@ export function ContactCenter() {
     <View style={{ gap: 16 }}>
       <Text style={body}>
         Coaches and organizations whose teams or events you or your children were part of in the last year can send you
-        messages and invites to their events. They see who they're sending to by name, but not your email address or
-        phone number. Stop any of them here, or with the link in one of their emails.
+        messages and invites to their events, as a message in EveryGameHQ or by email. They see who they're sending to by
+        name, but not your email address or phone number. Choose how each of them can reach you below.
       </Text>
       <Message text={error} />
       <Message text={note} kind="success" />
 
       {category && (
-        <Card title="How they reach you">
+        <Card title="Emails from all of them">
           <Text style={[body, { marginBottom: 8 }]}>
-            Messages and invites come by email. They're never texted. This is the same as Messages from coaches on the
-            Notifications tab.
+            Clear this to stop emails from every coach and organization at once. It's the same as Messages from coaches on
+            the Notifications tab. Messages in EveryGameHQ come to Messages, and you're told about them as you chose for
+            Messages there. They're never texted.
           </Text>
           <Checkbox checked={category.email} label="Emails" onPress={() => saveEmail(!category.email)} />
         </Card>
@@ -127,7 +134,7 @@ export function ContactCenter() {
         )}
         {contacts.senders.map((s, i) => {
           const page = pageOf(s);
-          const canStop = s.players.length > 0 && !s.stoppedId;
+          const choosing = s.players.length > 0 || !!s.stopped;
           return (
             <View
               key={s.organization ? `o${s.organization.id}` : `c${s.coach?.id}`}
@@ -142,11 +149,9 @@ export function ContactCenter() {
                   <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{s.name}</Text>
                 )}
                 {s.organization && <Text style={{ color: t.muted, fontSize: 13 }}>Organization, sent by its admins</Text>}
-                {s.stoppedId ? (
-                  <Text style={body}>Messages and event invites stopped.</Text>
-                ) : s.players.length > 0 ? (
+                {s.players.length > 0 && (
                   <Text style={body}>Can send messages and event invites: coached {who(s.players)} in the last year.</Text>
-                ) : null}
+                )}
                 {s.teams.length > 0 && (
                   <Text style={body}>
                     Sees your email and phone number on the roster of{' '}
@@ -161,9 +166,18 @@ export function ContactCenter() {
                     , while they coach or run it.
                   </Text>
                 )}
+                {choosing && (
+                  <View style={{ marginTop: 4 }}>
+                    <Checkbox checked={!s.stopped?.messages} label="Messages in EveryGameHQ" onPress={() => !busy && toggle(s, 'messages')} />
+                    <Checkbox
+                      checked={!s.stopped?.emails}
+                      label="Emails"
+                      detail={category && !category.email ? 'off for all coaches and organizations above' : undefined}
+                      onPress={() => !busy && toggle(s, 'emails')}
+                    />
+                  </View>
+                )}
               </View>
-              {canStop && <Button label="Stop messages" kind="secondary" busy={busy} onPress={() => stop(s)} />}
-              {!!s.stoppedId && <Button label="Start again" kind="secondary" busy={busy} onPress={() => restart(s)} />}
             </View>
           );
         })}

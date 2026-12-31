@@ -277,7 +277,7 @@ export function ConversationScreen({
       !!x.marketing && (organizationId ? x.marketing.organizationId === organizationId : !x.marketing.organizationId && x.sender?.id === coachId);
     setNote(null);
     try {
-      await api.blockSender(organizationId ? { organizationId } : { coachId });
+      await api.blockSender({ ...(organizationId ? { organizationId } : { coachId }), stopMessages: true });
       setMessages((all) => all.map((x) => (x.marketing && same(x) ? { ...x, marketing: { ...x.marketing, stopped: true } } : x)));
       setNote({
         text: `You won't get messages like this from ${m.marketing.from} anymore. They can still message you themselves. To start them again, go to the Contact Center on your Account page.`,

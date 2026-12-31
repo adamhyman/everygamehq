@@ -53,8 +53,8 @@ LIMIT_PERIOD = timedelta(days=7)
 # Who of the players coached a message can be for.
 PLAYER_CHOICES = ('all', 'youth', 'adults')
 STOP_SALT = 'outreach-stop'
-COACH_MESSAGES = CATEGORY['coach_messages']
 MESSAGES = CATEGORY['messages']
+COACH_MESSAGES = CATEGORY['coach_messages']
 VIA = CoachMessage.Via
 
 logger = logging.getLogger(__name__)
@@ -181,8 +181,8 @@ def read_via(data, sender, organization):
 
 def audience(sender, organization=None, event=None, filters=None, via=VIA.EMAIL):
     """Who it goes to: [(player, [the people who get it for them])], players by name, only the ones the filters are
-    for. For an event, players already signed up are left out, and so is anyone already invited to it. As a message,
-    so is anyone who blocked the sender in Messages."""
+    for. For an event, players already signed up are left out, and so is anyone already invited to it, and anyone who
+    stopped the sender's ones sent this way. As a message, so is anyone who blocked the sender in Messages."""
     filters = filters or {}
     ids = org_coached_players(organization) if organization else coached_players(sender)
     if event:
@@ -197,7 +197,7 @@ def audience(sender, organization=None, event=None, filters=None, via=VIA.EMAIL)
         families.setdefault(link.member_id, []).append(link.manager)
     left_out = {sender.pk} | set(
         BlockedSender.objects.stopped().filter(**({'organization': organization} if organization else {'coach': sender}))
-        .values_list('user_id', flat=True)
+        .filter(**{'messages' if via == VIA.MESSAGE else 'emails': True}).values_list('user_id', flat=True)
     )
     if via == VIA.MESSAGE:
         blocked = {'organization': organization} if organization else {'blocked': sender}
@@ -472,29 +472,50 @@ def block_json(user):
     return {'blocked': [b.to_json() for b in found]}
 
 
-def block(user, how, coach=None, organization=None):
-    """Whether they were getting them until now."""
-    found = BlockedSender.objects.stopped().get_or_create(
-        user=user, coach=coach, organization=organization, defaults={'how': how}
-    )
-    return found[1]
+def block(user, how, coach=None, organization=None, messages=None, emails=None):
+    """Stops, or starts again, the ones a coach or organization sends as messages and by email: True stops them, False
+    starts them, and None leaves them as they are. With neither given, both are stopped. Returns whether that stopped
+    any they were getting until now."""
+    if messages is None and emails is None:
+        messages = emails = True
+    current = BlockedSender.objects.stopped().filter(user=user, coach=coach, organization=organization).first()
+    was = (current.messages, current.emails) if current else (False, False)
+    now = (was[0] if messages is None else messages, was[1] if emails is None else emails)
+    if now == was:
+        return False
+    with transaction.atomic():
+        if current:
+            current.restarted_at = timezone.now()
+            current.save(update_fields=['restarted_at'])
+        if any(now):
+            BlockedSender.objects.create(
+                user=user, coach=coach, organization=organization, messages=now[0], emails=now[1], how=how,
+            )
+    return now[0] > was[0] or now[1] > was[1]
 
 
 @api_view(['GET', 'POST'])
 def blocked(request):
-    """GET: the coaches and organizations you stopped messages from. POST {coachId} or {organizationId} stops them."""
+    """GET: the coaches and organizations you stopped messages from. POST {coachId} or {organizationId} stops them;
+    with stopMessages or stopEmails (true or false), only the ones sent that way are stopped or started again."""
     if request.method == 'POST':
         data = request.data
+        ways = {}
+        for key, way in (('stopMessages', 'messages'), ('stopEmails', 'emails')):
+            if key in data:
+                if not isinstance(data[key], bool):
+                    return error('Choose whether to get messages and emails from them.')
+                ways[way] = data[key]
         if data.get('organizationId') is not None:
             org = Organization.objects.filter(pk=parse_id(data.get('organizationId'))).first()
             if org is None:
                 return error('No such organization.', status.HTTP_404_NOT_FOUND)
-            block(request.user, BlockedSender.How.SETTINGS, organization=org)
+            block(request.user, BlockedSender.How.SETTINGS, organization=org, **ways)
         else:
             coach = User.objects.filter(pk=parse_id(data.get('coachId')), is_coach=True).first()
             if coach is None:
                 return error('No such coach.', status.HTTP_404_NOT_FOUND)
-            block(request.user, BlockedSender.How.SETTINGS, coach=coach)
+            block(request.user, BlockedSender.How.SETTINGS, coach=coach, **ways)
     return Response(block_json(request.user))
 
 
@@ -513,8 +534,10 @@ def blocked_one(request, block_id):
 
 
 def stopping(token):
-    """(person, coach, organization) a stop token is for: whose messages to stop, and whose they are (one of coach
-    and organization is None). Raises ValueError for a token that's wrong or no longer works."""
+    """(person, coach, organization, ways) a stop token is for: whose messages to stop, whose they are (one of coach
+    and organization is None), and which: {'messages': True} or {'emails': True} for the way the message it came with
+    was sent, or {} for both, from links made before they were stopped separately. Raises ValueError for a token
+    that's wrong or no longer works."""
     try:
         found = signing.loads(token if isinstance(token, str) else '', salt=STOP_SALT)
         user = User.objects.get(pk=found['u'], is_active=True)
@@ -522,7 +545,8 @@ def stopping(token):
         coach = None if org else User.objects.get(pk=found['c'])
     except (signing.BadSignature, KeyError, TypeError, User.DoesNotExist, Organization.DoesNotExist) as e:
         raise ValueError from e
-    return user, coach, org
+    ways = {'messages': True} if found.get('v') == VIA.MESSAGE else {'emails': True} if found.get('v') == VIA.EMAIL else {}
+    return user, coach, org, ways
 
 
 @csrf_exempt
@@ -531,10 +555,10 @@ def stop_one_click(request, token):
     """The List-Unsubscribe address of a message's email: Gmail, Yahoo, and other email apps POST here when someone
     chooses their own Unsubscribe button, with no login and no page to confirm on (RFC 8058)."""
     try:
-        user, coach, org = stopping(token)
+        user, coach, org, ways = stopping(token)
     except ValueError:
         return HttpResponseBadRequest('This link is wrong or no longer works.')
-    block(user, BlockedSender.How.ONE_CLICK, coach=coach, organization=org)
+    block(user, BlockedSender.How.ONE_CLICK, coach=coach, organization=org, **ways)
     return HttpResponse('You won\'t get these messages anymore.', content_type='text/plain')
 
 
@@ -551,28 +575,33 @@ def unsubscribe_headers(user, message):
 
 
 def stop_token(user, message):
-    """For a link in an email that stops messages from whoever sent this one, without logging in."""
+    """For a link in an email that stops the ones sent the way this one was, as messages or by email, from whoever sent
+    it, without logging in."""
     sender = {'o': message.organization_id} if message.organization_id else {'c': message.sender_id}
-    return signing.dumps({'u': user.pk, **sender}, salt=STOP_SALT)
+    return signing.dumps({'u': user.pk, **sender, 'v': message.via}, salt=STOP_SALT)
 
 
 @api_view(['GET', 'POST'])
 @permission_classes([AllowAny])
 def stop(request):
-    """No login: the page an email's stop link opens. GET ?token= says who the messages are from and whether they're
-    stopped; POST {token} stops them, and emails them that it happened. Opening the link doesn't stop them, since email
+    """No login: the page an email's stop link opens. GET ?token= says who the messages are from, which way they're
+    sent (via: message, email, or null for both), and whether they're stopped; POST {token} stops them, and emails
+    them that it happened. Opening the link doesn't stop them, since email
     apps open links themselves."""
     token = (request.data if request.method == 'POST' else request.query_params).get('token')
     try:
-        user, coach, org = stopping(token)
+        user, coach, org, ways = stopping(token)
     except ValueError:
         return error('This link is wrong or no longer works. You can stop messages in the Contact Center on your Account page.')
     name = org.name if org else coach.full_name or 'This coach'
-    if request.method == 'POST' and block(user, BlockedSender.How.LINK, coach=coach, organization=org):
-        tell_stopped(user, name)
-    stopped = BlockedSender.objects.stopped().filter(user=user, coach=coach, organization=org).exists()
+    via = VIA.MESSAGE if 'messages' in ways else VIA.EMAIL if 'emails' in ways else None
+    if request.method == 'POST' and block(user, BlockedSender.How.LINK, coach=coach, organization=org, **ways):
+        tell_stopped(user, name, via)
+    stopped = BlockedSender.objects.stopped().filter(
+        user=user, coach=coach, organization=org, **{way: True for way in ways or ('messages', 'emails')},
+    ).exists()
     # Whose messages: whoever the email was forwarded to can open the link too.
-    return Response({'name': name, 'to': hidden_address(user), 'stopped': stopped})
+    return Response({'name': name, 'to': hidden_address(user), 'via': via, 'stopped': stopped})
 
 
 def hidden_address(user):
@@ -585,13 +614,16 @@ def hidden_address(user):
     return None
 
 
-def tell_stopped(user, name):
+def tell_stopped(user, name, via=None):
     """Emails someone that their stop link was used, since whoever they forwarded the email to can use it too."""
     if not (user.email and user.email_verified):
         return
     link = page('/account/contact-center')
+    what = {
+        VIA.MESSAGE: 'messages in EveryGameHQ', VIA.EMAIL: 'emails',
+    }.get(via, 'messages or event invites')
     body = '\n\n'.join([
-        f"You won't get messages or event invites from {name} anymore, because the link to stop them in one of "
+        f"You won't get {what} from {name} anymore, because the link to stop them in one of "
         'their emails to you was used.',
         "If you didn't do this, someone you forwarded the email to may have. To get them again, choose Start again "
         f"next to {name} in your Contact Center" + (f': {link}' if link else ' on the Account page.'),

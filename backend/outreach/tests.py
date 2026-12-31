@@ -151,7 +151,7 @@ class OutreachTests(TestCase):
         page = APIClient().get('/api/outreach/stop/', {'token': token}).data
         # Opening it doesn't stop them: email apps open links themselves. It says whose they are, partly hidden,
         # since whoever the email was forwarded to can open it too.
-        self.assertEqual(page, {'name': 'Pat Lee', 'to': 's***@example.com', 'stopped': False})
+        self.assertEqual(page, {'name': 'Pat Lee', 'to': 's***@example.com', 'via': 'email', 'stopped': False})
         mail.outbox.clear()
         with self.captureOnCommitCallbacks(execute=True):
             res = APIClient().post('/api/outreach/stop/', {'token': token}, format='json')
@@ -167,9 +167,11 @@ class OutreachTests(TestCase):
             APIClient().post('/api/outreach/stop/', {'token': token}, format='json')
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(APIClient().post('/api/outreach/stop/', {'token': token + 'x'}, format='json').status_code, 400)
-        # Sam isn't sent the next one.
+        # Sam isn't sent the next one by email, but still gets them as messages.
         self.assertEqual([p['to'] for p in self.audience().data['players']], [['Ash'], ['Dan'], []])
         self.assertEqual(self.send(subject='Again', text='Hi')['sentTo'], 2)
+        self.assertEqual(self.audience(via='message').data['recipients'], 3)
+        self.assertEqual((BlockedSender.objects.get().messages, BlockedSender.objects.get().emails), (False, True))
 
     def test_people_stop_and_restart_coaches_and_organizations_themselves(self):
         club = Organization.objects.create(name='Westside Hoops')
@@ -196,6 +198,24 @@ class OutreachTests(TestCase):
         sam.post('/api/outreach/blocked/', {'coachId': self.coach.id}, format='json')
         self.assertTrue(stopped())
         self.assertEqual(BlockedSender.objects.filter(coach=self.coach).count(), 2)
+
+    def test_stopping_emails_or_messages_alone(self):
+        sam = client_for(self.mom)
+        recipients = lambda via: self.audience(via=via).data['recipients']
+        sam.post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopEmails': True}, format='json')
+        self.assertEqual((recipients('email'), recipients('message')), (2, 3))
+        # Stopping messages too keeps emails stopped.
+        sam.post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopMessages': True}, format='json')
+        self.assertEqual((recipients('email'), recipients('message')), (2, 2))
+        res = sam.post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopEmails': False}, format='json')
+        self.assertEqual([(b['messages'], b['emails']) for b in res.data['blocked']], [(True, False)])
+        self.assertEqual((recipients('email'), recipients('message')), (3, 2))
+        # Starting both again leaves nothing stopped, and each change is kept.
+        res = sam.post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopMessages': False}, format='json')
+        self.assertEqual(res.data['blocked'], [])
+        self.assertEqual(BlockedSender.objects.filter(restarted_at__isnull=False).count(), 3)
+        res = sam.post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopEmails': 'yes'}, format='json')
+        self.assertEqual(res.status_code, 400)
 
     def test_its_own_notification_category(self):
         self.mom.notification_settings = {'email': {'coach_messages': False}}
@@ -278,9 +298,17 @@ class SentAsMessagesTests(TestCase):
         # In the conversation, it says it went to families, and whether Sam stopped them.
         shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages'][-1]
         self.assertEqual(shown['marketing'], {'from': 'Pat Lee', 'organizationId': None, 'sentTo': 3, 'event': None, 'stopped': False})
-        client_for(self.mom).post('/api/outreach/blocked/', {'coachId': self.coach.id}, format='json')
+        # Stopping Pat's emails doesn't stop these.
+        client_for(self.mom).post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopEmails': True}, format='json')
+        shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages'][-1]
+        self.assertFalse(shown['marketing']['stopped'])
+        # The email's stop link stops the ones sent as messages.
+        token = re.search(r'token=(\S+)', email.body).group(1)
+        self.assertEqual(APIClient().get('/api/outreach/stop/', {'token': token}).data['via'], 'message')
+        APIClient().post('/api/outreach/stop/', {'token': token}, format='json')
         shown = client_for(self.mom).get(f'/api/conversations/{conversation.id}/').data['messages'][-1]
         self.assertTrue(shown['marketing']['stopped'])
+        self.assertEqual((BlockedSender.objects.stopped().get().messages, BlockedSender.objects.stopped().get().emails), (True, True))
         # Pat can still write to Sam.
         with self.captureOnCommitCallbacks(execute=True):
             res = client_for(self.coach).post(f'/api/conversations/{conversation.id}/messages/', {'text': 'See you Saturday'}, format='json')
@@ -616,7 +644,7 @@ class ContactCenterTests(TestCase):
         self.assertEqual(pat['teams'], [{'id': team.id, 'name': team.name}])
         # Jo's clinic was months ago: Jo can still send messages, but sees no roster.
         self.assertEqual((jo['players'], jo['teams']), ([self.kim.id], []))
-        self.assertIsNone(pat['stoppedId'])
+        self.assertIsNone(pat['stopped'])
 
     def test_coaching_more_than_a_year_ago_doesnt_count(self):
         went_to_event(self.helper, self.kim, days_ago=400)
@@ -636,14 +664,14 @@ class ContactCenterTests(TestCase):
 
     def test_stopped_senders_stay_listed_to_start_again(self):
         coach_team(self.coach, self.kim)
-        client_for(self.mom).post('/api/outreach/blocked/', {'coachId': self.coach.id}, format='json')
+        client_for(self.mom).post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopEmails': True}, format='json')
         [pat] = self.contacts()['senders']
-        self.assertIsNotNone(pat['stoppedId'])
+        self.assertEqual((pat['stopped']['messages'], pat['stopped']['emails']), (False, True))
         # After Kim leaves the team and a year goes by, Pat is still listed while stopped.
         TeamMember.objects.filter(player=self.kim).update(left_at=timezone.now() - timedelta(days=400))
         [pat] = self.contacts()['senders']
         self.assertEqual((pat['players'], pat['teams']), ([], []))
-        client_for(self.mom).delete(f"/api/outreach/blocked/{pat['stoppedId']}/")
+        client_for(self.mom).delete(f"/api/outreach/blocked/{pat['stopped']['id']}/")
         self.assertEqual(self.contacts()['senders'], [])
 
     def test_a_youths_messages_go_to_their_parents(self):

@@ -58,9 +58,10 @@ class CoachMessage(models.Model):
         }
 
     def stopped_by(self, user):
-        """Whether this person stopped messages from whoever sent it."""
+        """Whether this person stopped ones sent this way, as a message or by email, from whoever sent it."""
         sender = {'organization': self.organization_id} if self.organization_id else {'coach': self.sender_id}
-        return BlockedSender.objects.stopped().filter(user=user, **sender).exists()
+        way = 'messages' if self.via == self.Via.MESSAGE else 'emails'
+        return BlockedSender.objects.stopped().filter(user=user, **sender, **{way: True}).exists()
 
     def text_for(self, user):
         """What this person got: their copy, with their names filled in."""
@@ -106,8 +107,9 @@ class BlockedSenderQuerySet(models.QuerySet):
 
 
 class BlockedSender(models.Model):
-    """Someone who stopped getting messages and event invites from a coach or an organization. Starting them again
-    keeps the row, so there's a record of when they were stopped and started, and how; stopping them again adds one."""
+    """Someone who stopped getting messages and event invites from a coach or an organization, sent as messages in
+    EveryGameHQ, by email, or both. Starting them again, or changing which are stopped, keeps the row, so there's a
+    record of when they were stopped and started, and how; stopping them again adds one."""
 
     class How(models.TextChoices):
         LINK = 'link', 'The stop link in an email'
@@ -117,10 +119,13 @@ class BlockedSender(models.Model):
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='blocked_senders')
     coach = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
+    # Which are stopped: the ones sent as messages in EveryGameHQ, by email, or both.
+    messages = models.BooleanField(default=True)
+    emails = models.BooleanField(default=True)
     # How they stopped them. Blank for ones stopped before this was kept.
     how = models.CharField(max_length=20, choices=How.choices, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
-    # When they started getting them again, from their notification settings.
+    # When they started getting them again, or changed which are stopped, from their notification settings.
     restarted_at = models.DateTimeField(null=True, blank=True)
 
     objects = BlockedSenderQuerySet.as_manager()
@@ -152,4 +157,6 @@ class BlockedSender(models.Model):
             'name': org.name if org else self.coach.full_name or 'A coach',
             'coach': public_json(self.coach) if self.coach_id else None,
             'organization': {'id': org.id, 'slug': org.slug, 'name': org.name} if org else None,
+            'messages': self.messages,
+            'emails': self.emails,
         }
