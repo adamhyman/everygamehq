@@ -42,7 +42,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       {
         steps: [
           'Go to everygamehq.com and choose **Don\'t have an account? Create one**.',
-          'Pick what best describes you: **Player**, **Parent / Guardian**, or **Coach**. You can add more roles later on **Account**, under **Profile**.',
+          'Pick what best describes you. A **Player** RSVPs and signs up for events themselves and tracks their own stats and practice. A **Parent / Guardian** adds their children as players, signs them up for events, and tracks their stats and practice. A **Coach** creates events and teams. You can add more roles later on **Account**, under **Profile**.',
           'Enter your name, date of birth, and phone number, then choose **Send me a code**.',
           'Type the code we text you and choose **Finish signing up**.',
         ],

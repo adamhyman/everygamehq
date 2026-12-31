@@ -70,7 +70,7 @@ function PrivacyPolicy() {
       <H2>Information we collect</H2>
       <Li>
         <B>Account information:</B> your first and last name, email address, phone number, account type (Player, Coach,
-        Parent, or Youth). There are no passwords: you log in with a one-time code we send to your email or phone, and we
+        Parent / Guardian, or Youth). There are no passwords: you log in with a one-time code we send to your email or phone, and we
         store only secure one-way hashes of those codes.
       </Li>
       <Li>

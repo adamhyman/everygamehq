@@ -7,7 +7,7 @@ import { CalendarPicker } from '../components/CalendarPicker';
 import { formatDate, startOfDay } from '../dates';
 import { SPORTS, type Sport } from '../sports';
 import { useTheme } from '../theme';
-import { api, fullName, pageRoleOf, personPath, parsePrice, ROLES, type ApiUser, type MapPoint, type PlaceSuggestion, type Role } from './api';
+import { api, fullName, pageRoleOf, personPath, parsePrice, ROLE_DESCRIPTIONS, ROLES, type ApiUser, type MapPoint, type PlaceSuggestion, type Role } from './api';
 import { useOpenPage } from './routes';
 import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
 
@@ -586,9 +586,15 @@ export const sportNames = (sports: Sport[]) => sports.map((k) => SPORTS[k].name)
 export function RoleCheckboxes({ value, onChange }: { value: Role[]; onChange: (roles: Role[]) => void }) {
   const toggle = (role: Role) => onChange(ROLES.map((r) => r.key).filter((k) => (k === role) !== value.includes(k)));
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, marginBottom: 12 }}>
+    <View style={{ marginBottom: 12 }}>
       {ROLES.map((r) => (
-        <Checkbox key={r.key} label={r.label} checked={value.includes(r.key)} onPress={() => toggle(r.key)} />
+        <Checkbox
+          key={r.key}
+          label={r.label}
+          detail={ROLE_DESCRIPTIONS[r.key]}
+          checked={value.includes(r.key)}
+          onPress={() => toggle(r.key)}
+        />
       ))}
     </View>
   );

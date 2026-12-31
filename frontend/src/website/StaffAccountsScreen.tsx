@@ -15,7 +15,7 @@ const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 
 
 const RED = '#c92a2a';
 
-const ROLE_NAMES: Record<string, string> = { player: 'Player', coach: 'Coach', parent: 'Parent' };
+const ROLE_NAMES: Record<string, string> = { player: 'Player', coach: 'Coach', parent: 'Parent / Guardian' };
 
 // What kind of account it is, like "Youth player" or "Coach, parent".
 function kindOf(person: ApiUser & { juniorCoach?: boolean }) {

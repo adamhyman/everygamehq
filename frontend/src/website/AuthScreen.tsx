@@ -1,5 +1,5 @@
 // Logging in and signing up, without passwords: enter your email or phone, then the 6-digit code sent to it.
-// Signing up is by phone only: first pick Player, Parent, or Coach, then fill in your details. Anyone 14 or under
+// Signing up is by phone only: first pick Player, Parent / Guardian, or Coach, then fill in your details. Anyone 14 or under
 // is asked to have a parent or guardian sign up first and add them.
 import { useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
@@ -10,6 +10,7 @@ import {
   api,
   ApiError,
   OWN_ACCOUNT_AGE,
+  ROLE_DESCRIPTIONS,
   saveToken,
   TEST_LOGIN,
   toIsoDate,
@@ -85,7 +86,7 @@ export function AuthScreen({
   const sendCode = () =>
     run(async () => {
       if (mode === 'register') {
-        if (!role) throw new ApiError('Choose Player, Parent, or Coach.', 400);
+        if (!role) throw new ApiError('Choose Player, Parent / Guardian, or Coach.', 400);
         if (!isoBirthDate) throw new ApiError('Enter your date of birth as MM/DD/YYYY.', 400);
         if (!phone.trim()) throw new ApiError('Enter your phone number.', 400);
         const res = await api.register({
@@ -186,11 +187,29 @@ export function AuthScreen({
         ) : !role ? (
           <>
             <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 8 }}>I'm best described as a</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+            <View style={{ gap: 8, marginBottom: 8 }}>
               {SIGN_UP_ROLES.map((r) => (
-                <Button key={r.key} label={r.label} kind="secondary" onPress={() => setRole(r.key)} />
+                <Pressable
+                  key={r.key}
+                  accessibilityRole="button"
+                  onPress={() => setRole(r.key)}
+                  style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
+                    borderWidth: 1,
+                    borderColor: hovered ? t.accent : t.border,
+                    borderRadius: 8,
+                    paddingVertical: 10,
+                    paddingHorizontal: 12,
+                  })}
+                >
+                  <Text style={{ color: t.text, fontSize: 15, fontWeight: '700', marginBottom: 2 }}>{r.label}</Text>
+                  <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19 }}>{ROLE_DESCRIPTIONS[r.key]}</Text>
+                </Pressable>
               ))}
             </View>
+            <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginBottom: 12 }}>
+              Pick the one that fits best. You can add the others later on Account, under Profile. Players under{' '}
+              {OWN_ACCOUNT_AGE} are added by a parent or guardian.
+            </Text>
           </>
         ) : (
           <>

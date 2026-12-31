@@ -162,7 +162,7 @@ function Profile({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =>
       return;
     }
     if (!roles.length) {
-      setNote({ text: 'Check Player, Coach, Parent, or more than one.', kind: 'error' });
+      setNote({ text: 'Check Player, Coach, Parent / Guardian, or more than one.', kind: 'error' });
       return;
     }
     setBusy(true);

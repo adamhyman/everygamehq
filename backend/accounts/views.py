@@ -115,7 +115,7 @@ def register(request):
         return error('Youth accounts are added by a coach or parent.')
     roles = roles_from(data)
     if not roles:
-        return error('Choose Player, Coach, Parent, or more than one.')
+        return error('Choose Player, Coach, Parent / Guardian, or more than one.')
     try:
         birth_date = parse_birth_date(data.get('birthDate'))
     except ValidationError as e:
@@ -339,7 +339,7 @@ def change_account_type(request):
     user = request.user
     roles = roles_from(request.data)
     if not roles:
-        return error('Choose Player, Coach, Parent, or more than one.')
+        return error('Choose Player, Coach, Parent / Guardian, or more than one.')
     if user.type == User.Type.YOUTH:
         if user.age is None:
             return error('Ask your parent or coach to add your date of birth first.', status.HTTP_403_FORBIDDEN)

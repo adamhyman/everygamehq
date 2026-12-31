@@ -28,8 +28,14 @@ export type Role = 'player' | 'coach' | 'parent';
 export const ROLES: { key: Role; label: string }[] = [
   { key: 'player', label: 'Player' },
   { key: 'coach', label: 'Coach' },
-  { key: 'parent', label: 'Parent' },
+  { key: 'parent', label: 'Parent / Guardian' },
 ];
+// What each account type is for, shown when signing up and on Account's Profile.
+export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  player: 'RSVP and sign up for events yourself, join teams, and track your own stats and practice.',
+  parent: 'Add your children as players, sign them up for events and RSVP for them, and track their stats and practice.',
+  coach: 'Create events and teams, set your coaching hours and locations, record stats for your players, and message their families.',
+};
 
 // Ids are numbers the server assigns.
 export type ApiUser = {
