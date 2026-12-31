@@ -519,7 +519,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         p: 'Everything shows on the Notifications page. To choose what you\'re also emailed and texted, go to **Account** and open **Notifications**. Notifications are grouped into kinds, like **Event changes**, **Needs your answer**, and **Teams and leagues**. For each kind, check or clear **Emails** and **App notifications**.',
       },
       {
-        p: 'When an event you or your children are going to is canceled, or its time or place changes, you\'re emailed right away at first. If it\'s within the next 24 hours, you\'re texted too, at a phone number you\'ve logged in with. To stop texts, clear **Text me too** under **Event changes**.',
+        p: 'When an event you or your children are going to is canceled, or its time or place changes, you\'re emailed right away at first. If it\'s within the next 24 hours, you\'re texted too, at a phone number you\'ve logged in with. To stop texts, clear **Texts** under **Event changes**.',
       },
       {
         p: 'To get app notifications on your phone, log in to the EveryGameHQ app and let it send notifications. Each kind is on at first; clear **App notifications** under a kind to stop them.',

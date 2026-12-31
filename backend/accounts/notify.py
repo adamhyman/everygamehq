@@ -49,8 +49,7 @@ class Category:
 CATEGORIES = (
     Category(
         'event_changes', 'Event changes',
-        'An event you or your children are going to is canceled, put back on, or changes when or where it is. Texts '
-        'are only sent when it starts within 24 hours.',
+        'An event you or your children are going to is canceled, put back on, or changes when or where it is.',
         True, frozenset({K.TEAM_EVENT_CHANGED, K.TEAM_EVENT_CANCELED, K.EVENT_CHANGED, K.EVENT_CANCELED, K.EVENT_RESTORED}),
         text=True,
     ),

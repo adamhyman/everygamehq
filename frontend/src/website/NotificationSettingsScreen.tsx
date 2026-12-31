@@ -106,8 +106,9 @@ export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId
             {c.text !== null && (
               <Checkbox
                 checked={c.text}
-                label={yours ? 'Text me too' : `Text ${kid} too`}
-                detail={settings.phone && settings.phoneVerified ? settings.phone : undefined}
+                label="Texts"
+                // Only event changes are texted.
+                detail={['only when it starts within 24 hours', ...(settings.phone && settings.phoneVerified ? [settings.phone] : [])].join(' · ')}
                 onPress={() => save('categories', { notifications: { text: { [c.key]: !c.text } } })}
               />
             )}
