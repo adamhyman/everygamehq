@@ -14,15 +14,11 @@ import {
   teamPath,
   type ContactCenter as Contacts,
   type ContactSender,
-  type NotificationCategory,
 } from './api';
 import { useGoTo } from './routes';
 import { Card, Checkbox, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
-
-// The notification category messages and event invites are in.
-const CATEGORY = 'coach_messages';
 
 // "Kim, Lee, and you".
 function listed(names: string[]) {
@@ -34,16 +30,13 @@ export function ContactCenter() {
   const { t } = useTheme();
   const goTo = useGoTo();
   const [contacts, setContacts] = useState<Contacts | null>(null);
-  const [category, setCategory] = useState<NotificationCategory | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [found, settings] = await Promise.all([api.contactCenter(), api.notificationSettings()]);
-      setContacts(found);
-      setCategory(settings.categories.find((c) => c.key === CATEGORY) ?? null);
+      setContacts(await api.contactCenter());
     } catch (e) {
       setError(errorText(e));
     }
@@ -69,12 +62,6 @@ export function ContactCenter() {
       setBusy(false);
     }
   };
-
-  const saveEmail = (email: boolean) =>
-    act(async () => {
-      const settings = await api.saveNotificationSettings({ notifications: { email: { [CATEGORY]: email } } });
-      setCategory(settings.categories.find((c) => c.key === CATEGORY) ?? null);
-    }, 'Saved.');
 
   if (!contacts) return error ? <Message text={error} /> : <ActivityIndicator />;
 
@@ -109,21 +96,11 @@ export function ContactCenter() {
       <Text style={body}>
         Coaches and organizations whose teams or events you or your children were part of in the last year can send you
         messages and invites to their events, as a message in EveryGameHQ or by email. They see who they're sending to by
-        name, but not your email address or phone number. Choose how each of them can reach you below.
+        name, but not your email address or phone number. Choose how each of them can reach you below. Messages in
+        EveryGameHQ come to Messages, and you're told about them as you chose for Messages on the Notifications tab.
       </Text>
       <Message text={error} />
       <Message text={note} kind="success" />
-
-      {category && (
-        <Card title="Emails from all of them">
-          <Text style={[body, { marginBottom: 8 }]}>
-            Clear this to stop emails from every coach and organization at once. It's the same as Messages from coaches on
-            the Notifications tab. Messages in EveryGameHQ come to Messages, and you're told about them as you chose for
-            Messages there. They're never texted.
-          </Text>
-          <Checkbox checked={category.email} label="Emails" onPress={() => saveEmail(!category.email)} />
-        </Card>
-      )}
 
       <Card title="Coaches and organizations">
         {contacts.senders.length === 0 && (
@@ -169,12 +146,7 @@ export function ContactCenter() {
                 {choosing && (
                   <View style={{ marginTop: 4 }}>
                     <Checkbox checked={!s.stopped?.messages} label="Messages in EveryGameHQ" onPress={() => !busy && toggle(s, 'messages')} />
-                    <Checkbox
-                      checked={!s.stopped?.emails}
-                      label="Emails"
-                      detail={category && !category.email ? 'off for all coaches and organizations above' : undefined}
-                      onPress={() => !busy && toggle(s, 'emails')}
-                    />
+                    <Checkbox checked={!s.stopped?.emails} label="Emails" onPress={() => !busy && toggle(s, 'emails')} />
                   </View>
                 )}
               </View>

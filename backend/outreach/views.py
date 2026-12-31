@@ -54,7 +54,6 @@ LIMIT_PERIOD = timedelta(days=7)
 PLAYER_CHOICES = ('all', 'youth', 'adults')
 STOP_SALT = 'outreach-stop'
 MESSAGES = CATEGORY['messages']
-COACH_MESSAGES = CATEGORY['coach_messages']
 VIA = CoachMessage.Via
 
 logger = logging.getLogger(__name__)
@@ -632,8 +631,9 @@ def tell_stopped(user, name, via=None):
 
 
 def emailable(user):
-    """Whether someone gets messages from coaches by email: they have a verified email and didn't turn them off."""
-    return bool(user.is_active and user.email and user.email_verified and emails_on(user, COACH_MESSAGES))
+    """Whether someone can get messages from coaches by email: they have a verified email. Who stopped a coach's emails
+    is left out before this (audience)."""
+    return bool(user.is_active and user.email and user.email_verified)
 
 
 def email_copies(message_id):
@@ -695,8 +695,9 @@ def email_of(message, user, text):
             parts.append(f'Reply to {sender.full_name or "them"}: {reply}')
     parts.append(f'{name} sent this because you or your child were on their team or at their event in the last year.')
     if stop_link := page(f'/stop-messages?token={stop_token(user, message)}'):
-        parts.append(f'To stop messages from {name}: {stop_link}')
+        parts.append(f'To stop emails from {name}: {stop_link}')
     if settings.MAILING_ADDRESS:
         parts.append(f'EveryGameHQ, {settings.MAILING_ADDRESS}')
-    parts.append(settings_note(COACH_MESSAGES))
+    if contact_center := page('/account/contact-center'):
+        parts.append(f'To choose how each coach and organization reaches you, go to your Contact Center: {contact_center}')
     return subject, '\n\n'.join(parts), written

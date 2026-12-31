@@ -63,9 +63,10 @@ class OutreachTests(TestCase):
         self.assertEqual(res['recipients'], 3)
         # Only Sam has a verified email.
         self.assertEqual(res['notReached'], 2)
-        self.mom.notification_settings = {'email': {'coach_messages': False}}
-        self.mom.save()
-        self.assertEqual(self.audience().data['notReached'], 3)
+        # Someone who stopped Pat's emails isn't sent them at all, so isn't counted.
+        client_for(self.mom).post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopEmails': True}, format='json')
+        res = self.audience().data
+        self.assertEqual((res['recipients'], res['notReached']), (2, 2))
 
     def test_a_message_goes_once_to_each_parent_and_adult_player_never_to_youth(self):
         sent = self.send(subject='Summer camp', text='Sign-ups open Monday.')
@@ -77,7 +78,7 @@ class OutreachTests(TestCase):
         [email] = mail.outbox
         self.assertEqual((email.to, email.subject), (['sam@example.com'], 'Summer camp'))
         self.assertIn('Sign-ups open Monday.', email.body)
-        self.assertIn('To stop messages from Pat Lee: https://web.example.com/stop-messages?token=', email.body)
+        self.assertIn('To stop emails from Pat Lee: https://web.example.com/stop-messages?token=', email.body)
         self.assertEqual(client_for(self.coach).get('/api/outreach/messages/').data['messages'][0]['sentTo'], 3)
 
     def test_messages_need_a_subject_and_text_and_someone_to_send_to(self):
@@ -101,7 +102,7 @@ class OutreachTests(TestCase):
         self.assertEqual([(p['player']['firstName'], p['to']) for p in res['players']], [('Lee', ['Sam'])])
         sent = self.send(self.dad, organizationId=club.id, subject='Tryouts', text='Saturday at 9.')
         self.assertEqual((sent['from']['name'], sent['from']['organization']['id']), ('Westside Hoops', club.id))
-        self.assertIn('To stop messages from Westside Hoops', mail.outbox[0].body)
+        self.assertIn('To stop emails from Westside Hoops', mail.outbox[0].body)
         # Not its coaches, or anyone else.
         OrganizationStaff.objects.create(organization=club, user=self.coach, role='coach')
         self.assertEqual(self.audience(organizationId=club.id).status_code, 403)
@@ -216,17 +217,6 @@ class OutreachTests(TestCase):
         self.assertEqual(BlockedSender.objects.filter(restarted_at__isnull=False).count(), 3)
         res = sam.post('/api/outreach/blocked/', {'coachId': self.coach.id, 'stopEmails': 'yes'}, format='json')
         self.assertEqual(res.status_code, 400)
-
-    def test_its_own_notification_category(self):
-        self.mom.notification_settings = {'email': {'coach_messages': False}}
-        self.mom.save()
-        self.send(subject='Summer camp', text='Hi')
-        self.assertEqual(mail.outbox, [])
-        categories = client_for(self.mom).get('/api/auth/notification-settings/').data['categories']
-        self.assertIn(('coach_messages', False), [(c['key'], c['email']) for c in categories])
-        client_for(self.mom).put('/api/auth/notification-settings/', {'notifications': {'email': {'coach_messages': True}}}, format='json')
-        self.send(subject='Again', text='Hi')
-        self.assertEqual([e.subject for e in mail.outbox], ['Again'])
 
     @override_settings(API_URL='https://api.example.com')
     def test_email_apps_unsubscribe_in_one_click(self):

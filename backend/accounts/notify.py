@@ -43,8 +43,6 @@ class Category:
     kinds: frozenset
     # Whether they're texted unless they choose otherwise. None for categories that are never texted.
     text: bool | None = None
-    # Only emailed: nothing on their phones.
-    email_only: bool = False
 
 
 # In the order the settings page lists them.
@@ -56,11 +54,13 @@ CATEGORIES = (
         True, frozenset({K.TEAM_EVENT_CHANGED, K.TEAM_EVENT_CANCELED, K.EVENT_CHANGED, K.EVENT_CANCELED, K.EVENT_RESTORED}),
         text=True,
     ),
-    # Messages aren't notifications: messaging/news.py tells people about them through deliver.
+    # Messages aren't notifications: messaging/news.py tells people about them through deliver. Messages and event
+    # invites coaches emailed from the Marketing page used to be notifications too, and are chosen per coach in the
+    # Contact Center now (outreach/contacts.py).
     Category(
         'messages', 'Messages',
         'Messages to you, in your groups, and in your team chats. You can mute any conversation.',
-        True, frozenset(),
+        True, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}),
     ),
     Category('new_events', 'New events', 'A team you or your children are on adds an event.', False, frozenset({K.TEAM_EVENT_ADDED})),
     Category(
@@ -101,12 +101,6 @@ CATEGORIES = (
             K.TEAM_COACHING, K.TEAM_PLAYER_JOINED, K.TEAM_PLAYER_LEFT, K.TEAM_INVITE_ANSWERED, K.EVENT_SIGNUP_CANCELED,
             K.ORGANIZATION_STAFF, K.ORGANIZATION_EVENT_COACHING,
         }),
-    ),
-    Category(
-        'coach_messages', 'Messages from coaches',
-        'Messages and event invites from coaches and organizations whose teams or events you or your children were '
-        'part of in the last year. You can stop any one of them.',
-        True, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}), email_only=True,
     ),
     Category(
         'reports', 'Reports',
@@ -211,7 +205,6 @@ def settings_json(user, can_change):
             {
                 'key': c.key, 'label': c.label, 'about': c.about, 'email': emails_on(user, c),
                 'text': texts_on(user, c) if c.text is not None else None, 'push': pushes_on(user, c),
-                'emailOnly': c.email_only,
             }
             for c in CATEGORIES
         ],

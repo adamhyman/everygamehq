@@ -98,13 +98,11 @@ export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId
               label="Emails"
               onPress={() => save('categories', { notifications: { email: { [c.key]: !c.email } } })}
             />
-            {!c.emailOnly && (
-              <Checkbox
-                checked={c.push}
-                label="App notifications"
-                onPress={() => save('categories', { notifications: { push: { [c.key]: !c.push } } })}
-              />
-            )}
+            <Checkbox
+              checked={c.push}
+              label="App notifications"
+              onPress={() => save('categories', { notifications: { push: { [c.key]: !c.push } } })}
+            />
             {c.text !== null && (
               <Checkbox
                 checked={c.text}

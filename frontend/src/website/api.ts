@@ -1665,8 +1665,6 @@ export type NotificationCategory = {
   text: boolean | null;
   // Whether it's pushed to their phones with the app.
   push: boolean;
-  // Only emailed: no app notifications to choose.
-  emailOnly: boolean;
 };
 // When texts wait until morning, in minutes after midnight where they live. One that ends before it starts runs
 // overnight. weekend: other times for Friday and Saturday nights. urgent: news about an event starting before they
