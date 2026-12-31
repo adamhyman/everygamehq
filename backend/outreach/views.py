@@ -26,7 +26,7 @@ from rest_framework.response import Response
 
 from accounts.coaching import COACHED_DAYS, coached_players, org_coached_players, started_within
 from accounts.mail import send
-from accounts.models import Link, Notification, PushDevice, SentEmail, User, public_json
+from accounts.models import Link, PushDevice, SentEmail, User, public_json
 from accounts.notify import CATEGORY, emails_on, in_background, page, pushes_on, settings_note
 from accounts.profiles import parse_id
 from messaging import news
@@ -204,11 +204,6 @@ def audience(sender, organization=None, event=None, filters=None, via=VIA.EMAIL)
     if event:
         left_out |= set(
             MessageCopy.objects.filter(message__event=event, message__sent_at__isnull=False).values_list('user_id', flat=True)
-        )
-        # Invites sent before they went by email alone were notifications.
-        left_out |= set(
-            Notification.objects.filter(kind=Notification.Kind.EVENT_INVITE, coach_message__event=event)
-            .values_list('user_id', flat=True)
         )
     found = []
     for player in players:

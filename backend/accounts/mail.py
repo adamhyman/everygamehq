@@ -35,7 +35,7 @@ def from_email(email_type):
 
     if email_type == SentEmail.Type.COACH_MESSAGE:
         return settings.OUTREACH_FROM_EMAIL
-    if email_type in (SentEmail.Type.NOTIFICATION, SentEmail.Type.DIGEST, SentEmail.Type.EVENT_NEWS):
+    if email_type in (SentEmail.Type.NOTIFICATION, SentEmail.Type.EVENT_NEWS):
         return settings.NOTIFICATIONS_FROM_EMAIL
     return settings.DEFAULT_FROM_EMAIL
 

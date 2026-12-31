@@ -525,11 +525,6 @@ class Notification(models.Model):
         ORGANIZATION_STAFF = 'organization_staff', "Added to an organization's staff"
         # To a coach an organization's admin put on one of its events, to run it or help.
         ORGANIZATION_EVENT_COACHING = 'organization_event_coaching', "Working an organization's event"
-        # To the families of players a coach or organization coached in the last year: a message from them, or an
-        # invite to one of their events. coach_message is what they sent. Only ones sent before these went by email
-        # alone (outreach/views.py); there are no new ones.
-        COACH_MESSAGE = 'coach_message', 'Message from a coach'
-        EVENT_INVITE = 'event_invite', 'Invite to an event'
         # To whoever runs a team (its coaches and manager, and its admins), but not who reported it or whose it is: a
         # message in its chat (chat_message), or a photo or video on its page (team_media), was reported.
         TEAM_CHAT_REPORTED = 'team_chat_reported', "Message in your team's chat reported"
@@ -576,7 +571,6 @@ class Notification(models.Model):
     canceled_signup = models.ForeignKey('scheduling.CanceledSignup', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     event_ask = models.ForeignKey('EventAsk', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     organization = models.ForeignKey('organizations.Organization', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
-    coach_message = models.ForeignKey('outreach.CoachMessage', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     chat_message = models.ForeignKey('messaging.Message', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     media = models.ForeignKey('gallery.Media', on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     answer = models.CharField(max_length=10, choices=Answer.choices, blank=True)
@@ -618,9 +612,6 @@ class Notification(models.Model):
             'canceledSignup': self.canceled_signup.to_json(self.user) if self.canceled_signup else None,
             'eventAsk': self.event_ask.to_json() if self.event_ask else None,
             'organizationStaff': self.organization_staff_json() if self.kind == self.Kind.ORGANIZATION_STAFF else None,
-            # stopped: whether they stopped messages from whoever sent it since.
-            'coachMessage': self.coach_message.to_json(self.user) | {'stopped': self.coach_message.stopped_by(self.user)}
-            if self.coach_message else None,
             'chatMessage': self.chat_message_json() if self.chat_message else None,
             'media': {'id': self.media.id, 'kind': self.media.kind, 'caption': self.media.caption} if self.media else None,
         }
@@ -844,8 +835,6 @@ class SentEmail(models.Model):
         EVENT_NEWS = 'event_news', 'Event canceled or changed'
         # Any other notification, for someone who's emailed about its kind.
         NOTIFICATION = 'notification', 'Notification'
-        # From before daily summaries were taken out: a day's notifications in one email.
-        DIGEST = 'digest', 'Daily summary'
         # A message or event invite a coach or organization sent by email from the Marketing page (outreach).
         COACH_MESSAGE = 'coach_message', 'Message from a coach'
         # Anything sent without saying what it is, like Django's own emails.

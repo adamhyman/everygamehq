@@ -224,8 +224,6 @@ def notifications(request):
         'pending_photo__user', 'junior_coach_request__youth',
         'coach_event__coach', 'canceled_signup__person', 'canceled_signup__signed_up_by', 'canceled_signup__canceled_by',
         'canceled_signup__event', 'organization',
-        'coach_message__sender', 'coach_message__organization', 'coach_message__event__location',
-        'coach_message__event__coach', 'coach_message__event__organization',
     )
     # Requests to approve a youth's profile picture, and the answers, only show while those pictures are on.
     if not settings.YOUTH_PROFILE_PHOTOS:

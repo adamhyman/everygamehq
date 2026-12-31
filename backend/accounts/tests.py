@@ -1203,14 +1203,13 @@ class SentEmailTests(TestCase):
         ])
 
     def test_each_kind_comes_from_its_own_subdomain(self):
-        for email_type in ['login_code', 'notification', 'digest', 'event_news', 'coach_message', 'other']:
+        for email_type in ['login_code', 'notification', 'event_news', 'coach_message', 'other']:
             send('Hi', 'Body', 'pat@example.com', email_type)
         sent = {m.email_type: m.from_email for m in mail.outbox}
         self.assertEqual(sent, {
             'login_code': 'EveryGameHQ <no-reply@mail.everygamehq.com>',
             'other': 'EveryGameHQ <no-reply@mail.everygamehq.com>',
             'notification': 'EveryGameHQ <no-reply@notify.everygamehq.com>',
-            'digest': 'EveryGameHQ <no-reply@notify.everygamehq.com>',
             'event_news': 'EveryGameHQ <no-reply@notify.everygamehq.com>',
             'coach_message': 'EveryGameHQ <no-reply@outreach.everygamehq.com>',
         })

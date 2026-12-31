@@ -53,13 +53,12 @@ CATEGORIES = (
         True, frozenset({K.TEAM_EVENT_CHANGED, K.TEAM_EVENT_CANCELED, K.EVENT_CHANGED, K.EVENT_CANCELED, K.EVENT_RESTORED}),
         text=True,
     ),
-    # Messages aren't notifications: messaging/news.py tells people about them through deliver. Messages and event
-    # invites coaches emailed from the Marketing page used to be notifications too, and are chosen per coach in the
-    # Contact Center now (outreach/contacts.py).
+    # Messages aren't notifications: messaging/news.py tells people about them through deliver. Marketing emails from
+    # coaches and organizations aren't either: people choose for each sender in the Contact Center (outreach/contacts.py).
     Category(
         'messages', 'Messages',
         'Messages to you, in your groups, and in your team chats. You can mute any conversation.',
-        True, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}),
+        True, frozenset(),
     ),
     Category('new_events', 'New events', 'A team you or your children are on adds an event.', False, frozenset({K.TEAM_EVENT_ADDED})),
     Category(
@@ -421,10 +420,6 @@ def describe(n):
         return f"A message from {who} in {where} was reported. EveryGameHQ will look into it.", f'/messages/{chat.conversation_id}'
     if n.kind == K.TEAM_MEDIA_REPORTED and (tm := n.team_media):
         return f"A {tm.media.kind} on {tm.team.name}'s page was reported. It's hidden while EveryGameHQ looks into it.", _team_link({'id': tm.team_id})
-    if m := n.coach_message:
-        if m.event_id:
-            return f'{m.from_name()} invited you to {m.event.title} on {_day(m.event.date)}.', m.event.page_path()
-        return f'{m.from_name()}: {m.subject}', inbox
     if g := j['guardianRequest']:
         if n.kind == K.GUARDIAN_REQUEST:
             return f'{_name(g["player"])} asked you to be their parent or guardian on EveryGameHQ.', inbox

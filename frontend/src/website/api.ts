@@ -353,8 +353,6 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // canceled, put back on, or changed when or where it is.
 // organization_staff: an organization's admin added you to its staff.
 // organization_event_coaching: an organization's admin put you on one of its events, to run it or help.
-// coach_message, event_invite: a coach or organization that coached you or your child in the last year sent a message,
-// or invited you to one of their events.
 // Today's NBA games on NBA Live (backend/nba/scores.py): the NBA's day, which starts at 6 AM Eastern.
 export type NbaGameStatus = 'live' | 'upcoming' | 'final' | 'other';
 // id is Highlightly's, which the app's own copies of the logos go by (nbaLogos.ts).
@@ -410,8 +408,6 @@ export type AppNotification = {
     | 'event_ask_answered'
     | 'organization_staff'
     | 'organization_event_coaching'
-    | 'coach_message'
-    | 'event_invite'
     | 'team_chat_reported'
     | 'team_media_reported'
     | 'report_reviewed'
@@ -440,7 +436,6 @@ export type AppNotification = {
   eventAsk: EventAsk | null;
   // role is what you are there now: null once you're off its staff.
   organizationStaff: { organization: OrganizationRef; addedBy: ApiUser | null; role: OrganizationRole | null } | null;
-  coachMessage: CoachMessage | null;
   // A message in a conversation that was reported, or that EveryGameHQ removed. text is only for whoever sent it.
   chatMessage: { id: number; conversationId: number; team: { id: number; name: string } | null; sender: ApiUser | null; text: string } | null;
   // A photo or video of yours that EveryGameHQ removed.
@@ -465,8 +460,6 @@ export type MessageFilters = {
 // families of players they coached in the last year.
 export type CoachMessage = {
   id: number;
-  // On a notification: whether you stopped messages from whoever sent it since.
-  stopped?: boolean;
   // How it was sent: by email, or as a message in Messages.
   via: MessageVia;
   subject: string;

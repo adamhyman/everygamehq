@@ -126,16 +126,6 @@ class OutreachTests(TestCase):
         # Nobody's invited twice.
         self.assertIn('Nobody to invite', self.send(expect=400, eventId=camp.id)['error'])
 
-    def test_invites_sent_as_notifications_before_still_count(self):
-        location = CoachLocation.objects.create(coach=self.coach, name='Gym')
-        camp = CoachEvent.objects.create(
-            coach=self.coach, location=location, title='Camp', date=timezone.localdate() + timedelta(days=10),
-            start=600, end=720, timezone='UTC',
-        )
-        old = CoachMessage.objects.create(sender=self.coach, event=camp, sent_at=timezone.now())
-        Notification.objects.create(user=self.mom, kind='event_invite', coach_message=old)
-        self.assertEqual([p['to'] for p in self.audience(eventId=camp.id).data['players']], [['Ash'], ['Dan'], []])
-
     def test_invites_only_to_events_you_run_that_are_still_open(self):
         event = went_to_event(self.coach, self.lee, days_ago=1)
         self.assertIn('has started', self.send(expect=400, eventId=event.id)['error'])
