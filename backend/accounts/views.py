@@ -18,7 +18,7 @@ from rest_framework.response import Response
 
 from . import notify, push, sms
 from .backends import TEST_LOGIN_CODE, is_test_account
-from . import deletion, invites
+from . import deletion, email_layout, invites
 from .approvals import ask_for_photo
 from .mail import send
 from .codes import send_code, use_code
@@ -723,7 +723,9 @@ def parent_invite_page(request, token):
     query = urlencode({'token': token})
     web_url = f'{settings.WEB_APP_URL}/invite?{query}' if settings.WEB_APP_URL else None
     return render(
-        request, 'accounts/parent_invite.html', {'app_url': f'{settings.APP_INVITE_URL}?{query}', 'web_url': web_url}
+        request,
+        'accounts/parent_invite.html',
+        {'app_url': f'{settings.APP_INVITE_URL}?{query}', 'web_url': web_url, 'logo': email_layout.logo_url()},
     )
 
 
