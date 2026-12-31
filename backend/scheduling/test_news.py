@@ -90,7 +90,7 @@ class EventNewsTests(TestCase):
         self.assertEqual(SentText.objects.get().text_type, 'event_news')
 
     def test_turning_them_off(self, twilio):
-        off = {'email': {'event_changes': 'off'}, 'text': {'event_changes': False}}
+        off = {'email': {'event_changes': False}, 'text': {'event_changes': False}}
         res = client_for(self.parent).put('/api/auth/notification-settings/', {'notifications': off}, format='json')
         self.assertEqual(res.status_code, 200, res.data)
         self.assertIn(

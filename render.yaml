@@ -81,7 +81,7 @@ services:
       - key: MAILING_ADDRESS
         sync: false
 
-  # Sends the texts held until people's silent hours end, and the daily summary emails, every 10 minutes
+  # Sends the texts held until people's silent hours end every 10 minutes, and deletes accounts whose 90 days are up
   # (accounts/notify.py). Cron jobs aren't free: the smallest plan costs about $1 a month at this size.
   - type: cron
     name: everygamehq-send-pending

@@ -61,10 +61,6 @@ class SilentHoursTests(TestCase):
         self.user.silent_hours = None
         self.assertIsNone(notify.silent_until(self.user, at(23, 3)))
 
-    def test_the_daily_summary_goes_out_at_six_where_they_live(self):
-        self.assertEqual(notify.next_digest(self.user, at(23, 9)), at(23, 18))
-        self.assertEqual(notify.next_digest(self.user, at(23, 18)), at(24, 18))
-
     def test_parsing(self):
         self.assertIsNone(notify.parse_silent_hours(None))
         self.assertEqual(
@@ -87,24 +83,24 @@ class SettingsTests(TestCase):
     def test_defaults_and_changing_them(self):
         res = client_for(self.parent).get('/api/auth/notification-settings/')
         chosen = {c['key']: (c['email'], c['text']) for c in res.data['categories']}
-        self.assertEqual(chosen['event_changes'], ('now', True))
-        self.assertEqual(chosen['answers'], ('now', None))
-        self.assertEqual(chosen['coaching'], ('off', None))
+        self.assertEqual(chosen['event_changes'], (True, True))
+        self.assertEqual(chosen['answers'], (True, None))
+        self.assertEqual(chosen['coaching'], (False, None))
         self.assertEqual(res.data['silentHours'], {'start': 1260, 'end': 420, 'weekend': None, 'urgent': True})
         self.assertTrue(res.data['canChange'])
 
         res = client_for(self.parent).put('/api/auth/notification-settings/', {
-            'notifications': {'email': {'answers': 'digest'}}, 'silentHours': None,
+            'notifications': {'email': {'answers': False}}, 'silentHours': None,
         }, format='json')
         chosen = {c['key']: c['email'] for c in res.data['categories']}
-        self.assertEqual((chosen['answers'], chosen['event_changes']), ('digest', 'now'))
+        self.assertEqual((chosen['answers'], chosen['event_changes']), (False, True))
         self.assertIsNone(res.data['silentHours'])
         # Changing one keeps the rest.
-        client_for(self.parent).put('/api/auth/notification-settings/', {'notifications': {'email': {'photos': 'now'}}}, format='json')
+        client_for(self.parent).put('/api/auth/notification-settings/', {'notifications': {'email': {'photos': True}}}, format='json')
         self.parent.refresh_from_db()
-        self.assertEqual(self.parent.notification_settings['email'], {'answers': 'digest', 'photos': 'now'})
+        self.assertEqual(self.parent.notification_settings['email'], {'answers': False, 'photos': True})
 
-        for bad in ({'email': {'answers': 'sometimes'}}, {'email': {'nope': 'now'}}, {'text': {'answers': True}}):
+        for bad in ({'email': {'answers': 'now'}}, {'email': {'nope': True}}, {'text': {'answers': True}}):
             res = client_for(self.parent).put('/api/auth/notification-settings/', {'notifications': bad}, format='json')
             self.assertEqual(res.status_code, 400)
 
@@ -154,48 +150,16 @@ class EmailTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             Notification.objects.create(user=self.parent, kind=Notification.Kind.GUARDIAN_REQUEST_ANSWERED, guardian_request=request)
         self.assertEqual(len(mail.outbox), 0)
-        self.parent.notification_settings = {'email': {'family': 'now'}}
+        self.parent.notification_settings = {'email': {'family': True}}
         self.parent.email_verified = False
         self.parent.save()
         with self.captureOnCommitCallbacks(execute=True):
             Notification.objects.create(user=self.parent, kind=Notification.Kind.GUARDIAN_REQUEST_ANSWERED, guardian_request=request)
         self.assertEqual(len(mail.outbox), 0)
 
-    def test_the_daily_summary(self):
-        self.coach.notification_settings = {'email': {'answers': 'digest'}}
-        self.coach.save()
-        request = self.ask()
-        self.assertEqual(len(mail.outbox), 0)
-        waiting = PendingDelivery.objects.filter(user=self.coach)
-        self.assertEqual(waiting.count(), 1)
-        due = waiting.first().send_at
-        self.assertEqual((due.astimezone(DENVER).hour, due.astimezone(DENVER).minute), (18, 0))
-
-        # Nothing goes out before six.
-        self.assertEqual(notify.send_due(due - timedelta(minutes=1)), (0, 0))
-        self.assertEqual(notify.send_due(due), (0, 1))
-        [email] = mail.outbox
-        self.assertEqual(email.to, ['pat@example.com'])
-        self.assertTrue(email.subject.startswith('Your EveryGameHQ summary for '))
-        self.assertIn('Needs your answer\n- Kim Cho asked you to be their parent or guardian on EveryGameHQ.\n  https://web.example.com/notifications', email.body)
-        self.assertFalse(PendingDelivery.objects.exists())
-
-        # A request answered before the summary goes out is left out of it, and a summary with nothing left isn't sent.
-        request.status = 'accepted'
-        request.save()
-        another = User.objects.create_user(None, None, first_name='Ana', type=User.Type.YOUTH, birth_date=date(2015, 5, 1))
-        later = GuardianRequest.objects.create(player=another, parent=self.coach)
-        with self.captureOnCommitCallbacks(execute=True):
-            Notification.objects.create(user=self.coach, kind=Notification.Kind.GUARDIAN_REQUEST, guardian_request=later)
-        later.status = 'denied'
-        later.save()
-        self.assertEqual(notify.send_due(PendingDelivery.objects.get().send_at), (0, 0))
-        self.assertEqual(len(mail.outbox), 1)
-
-
-    def test_new_team_events_in_the_summary(self):
+    def test_new_team_events_when_turned_on(self):
         Link.objects.create(manager=self.parent, member=self.kim, updated_at=timezone.now(), version=next_version())
-        self.parent.notification_settings = {'email': {'new_events': 'digest'}}
+        self.parent.notification_settings = {'email': {'new_events': True}}
         self.parent.save()
         team = Team.objects.create(name='Westside', created_by=self.coach, timezone='America/Denver')
         TeamStaff.objects.create(team=team, user=self.coach, role='head_coach')
@@ -205,11 +169,9 @@ class EmailTests(TestCase):
                 'kind': 'practice', 'date': '2099-06-15', 'start': 17 * 60, 'end': 18 * 60, 'locationName': 'Lincoln Gym',
             }, format='json')
         self.assertEqual(res.status_code, 201, res.data)
-        self.assertEqual(len(mail.outbox), 0)
-        notify.send_due(PendingDelivery.objects.get().send_at)
         [email] = mail.outbox
         self.assertEqual(email.to, ['sam@example.com'])
-        self.assertIn('New events\n- Westside added Practice: Mon, Jun 15 at 5:00 PM.', email.body)
+        self.assertEqual(email.subject, 'Westside added Practice: Mon, Jun 15 at 5:00 PM.')
         self.assertIn(f'https://web.example.com/team-event/{res.data["events"][0]["id"]}', email.body)
 
 
@@ -236,7 +198,7 @@ class HeldTextTests(TestCase):
         twilio.assert_not_called()
         held = PendingDelivery.objects.get()
         self.assertEqual((held.kind, held.send_at), ('text', self.until))
-        self.assertEqual(notify.send_due(self.until), (1, 0))
+        self.assertEqual(notify.send_due(self.until), 1)
         self.assertEqual(twilio.call_args.args, ('+15551234567', 'EveryGameHQ: Westside canceled Practice.'))
 
     def test_news_about_an_event_before_morning_is_sent_now_unless_they_say_it_can_wait(self, twilio):
@@ -253,7 +215,7 @@ class HeldTextTests(TestCase):
         self.parent.silent_hours = default_silent_hours() | {'urgent': False}
         self.parent.save()
         self.tell(timedelta(hours=7))
-        self.assertEqual(notify.send_due(self.until), (0, 0))
+        self.assertEqual(notify.send_due(self.until), 0)
         twilio.assert_not_called()
         self.assertFalse(PendingDelivery.objects.exists())
 
@@ -261,7 +223,7 @@ class HeldTextTests(TestCase):
         self.tell(timedelta(hours=20))
         self.parent.notification_settings = {'text': {'event_changes': False}}
         self.parent.save()
-        self.assertEqual(notify.send_due(self.until), (0, 0))
+        self.assertEqual(notify.send_due(self.until), 0)
         twilio.assert_not_called()
 
 

@@ -1,16 +1,15 @@
 """What people are told outside EveryGameHQ, and when. Every notification is on the Notifications page; beyond that,
-each kind of notification is in a category, and for each category people choose whether they're emailed right away,
-in a daily summary, or not at all, whether it's pushed to their phones, and for event changes, whether they're texted.
+each kind of notification is in a category, and for each category people choose whether they're emailed, whether it's
+pushed to their phones, and for event changes, whether they're texted.
 Texts wait until their silent hours end, unless they're about an event that starts before then; pushes come right
 away, but without a sound during silent hours. A youth's parents choose all this for them.
 
 New notifications are emailed and pushed by send_notifications once they're saved (see NotificationQuerySet). News about events
-is written by scheduling/news.py, which says what changed, and goes out through deliver like the rest. Held texts and
-summaries are sent by send_due, from `manage.py send_pending`, which Render runs every 10 minutes."""
+is written by scheduling/news.py, which says what changed, and goes out through deliver like the rest. Held texts are
+sent by send_due, from `manage.py send_pending`, which Render runs every 10 minutes."""
 
 import logging
 import threading
-from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -26,12 +25,6 @@ from .models import DEFAULT_TIMEZONE, Notification, PendingDelivery, PushDevice,
 
 logger = logging.getLogger(__name__)
 
-# How someone is emailed about a category: right away, in the daily summary, or not at all.
-NOW, DIGEST, OFF = 'now', 'digest', 'off'
-EMAIL_CHOICES = (NOW, DIGEST, OFF)
-
-# When the daily summary goes out, in minutes after midnight where they live: after school, before practice.
-DIGEST_AT = 18 * 60
 # News about an event that starts this soon after someone's silent hours end is texted during them, if they let it.
 URGENT_WITHIN = timedelta(hours=2)
 
@@ -45,36 +38,36 @@ class Category:
     key: str
     label: str
     about: str
-    # How they're emailed unless they choose otherwise.
-    email: str
+    # Whether they're emailed unless they choose otherwise.
+    email: bool
     kinds: frozenset
     # Whether they're texted unless they choose otherwise. None for categories that are never texted.
     text: bool | None = None
-    # Only emailed, right away or not at all: no daily summary, and nothing on their phones.
+    # Only emailed: nothing on their phones.
     email_only: bool = False
 
 
-# In the order the settings page and the daily summary list them.
+# In the order the settings page lists them.
 CATEGORIES = (
     Category(
         'event_changes', 'Event changes',
         'An event you or your children are going to is canceled, put back on, or changes when or where it is. Texts '
         'are only sent when it starts within 24 hours.',
-        NOW, frozenset({K.TEAM_EVENT_CHANGED, K.TEAM_EVENT_CANCELED, K.EVENT_CHANGED, K.EVENT_CANCELED, K.EVENT_RESTORED}),
+        True, frozenset({K.TEAM_EVENT_CHANGED, K.TEAM_EVENT_CANCELED, K.EVENT_CHANGED, K.EVENT_CANCELED, K.EVENT_RESTORED}),
         text=True,
     ),
     # Messages aren't notifications: messaging/news.py tells people about them through deliver.
     Category(
         'messages', 'Messages',
         'Messages to you, in your groups, and in your team chats. You can mute any conversation.',
-        DIGEST, frozenset(),
+        True, frozenset(),
     ),
-    Category('new_events', 'New events', 'A team you or your children are on adds an event.', OFF, frozenset({K.TEAM_EVENT_ADDED})),
+    Category('new_events', 'New events', 'A team you or your children are on adds an event.', False, frozenset({K.TEAM_EVENT_ADDED})),
     Category(
         'answers', 'Needs your answer',
         'Requests waiting for you, like someone asking you to be their parent or guardian, a tag in a photo, an invite '
         'to join a team, or your child asking you to RSVP.',
-        NOW,
+        True,
         frozenset({
             K.MEDIA_TAG, K.GUARDIAN_REQUEST, K.PARENT_INVITE, K.TEAM_INVITE, K.TEAM_APPLICATION,
             K.PROFILE_PHOTO_REQUEST, K.JUNIOR_COACH_REQUEST, K.EVENT_ASK,
@@ -83,7 +76,7 @@ CATEGORIES = (
     Category(
         'teams_leagues', 'Teams and leagues',
         'League sign-ups and waitlists, which team you or your children are on, and answers to team applications.',
-        NOW,
+        True,
         frozenset({
             K.LEAGUE_REGISTERED, K.LEAGUE_WAITLISTED, K.LEAGUE_LET_IN, K.LEAGUE_MOVED, K.LEAGUE_WITHDRAWN,
             K.TEAM_PLACED, K.TEAM_MOVED, K.TEAM_UNPLACED, K.TEAM_APPLICATION_ANSWERED,
@@ -93,7 +86,7 @@ CATEGORIES = (
         'family', 'Your players and family',
         "Answers to what you asked, like accepting your request to be your parent or guardian, and changes to who manages "
         "your child's account.",
-        OFF,
+        False,
         frozenset({
             K.GUARDIAN_REQUEST_ANSWERED, K.PARENT_REMOVED, K.REMOVED_BY_PLAYER,
             K.PROFILE_PHOTO_ANSWERED, K.JUNIOR_COACH_ANSWERED, K.EVENT_ASK_ANSWERED,
@@ -103,7 +96,7 @@ CATEGORIES = (
         'coaching', 'Coaching',
         'Spots canceled in events you run, players joining or leaving your teams, and being added to an organization '
         'or one of its events.',
-        OFF,
+        False,
         frozenset({
             K.TEAM_COACHING, K.TEAM_PLAYER_JOINED, K.TEAM_PLAYER_LEFT, K.TEAM_INVITE_ANSWERED, K.EVENT_SIGNUP_CANCELED,
             K.ORGANIZATION_STAFF, K.ORGANIZATION_EVENT_COACHING,
@@ -113,18 +106,18 @@ CATEGORIES = (
         'coach_messages', 'Messages from coaches',
         'Messages and event invites from coaches and organizations whose teams or events you or your children were '
         'part of in the last year. You can stop any one of them.',
-        NOW, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}), email_only=True,
+        True, frozenset({K.COACH_MESSAGE, K.EVENT_INVITE}), email_only=True,
     ),
     Category(
         'reports', 'Reports',
         'Messages and photos reported on teams you run, word that EveryGameHQ looked into something you reported, and '
         'anything of yours EveryGameHQ removed.',
-        NOW,
+        True,
         frozenset({K.TEAM_CHAT_REPORTED, K.TEAM_MEDIA_REPORTED, K.REPORT_REVIEWED, K.MESSAGE_REMOVED, K.MEDIA_REMOVED}),
     ),
     Category(
         'photos', 'Team photos', "Photos and videos added to your teams' pages, and answers about the ones you added.",
-        OFF, frozenset({K.TEAM_MEDIA_SUBMITTED, K.TEAM_MEDIA_ANSWERED}),
+        False, frozenset({K.TEAM_MEDIA_SUBMITTED, K.TEAM_MEDIA_ANSWERED}),
     ),
 )
 CATEGORY = {c.key: c for c in CATEGORIES}
@@ -135,12 +128,10 @@ EVENT_CHANGES = CATEGORY['event_changes']
 EMAILED_ELSEWHERE = EVENT_CHANGES.kinds | {K.PARENT_INVITE}
 
 
-def email_choice(user, category):
-    """NOW, DIGEST, or OFF: how they're emailed about this category."""
+def emails_on(user, category):
+    """Whether they're emailed about this category."""
     chosen = (user.notification_settings or {}).get('email', {}).get(category.key)
-    if category.email_only and chosen == DIGEST:
-        return NOW
-    return chosen if chosen in EMAIL_CHOICES else category.email
+    return chosen if isinstance(chosen, bool) else category.email
 
 
 def texts_on(user, category):
@@ -157,17 +148,15 @@ def pushes_on(user, category):
 
 
 def parse_settings(value, current):
-    """current with the choices in value changed, like {"email": {"answers": "digest"}, "text": {"event_changes": false},
+    """current with the choices in value changed, like {"email": {"answers": false}, "text": {"event_changes": false},
     "push": {"photos": false}}. Raises ValidationError."""
     if not isinstance(value, dict) or set(value) - {'email', 'text', 'push'}:
         raise ValidationError('Choose how you get each kind of notification.')
     merged = {key: dict((current or {}).get(key, {})) for key in ('email', 'text', 'push')}
-    for key, choice in value.get('email', {}).items():
-        if key not in CATEGORY or choice not in EMAIL_CHOICES:
-            raise ValidationError('Choose right away, daily summary, or no emails.')
-        if CATEGORY[key].email_only and choice == DIGEST:
-            raise ValidationError(f'{CATEGORY[key].label} are emailed right away or not at all.')
-        merged['email'][key] = choice
+    for key, on in value.get('email', {}).items():
+        if key not in CATEGORY or not isinstance(on, bool):
+            raise ValidationError('Choose whether to get emails.')
+        merged['email'][key] = on
     for key, on in value.get('text', {}).items():
         if key not in CATEGORY or CATEGORY[key].text is None:
             raise ValidationError('Only event changes can be texted.')
@@ -176,7 +165,7 @@ def parse_settings(value, current):
         merged['text'][key] = on
     for key, on in value.get('push', {}).items():
         if key not in CATEGORY or not isinstance(on, bool):
-            raise ValidationError('Choose whether to get notifications on your phone.')
+            raise ValidationError('Choose whether to get app notifications.')
         merged['push'][key] = on
     return merged
 
@@ -220,14 +209,13 @@ def settings_json(user, can_change):
         'firstName': user.first_name,
         'categories': [
             {
-                'key': c.key, 'label': c.label, 'about': c.about, 'email': email_choice(user, c),
+                'key': c.key, 'label': c.label, 'about': c.about, 'email': emails_on(user, c),
                 'text': texts_on(user, c) if c.text is not None else None, 'push': pushes_on(user, c),
                 'emailOnly': c.email_only,
             }
             for c in CATEGORIES
         ],
         'silentHours': user.silent_hours,
-        'digestAt': DIGEST_AT,
         'timezone': user.timezone or DEFAULT_TIMEZONE,
         'canChange': can_change,
         # Where emails and texts go. Only verified ones get them.
@@ -268,14 +256,6 @@ def silent_until(user, now):
     return None
 
 
-def next_digest(user, now):
-    """When their next daily summary goes out: today at DIGEST_AT where they live, or tomorrow if that's passed."""
-    zone = zone_of(user)
-    today = now.astimezone(zone).date()
-    at = _at(today, DIGEST_AT, zone)
-    return at if at > now else _at(today + timedelta(days=1), DIGEST_AT, zone)
-
-
 def page(path):
     """The website address for a path, or None when there's no website set up."""
     return f'{settings.WEB_APP_URL}{path}' if settings.WEB_APP_URL and path else None
@@ -291,10 +271,11 @@ def settings_note(category, what='emails'):
 def deliver(user, category, *, subject, body, line, link=None, text=None, path=None, alert=None, starts_at=None,
             notification=None,
             email=True, email_type=SentEmail.Type.NOTIFICATION, headers=None):
-    """Emails this person about something, now or in their daily summary, pushes it to their phones, and texts them,
-    now or once their silent hours end, as they chose for its category. subject and body are the email, line how the
-    summary and the push say it, and link its page (path on the website, which the push opens). alert: what the push
-    says instead, if not line. text is the text, for news that's texted, and starts_at when the event it's about starts. email: False when it's emailed some other way. headers: extra headers for the email sent right away.
+    """Emails this person about something, pushes it to their phones, and texts them, now or once their silent hours
+    end, as they chose for its category. subject and body are the email, line how the push says it, and link its page
+    (path on the website, which the push opens). alert: what the push says instead, if not line. text is the text, for
+    news that's texted, and starts_at when the event it's about starts. email: False when it's emailed some other way.
+    headers: extra headers for the email.
     Nothing goes to an email or phone they haven't verified. Sending failures are logged, and saved with the sent emails
     and texts."""
     if not user.is_active:
@@ -308,18 +289,11 @@ def deliver(user, category, *, subject, body, line, link=None, text=None, path=N
             push.send_push(user, alert or line, path, quiet=bool(until) and not urgent)
         except Exception:
             logger.exception('Push to %s failed', user)
-    choice = email_choice(user, category)
-    if email and user.email and user.email_verified and choice != OFF:
-        if choice == NOW:
-            try:
-                send(subject, body, user.email, email_type, headers=headers)
-            except Exception:
-                logger.exception('Email to %s failed', user.email)
-        else:
-            PendingDelivery.objects.create(
-                user=user, kind=PendingDelivery.Kind.DIGEST, category=category.key, body=line, link=link or '',
-                notification=notification, starts_at=starts_at, send_at=next_digest(user, now),
-            )
+    if email and user.email and user.email_verified and emails_on(user, category):
+        try:
+            send(subject, body, user.email, email_type, headers=headers)
+        except Exception:
+            logger.exception('Email to %s failed', user.email)
     if text and user.phone and user.phone_verified and texts_on(user, category) and sms.available():
         if until and not urgent:
             PendingDelivery.objects.create(
@@ -358,15 +332,14 @@ def send_later(ids):
 
 
 def send_notifications(ids):
-    """Emails each person about these notifications now, or puts them in their daily summary, and pushes them to their
-    phones, as they chose. News about events is sent by scheduling/news.py instead, which says what changed."""
+    """Emails each person about these notifications and pushes them to their phones, as they chose. News about events is sent by scheduling/news.py instead, which says what changed."""
     pushed_to = set(PushDevice.objects.filter(user__notifications__pk__in=ids).values_list('user_id', flat=True))
     for n in Notification.objects.filter(pk__in=ids).select_related('user'):
         category = KIND_CATEGORY.get(n.kind)
         if category is None or n.kind in EVENT_CHANGES.kinds:
             continue
         user = n.user
-        emailed = n.kind not in EMAILED_ELSEWHERE and user.email and user.email_verified and email_choice(user, category) != OFF
+        emailed = n.kind not in EMAILED_ELSEWHERE and user.email and user.email_verified and emails_on(user, category)
         pushed = user.pk in pushed_to and pushes_on(user, category)
         if not user.is_active or not (emailed or pushed):
             continue
@@ -386,7 +359,7 @@ def send_notifications(ids):
 
 
 def send_due(now=None):
-    """Sends the held texts and daily summaries that are due, as people want them now. Returns (texts, emails) sent."""
+    """Sends the held texts that are due, as people want them now. Returns how many were sent."""
     now = now or timezone.now()
     with transaction.atomic():
         due = list(
@@ -395,12 +368,8 @@ def send_due(now=None):
         )
         # Taken off the list before sending, so a run that starts while this one is sending doesn't send them twice.
         PendingDelivery.objects.filter(pk__in=[d.pk for d in due]).delete()
-    texts = emails = 0
-    summaries = defaultdict(list)
+    texts = 0
     for d in due:
-        if d.kind == PendingDelivery.Kind.DIGEST:
-            summaries[d.user].append(d)
-            continue
         user = d.user
         # About an event that's started by now, it's too late to help.
         if d.starts_at and d.starts_at <= now:
@@ -411,57 +380,10 @@ def send_due(now=None):
                 texts += 1
             except Exception:
                 logger.exception('Text to %s failed', user.phone)
-    waiting = still_waiting([d.notification_id for rows in summaries.values() for d in rows if d.category == 'answers'])
-    for user, rows in summaries.items():
-        rows = [
-            d for d in rows
-            if d.category in CATEGORY and email_choice(user, CATEGORY[d.category]) != OFF
-            # A request answered since isn't waiting for them anymore.
-            and (d.category != 'answers' or d.notification_id is None or d.notification_id in waiting)
-        ]
-        if not rows or not (user.is_active and user.email and user.email_verified):
-            continue
-        try:
-            send(*summary(user, rows, now), user.email, SentEmail.Type.DIGEST)
-            emails += 1
-        except Exception:
-            logger.exception('Daily summary to %s failed', user.email)
-    return texts, emails
+    return texts
 
 
-def still_waiting(ids):
-    """Which of these notifications still need an answer."""
-    from .people import waiting_for_answer
-
-    ids = [i for i in ids if i]
-    return set(Notification.objects.filter(pk__in=ids).filter(waiting_for_answer()).values_list('pk', flat=True)) if ids else set()
-
-
-def summary(user, rows, now):
-    """(subject, body) of a daily summary email of these PendingDelivery rows, by category."""
-    today = now.astimezone(zone_of(user)).date()
-    subject = f'Your EveryGameHQ summary for {today:%a, %b} {today.day}'
-    by_category = defaultdict(list)
-    for d in rows:
-        by_category[d.category].append(d)
-    lines = ["Here's what's new on EveryGameHQ today."]
-    for category in CATEGORIES:
-        found = by_category.get(category.key)
-        if not found:
-            continue
-        items = '\n'.join(f'- {d.body}' + (f'\n  {d.link}' if d.link else '') for d in found)
-        lines.append(f'{category.label}\n{items}')
-    if link := page('/notifications'):
-        lines.append(f'See all your notifications: {link}')
-    settings_link = page('/account/notifications')
-    lines.append(
-        'You get this summary once a day for the notifications you chose. To change it, go to your notification '
-        + (f'settings: {settings_link}' if settings_link else 'settings on the Account page.')
-    )
-    return subject, '\n\n'.join(lines)
-
-
-# What each notification says, for emails and the daily summary, like the Notifications page says it.
+# What each notification says, for emails, like the Notifications page says it.
 
 def _name(person):
     return f'{person["firstName"]} {person["lastName"]}'.strip() or 'Someone'

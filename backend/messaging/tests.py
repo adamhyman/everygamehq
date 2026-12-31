@@ -7,7 +7,7 @@ from rest_framework.test import APIClient
 
 from accounts import push
 from accounts.deletion import delete_account
-from accounts.models import Link, PendingDelivery, PushDevice, User
+from accounts.models import Link, PushDevice, User
 from accounts.test_coaching import coach_team
 from leagues.models import League
 from organizations.models import Organization, OrganizationStaff
@@ -167,7 +167,7 @@ class MessagingTests(TestCase):
     def test_new_messages_are_pushed_and_emailed_once_until_read(self):
         PushDevice.objects.create(user=self.mom, token='ExponentPushToken[sam]', platform='ios')
         PushDevice.objects.create(user=self.coach, token='ExponentPushToken[pat]', platform='ios')
-        self.mom.notification_settings = {'email': {'messages': 'now'}}
+        self.mom.notification_settings = {'email': {'messages': True}}
         self.mom.save()
         convo = self.start(self.coach, userId=self.mom.id)
         self.say(self.coach, convo['id'], 'Can Kim play Saturday?')
@@ -186,13 +186,6 @@ class MessagingTests(TestCase):
         push.outbox.clear()
         self.say(self.coach, convo['id'], 'Hello?')
         self.assertEqual((push.outbox, len(mail.outbox)), ([], 2))
-
-    def test_a_conversation_is_one_line_in_the_daily_summary(self):
-        convo = self.chat(self.coach)['conversation']
-        self.say(self.coach, convo['id'], 'Practice at 5.')
-        self.say(self.coach, convo['id'], 'Bring water.')
-        [line] = PendingDelivery.objects.filter(user=self.mom, category='messages')
-        self.assertEqual(line.body, "New messages in Pat's team")
 
     def test_removing_and_reporting_messages(self):
         convo = self.chat(self.coach)['conversation']
@@ -354,7 +347,7 @@ class PollTests(TestCase):
         self.assertEqual(changed['poll']['options'][0]['votes'][0]['player']['firstName'], 'Ash')
 
     def test_everyone_is_told_about_a_poll(self):
-        self.mom.notification_settings = {'email': {'messages': 'now'}}
+        self.mom.notification_settings = {'email': {'messages': True}}
         self.mom.save()
         self.ask()
         [email] = mail.outbox

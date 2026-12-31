@@ -27,7 +27,7 @@ from rest_framework.response import Response
 from accounts.coaching import COACHED_DAYS, coached_players, org_coached_players, started_within
 from accounts.mail import send
 from accounts.models import Link, Notification, PushDevice, SentEmail, User, public_json
-from accounts.notify import CATEGORY, OFF, email_choice, in_background, page, pushes_on, settings_note
+from accounts.notify import CATEGORY, emails_on, in_background, page, pushes_on, settings_note
 from accounts.profiles import parse_id
 from messaging import news
 from messaging.members import BANNED, banned, state_of
@@ -256,7 +256,7 @@ def not_told(sender, organization, people):
         if person.pk in muted:
             return False
         pushed = person.pk in phones and pushes_on(person, MESSAGES)
-        return pushed or bool(person.email and person.email_verified and email_choice(person, MESSAGES) != OFF)
+        return pushed or bool(person.email and person.email_verified and emails_on(person, MESSAGES))
 
     return sum(1 for p in people if not told(p))
 
@@ -601,7 +601,7 @@ def tell_stopped(user, name):
 
 def emailable(user):
     """Whether someone gets messages from coaches by email: they have a verified email and didn't turn them off."""
-    return bool(user.is_active and user.email and user.email_verified and email_choice(user, COACH_MESSAGES) != OFF)
+    return bool(user.is_active and user.email and user.email_verified and emails_on(user, COACH_MESSAGES))
 
 
 def email_copies(message_id):

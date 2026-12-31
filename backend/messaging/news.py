@@ -1,10 +1,9 @@
 """Telling people about new messages: pushed to their phones, and emailed as they chose for the Messages category
 (accounts/notify.py), unless they muted the conversation. Each conversation is emailed about once until they've read
-it, and is one line in a daily summary however many messages it gets."""
+it, however many messages it gets."""
 
 import re
 
-from accounts.models import PendingDelivery
 from accounts.notify import CATEGORY, deliver, in_background, page, settings_note
 
 from .models import Conversation, Member, Message
@@ -103,9 +102,7 @@ def tell_now(message_id):
             from outreach.views import marketing_notice
 
             # From the Marketing page: the email only says it's waiting on EveryGameHQ, and how to stop them.
-            email = not unread_before(user, message) and not PendingDelivery.objects.filter(
-                user=user, category=MESSAGES.key, link=link or '',
-            ).exists()
+            email = not unread_before(user, message)
             subject, body, headers = marketing_notice(marketing, user, link)
             line = f'New messages from {name}'
             alert = f'{name}: {text[:ALERT_LENGTH]}' if text else subject
@@ -123,10 +120,8 @@ def tell_now(message_id):
             subject, line = f'{name} asked{where}: {text[:80]}', f'{name} asked{where}: {text[:ALERT_LENGTH]}'
             alert = line
         else:
-            # One email a conversation until they've read it, and one line in their daily summary.
-            email = not unread_before(user, message) and not PendingDelivery.objects.filter(
-                user=user, category=MESSAGES.key, link=link or '',
-            ).exists()
+            # One email a conversation until they've read it.
+            email = not unread_before(user, message)
             parts = [f'{name} wrote{where}:', quoted]
             if link:
                 parts.append(f'Reply on EveryGameHQ: {link}')

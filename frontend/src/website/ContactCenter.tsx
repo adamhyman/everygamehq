@@ -14,21 +14,15 @@ import {
   teamPath,
   type ContactCenter as Contacts,
   type ContactSender,
-  type EmailChoice,
   type NotificationCategory,
 } from './api';
 import { useGoTo } from './routes';
-import { Button, Card, Choice, Message } from './ui';
+import { Button, Card, Checkbox, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
 // The notification category messages and event invites are in.
 const CATEGORY = 'coach_messages';
-
-const EMAIL_CHOICES: { key: EmailChoice; label: string }[] = [
-  { key: 'now', label: 'Email right away' },
-  { key: 'off', label: 'No emails' },
-];
 
 // "Kim, Lee, and you".
 function listed(names: string[]) {
@@ -76,7 +70,7 @@ export function ContactCenter() {
     }
   };
 
-  const saveEmail = (email: EmailChoice) =>
+  const saveEmail = (email: boolean) =>
     act(async () => {
       const settings = await api.saveNotificationSettings({ notifications: { email: { [CATEGORY]: email } } });
       setCategory(settings.categories.find((c) => c.key === CATEGORY) ?? null);
@@ -120,7 +114,7 @@ export function ContactCenter() {
             Messages and invites come by email. They're never texted. This is the same as Messages from coaches on the
             Notifications tab.
           </Text>
-          <Choice options={EMAIL_CHOICES} value={category.email} onChange={(email) => email !== category.email && saveEmail(email)} />
+          <Checkbox checked={category.email} label="Emails" onPress={() => saveEmail(!category.email)} />
         </Card>
       )}
 

@@ -1647,17 +1647,17 @@ type SyncResponse ={ cursor: number; changes: SyncData; rejected: Rejected[] };
 
 // How someone is told about notifications outside EveryGameHQ (backend/accounts/notify.py). Everything is on the
 // Notifications page either way.
-export type EmailChoice = 'now' | 'digest' | 'off';
 export type NotificationCategory = {
   key: string;
   label: string;
   about: string;
-  email: EmailChoice;
+  // Whether it's emailed.
+  email: boolean;
   // Null for categories that are never texted.
   text: boolean | null;
   // Whether it's pushed to their phones with the app.
   push: boolean;
-  // Only emailed, right away or not at all: no daily summary or phone notifications to choose.
+  // Only emailed: no app notifications to choose.
   emailOnly: boolean;
 };
 // When texts wait until morning, in minutes after midnight where they live. One that ends before it starts runs
@@ -1668,8 +1668,6 @@ export type NotificationSettings = {
   firstName: string;
   categories: NotificationCategory[];
   silentHours: SilentHours | null;
-  // When the daily summary goes out, in minutes after midnight.
-  digestAt: number;
   timezone: string;
   // False for a youth looking at their own: their parents choose.
   canChange: boolean;
@@ -1681,7 +1679,7 @@ export type NotificationSettings = {
   pushDevices: number;
 };
 export type NotificationSettingsChange = {
-  notifications?: { email?: Record<string, EmailChoice>; text?: Record<string, boolean>; push?: Record<string, boolean> };
+  notifications?: { email?: Record<string, boolean>; text?: Record<string, boolean>; push?: Record<string, boolean> };
   silentHours?: SilentHours | null;
 };
 const notificationSettingsPath = (youthId?: number) =>

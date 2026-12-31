@@ -191,7 +191,7 @@ class User(AbstractBaseUser, PermissionsMixin):
     # Nobody who isn't logged in sees them.
     coach_page_email = models.BooleanField(default=False)
     coach_page_phone = models.BooleanField(default=False)
-    # Which notifications they're also emailed and texted, by category, like {"email": {"answers": "digest"}, "text":
+    # Which notifications they're also emailed and texted, by category, like {"email": {"answers": false}, "text":
     # {"event_changes": false}}. Anything left out uses the category's default. See accounts/notify.py.
     notification_settings = models.JSONField(default=dict, blank=True)
     # When texts wait until morning, like {"start": 1260, "end": 420, "weekend": null, "urgent": true}, in minutes after
@@ -842,9 +842,9 @@ class SentEmail(models.Model):
         PARENT_INVITE = 'parent_invite', 'Parent invite'
         # An event someone's going to was canceled, put back on, or changed when or where it is.
         EVENT_NEWS = 'event_news', 'Event canceled or changed'
-        # Any other notification, for someone who's emailed about its kind right away.
+        # Any other notification, for someone who's emailed about its kind.
         NOTIFICATION = 'notification', 'Notification'
-        # A day's notifications in one email, for someone who chose a daily summary.
+        # From before daily summaries were taken out: a day's notifications in one email.
         DIGEST = 'digest', 'Daily summary'
         # A message or event invite a coach or organization sent by email from the Marketing page (outreach).
         COACH_MESSAGE = 'coach_message', 'Message from a coach'
@@ -913,20 +913,19 @@ class SentText(models.Model):
 
 
 class PendingDelivery(models.Model):
-    """A text or email waiting to go out: a text held until someone's silent hours end, or a notification for their
-    daily summary email. `manage.py send_pending`, run every few minutes, sends them once they're due."""
+    """A text held until someone's silent hours end. `manage.py send_pending`, run every few minutes, sends them once
+    they're due."""
 
     class Kind(models.TextChoices):
         TEXT = 'text', 'Text after silent hours'
-        DIGEST = 'digest', 'In the daily summary'
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
     kind = models.CharField(max_length=10, choices=Kind.choices)
     # The accounts/notify.py category it's in, so changing what they get before it's sent still counts.
     category = models.CharField(max_length=30)
-    # The text, or the summary's line about it.
+    # The text.
     body = models.TextField()
-    # The page it's about on the website, for the summary.
+    # The page it's about on the website.
     link = models.CharField(max_length=500, blank=True)
     # What it's about, when it's a notification. Deleting the notification, as when a request is taken back, drops it.
     notification = models.ForeignKey(Notification, on_delete=models.CASCADE, null=True, blank=True, related_name='+')

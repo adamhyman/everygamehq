@@ -292,8 +292,8 @@ def me(request):
 @api_view(['GET', 'PUT'])
 def notification_settings(request, youth_id=None):
     """GET how you're told about notifications outside EveryGameHQ, or with a youth's id, how your child is: each
-    category with how it's emailed ("now", "digest" for the daily summary, or "off") and, for those that can be,
-    whether it's texted; and the silent hours when texts wait. PUT {notifications: {email: {category: choice}, text:
+    category with whether it's emailed, pushed to their phones, and, for those that can be, texted; and the silent hours
+    when texts wait. PUT {notifications: {email: {category: true or false}, text: {category: true or false}, push:
     {category: true or false}}, silentHours: {start, end, weekend, urgent} or null} changes them; only what's sent
     changes. A youth sees theirs, but only their parents and guardians change them."""
     person = request.user

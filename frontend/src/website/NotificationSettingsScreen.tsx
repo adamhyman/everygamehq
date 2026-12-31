@@ -1,6 +1,6 @@
-// How you're told about notifications outside EveryGameHQ, or how your child is: for each kind, email right away, in
-// a daily summary, or not at all, texts for event changes, and silent hours when texts wait until morning. Everything
-// is on the Notifications page either way. Each change saves as it's made. A youth sees theirs, but their parents
+// How you're told about notifications outside EveryGameHQ, or how your child is: for each kind, emails and app
+// notifications on or off, texts for event changes, and silent hours when texts wait until morning. Everything is on
+// the Notifications page either way. Each change saves as it's made. A youth sees theirs, but their parents
 // choose.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TextInput, View } from 'react-native';
@@ -10,24 +10,17 @@ import {
   api,
   ApiError,
   type ApiUser,
-  type EmailChoice,
   type NotificationSettings,
   type NotificationSettingsChange,
   type SilentHours,
 } from './api';
 import { parseTime, timeLabel } from './CoachScheduleScreen';
 import { zoneName } from './timezones';
-import { Card, Checkbox, Choice, Message } from './ui';
+import { Card, Checkbox, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
 type Note = { text: string; kind: 'error' | 'success'; card: 'categories' | 'silent' } | null;
-
-const EMAIL_CHOICES: { key: EmailChoice; label: string }[] = [
-  { key: 'now', label: 'Email right away' },
-  { key: 'digest', label: 'Daily summary' },
-  { key: 'off', label: 'No emails' },
-];
 
 // What silent hours start as when they're turned on, as the server's are at first, and on weekends.
 const SILENT_HOURS: SilentHours = { start: 21 * 60, end: 7 * 60, weekend: null, urgent: true };
@@ -82,7 +75,7 @@ export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId
       ? `Texts go to ${settings.phone}.`
       : `Add a phone number${yours ? '' : ` to ${kid}'s profile`} and log in with it once to get texts.`,
     settings.pushDevices
-      ? `Phone notifications go to the EveryGameHQ app on ${settings.pushDevices === 1 ? 'one phone' : `${settings.pushDevices} phones`}.`
+      ? `App notifications go to the EveryGameHQ app on ${settings.pushDevices === 1 ? 'one phone' : `${settings.pushDevices} phones`}.`
       : `To get notifications on ${yours ? 'your' : `${kid}'s`} phone, log in to the EveryGameHQ app and let it send notifications.`,
   ].join(' ');
 
@@ -90,7 +83,7 @@ export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId
     <View style={{ gap: 16 }}>
       <Text style={body}>
         Everything shows on {yours ? 'your' : `${kid}'s`} Notifications page. Choose what {you} {yours ? 'get' : 'gets'} by email,
-        on {yours ? 'your' : 'their'} phone, and by text. The daily summary is one email at {timeLabel(settings.digestAt)} with everything you chose for it. {where}
+        in the app on {yours ? 'your' : 'their'} phone, and by text. {where}
       </Text>
       {!settings.canChange && <Message text="Your parent or guardian chooses these for you." kind="info" />}
 
@@ -100,15 +93,15 @@ export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId
           <View key={c.key} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
             <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{c.label}</Text>
             <Text style={[body, { marginBottom: 8 }]}>{c.about}</Text>
-            <Choice
-              options={c.emailOnly ? EMAIL_CHOICES.filter((o) => o.key !== 'digest') : EMAIL_CHOICES}
-              value={c.email}
-              onChange={(email) => email !== c.email && save('categories', { notifications: { email: { [c.key]: email } } })}
+            <Checkbox
+              checked={c.email}
+              label="Emails"
+              onPress={() => save('categories', { notifications: { email: { [c.key]: !c.email } } })}
             />
             {!c.emailOnly && (
               <Checkbox
                 checked={c.push}
-                label="On my phone"
+                label="App notifications"
                 onPress={() => save('categories', { notifications: { push: { [c.key]: !c.push } } })}
               />
             )}
@@ -127,7 +120,7 @@ export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId
       <Card title="Silent hours">
         {noteIn('silent')}
         <Text style={[body, { marginBottom: 8 }]}>
-          Texts wait until silent hours end, and phone notifications come without a sound. Emails aren't affected, since they wait in the inbox anyway. Times are{' '}
+          Texts wait until silent hours end, and app notifications come without a sound. Emails aren't affected, since they wait in the inbox anyway. Times are{' '}
           {zoneName(settings.timezone)}, where {yours ? 'you live' : `${kid} lives`}.
         </Text>
         <Checkbox

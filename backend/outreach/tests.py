@@ -63,7 +63,7 @@ class OutreachTests(TestCase):
         self.assertEqual(res['recipients'], 3)
         # Only Sam has a verified email.
         self.assertEqual(res['notReached'], 2)
-        self.mom.notification_settings = {'email': {'coach_messages': 'off'}}
+        self.mom.notification_settings = {'email': {'coach_messages': False}}
         self.mom.save()
         self.assertEqual(self.audience().data['notReached'], 3)
 
@@ -198,17 +198,13 @@ class OutreachTests(TestCase):
         self.assertEqual(BlockedSender.objects.filter(coach=self.coach).count(), 2)
 
     def test_its_own_notification_category(self):
-        self.mom.notification_settings = {'email': {'coach_messages': 'off'}}
+        self.mom.notification_settings = {'email': {'coach_messages': False}}
         self.mom.save()
         self.send(subject='Summer camp', text='Hi')
         self.assertEqual(mail.outbox, [])
         categories = client_for(self.mom).get('/api/auth/notification-settings/').data['categories']
-        self.assertIn(('coach_messages', 'off'), [(c['key'], c['email']) for c in categories])
-        # They're emailed right away or not at all. A daily summary chosen before is right away.
-        res = client_for(self.mom).put('/api/auth/notification-settings/', {'notifications': {'email': {'coach_messages': 'digest'}}}, format='json')
-        self.assertEqual(res.data['error'], 'Messages from coaches are emailed right away or not at all.')
-        self.mom.notification_settings = {'email': {'coach_messages': 'digest'}}
-        self.mom.save()
+        self.assertIn(('coach_messages', False), [(c['key'], c['email']) for c in categories])
+        client_for(self.mom).put('/api/auth/notification-settings/', {'notifications': {'email': {'coach_messages': True}}}, format='json')
         self.send(subject='Again', text='Hi')
         self.assertEqual([e.subject for e in mail.outbox], ['Again'])
 
@@ -242,7 +238,7 @@ class SentAsMessagesTests(TestCase):
         self.coach = User.objects.create_user('pat@example.com', None, first_name='Pat', last_name='Lee', is_coach=True)
         self.mom = User.objects.create_user(
             'sam@example.com', None, first_name='Sam', is_parent=True, email_verified=True,
-            notification_settings={'email': {'messages': 'now'}},
+            notification_settings={'email': {'messages': True}},
         )
         self.dad = User.objects.create_user('dan@example.com', None, first_name='Dan', is_parent=True)
         self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH)
@@ -349,13 +345,13 @@ class OrganizationConversationsTests(TestCase):
         self.club = Organization.objects.create(name='Westside Hoops')
         self.jo = User.objects.create_user('jo@example.com', None, first_name='Jo', last_name='Park')
         self.lou = User.objects.create_user(
-            'lou@example.com', None, first_name='Lou', email_verified=True, notification_settings={'email': {'messages': 'now'}},
+            'lou@example.com', None, first_name='Lou', email_verified=True, notification_settings={'email': {'messages': True}},
         )
         for admin in (self.jo, self.lou):
             OrganizationStaff.objects.create(organization=self.club, user=admin, role='admin')
         self.mom = User.objects.create_user(
             'sam@example.com', None, first_name='Sam', is_parent=True, email_verified=True,
-            notification_settings={'email': {'messages': 'now'}},
+            notification_settings={'email': {'messages': True}},
         )
         self.dad = User.objects.create_user('dan@example.com', None, first_name='Dan', is_parent=True)
         self.kim = User.objects.create_user(None, None, first_name='Kim', type=User.Type.YOUTH)
