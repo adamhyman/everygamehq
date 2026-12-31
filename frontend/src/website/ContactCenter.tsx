@@ -127,7 +127,7 @@ export function ContactCenter() {
                 )}
                 {s.organization && <Text style={{ color: t.muted, fontSize: 13 }}>Organization, sent by its admins</Text>}
                 {s.players.length > 0 && (
-                  <Text style={body}>Can send messages and event invites: coached {who(s.players)} in the last year.</Text>
+                  <Text style={body}>Coached {who(s.players)} in the last year.</Text>
                 )}
                 {s.teams.length > 0 && (
                   <Text style={body}>
