@@ -20,7 +20,7 @@ Emails (verification and claim codes) are printed in the runserver terminal whil
 [`render.yaml`](../render.yaml) sets up the API and a Postgres database. In Render, choose New > Blueprint and pick this repository. It asks for:
 
 - `RESEND_API_KEY`: your Resend API key. Without it, emails are only printed to the server log.
-- `EMAIL_FROM`: a sender on a domain you verified in Resend, e.g. `EveryGameHQ <no-reply@yourdomain.com>`.
+- `EMAIL_FROM`, `EMAIL_FROM_NOTIFICATIONS`, `EMAIL_FROM_OUTREACH` (optional): who emails are from. Each kind has its own subdomain, so people marking coaches' messages as spam doesn't send login codes to spam too: login codes, invites, and account emails come from `no-reply@mail.everygamehq.com`; notifications, daily summaries, and event changes from `no-reply@notify.everygamehq.com`; and messages coaches and organizations email from Marketing from `no-reply@outreach.everygamehq.com`. Add all three subdomains in Resend and enter the DNS records it gives you; set these only to use other addresses.
 
 Photos and videos, including profile pictures and league and team photos, need an S3-compatible bucket, like Cloudflare R2, since Render's disk is wiped on each deploy. Set `MEDIA_BUCKET`, `MEDIA_ENDPOINT_URL` (for R2, `https://<account id>.r2.cloudflarestorage.com`), `MEDIA_ACCESS_KEY_ID`, and `MEDIA_SECRET_ACCESS_KEY`. The bucket should be private: the API hands out links that expire. Without `MEDIA_BUCKET`, uploads go to `backend/media/`.
 

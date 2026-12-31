@@ -21,7 +21,9 @@ services:
       # Your Resend API key. Entered in the Render dashboard, never committed.
       - key: RESEND_API_KEY
         sync: false
-      # A sender on a domain you verified in Resend, e.g. EveryGameHQ <no-reply@yourdomain.com>
+      # Who login codes and account emails are from, e.g. EveryGameHQ <no-reply@mail.everygamehq.com>. Notifications
+      # come from no-reply@notify. and Marketing emails from no-reply@outreach.everygamehq.com (EMAIL_FROM_NOTIFICATIONS
+      # and EMAIL_FROM_OUTREACH change them). All three subdomains must be verified in Resend.
       - key: EMAIL_FROM
         sync: false
       # Where login link pages send the child: the app's scheme in a real build.

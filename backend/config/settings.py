@@ -259,8 +259,14 @@ if DEBUG:
 else:
     CORS_ALLOWED_ORIGINS = [WEB_APP_URL] if WEB_APP_URL else []
 
-# Must be an address on a domain verified in Resend, e.g. 'EveryGameHQ <no-reply@yourdomain.com>'.
-DEFAULT_FROM_EMAIL = os.environ.get('EMAIL_FROM', 'EveryGameHQ <no-reply@everygamehq.com>')
+# Who emails are from, each on its own subdomain so that people marking one kind as spam, like coaches' messages,
+# doesn't send the others, like login codes, to spam too. Each must be on a domain verified in Resend.
+# Login codes, invites, and emails about someone's account (and anything else without its own sender).
+DEFAULT_FROM_EMAIL = os.environ.get('EMAIL_FROM', 'EveryGameHQ <no-reply@mail.everygamehq.com>')
+# Notifications, daily summaries, event changes, and word of new messages.
+NOTIFICATIONS_FROM_EMAIL = os.environ.get('EMAIL_FROM_NOTIFICATIONS', 'EveryGameHQ <no-reply@notify.everygamehq.com>')
+# Messages and event invites that coaches and organizations email from the Marketing page.
+OUTREACH_FROM_EMAIL = os.environ.get('EMAIL_FROM_OUTREACH', 'EveryGameHQ <no-reply@outreach.everygamehq.com>')
 
 
 # Email

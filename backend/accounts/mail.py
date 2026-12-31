@@ -18,13 +18,26 @@ def send(subject, body, to, email_type, triggered_by=None, secret=None, headers=
     action sent it, or None for the system. Both are saved with the email, not sent with it. secret is a part of
     the body, like a login code, that the saved copy hides outside of development. headers are extra email headers,
     like List-Unsubscribe. written: paragraphs of the body someone wrote, like a coach's message, shown as they are.
-    An HTML version, with the logo, goes with the text (email_layout.py)."""
-    message = EmailMultiAlternatives(subject, body, None, [to], headers=headers)
+    An HTML version, with the logo, goes with the text (email_layout.py). Who it's from depends on email_type
+    (from_email)."""
+    message = EmailMultiAlternatives(subject, body, from_email(email_type), [to], headers=headers)
     message.attach_alternative(email_html(subject, body, secret, written), 'text/html')
     message.email_type = email_type
     message.triggered_by = triggered_by
     message.secret = secret
     message.send()
+
+
+def from_email(email_type):
+    """The sender for this kind of email. Each kind has its own subdomain, so spam reports about one don't hurt
+    the others: above all, so login codes keep arriving."""
+    from .models import SentEmail
+
+    if email_type == SentEmail.Type.COACH_MESSAGE:
+        return settings.OUTREACH_FROM_EMAIL
+    if email_type in (SentEmail.Type.NOTIFICATION, SentEmail.Type.DIGEST, SentEmail.Type.EVENT_NEWS):
+        return settings.NOTIFICATIONS_FROM_EMAIL
+    return settings.DEFAULT_FROM_EMAIL
 
 
 def hide_secret(text, secret):
