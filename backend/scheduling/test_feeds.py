@@ -152,8 +152,8 @@ class CalendarFeedTests(TestCase):
         soccer = Team.objects.create(name='United', sport='soccer', created_by=self.coach)
         TeamStaff.objects.create(team=soccer, user=self.coach, role='head_coach')
         TeamEvent.objects.create(team=soccer, kind='practice', date=self.day, start=19 * 60, end=20 * 60)
-        place = CoachLocation.objects.create(coach=self.coach, name='Roxbury Park')
-        CoachEvent.objects.create(coach=self.coach, title='Skills Clinic', date=self.day, start=840, end=960, location=place)
+        place = CoachLocation.objects.create(coach=self.coach, name='Roxbury Park', sports=['basketball', 'soccer'])
+        CoachEvent.objects.create(coach=self.coach, title='Skills Clinic', date=self.day, start=840, end=960, location=place, sport='soccer')
         url = self.link(self.coach)
         self.assertFalse(client_for(self.coach).get('/api/calendar-feed/').data['sportEmoji'])
 
@@ -161,8 +161,8 @@ class CalendarFeedTests(TestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual((res.data['url'], res.data['sportEmoji']), (url, True))
         summaries = [l for l in unfolded(self.feed(url)) if l.startswith('SUMMARY:')]
-        # Each event gets its own sport's: the location's for the clinic, the team's for practices.
-        self.assertEqual(summaries, ['SUMMARY:🏀 Skills Clinic', 'SUMMARY:🏀 Practice (Westside)', 'SUMMARY:⚽ Practice (United)'])
+        # Each event gets its own sport's: the clinic's own, and the team's for practices.
+        self.assertEqual(summaries, ['SUMMARY:⚽ Skills Clinic', 'SUMMARY:🏀 Practice (Westside)', 'SUMMARY:⚽ Practice (United)'])
 
         # A new link keeps the choice.
         new = client_for(self.coach).post('/api/calendar-feed/', {}, format='json').data

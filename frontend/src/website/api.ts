@@ -1459,7 +1459,8 @@ export type MapPoint = { latitude: number; longitude: number };
 // A place or address matching what someone typed: main is its name or street address, secondary the rest.
 export type PlaceSuggestion = { placeId: string; text: string; main: string; secondary: string | null };
 
-export type CoachLocation = { id: number; name: string; address: string; sport: Sport; color: string; archived: boolean };
+// sports are the ones coached there, at least one; its hours are for all of them.
+export type CoachLocation = { id: number; name: string; address: string; sports: Sport[]; color: string; archived: boolean };
 
 export type CoachEvent = {
   id: number;
@@ -1475,6 +1476,8 @@ export type CoachEvent = {
   locationId: number;
   locationName: string;
   locationAddress: string;
+  // What it's for: one of its location's sports when it was made or last changed.
+  sport: Sport;
   // How many people can come; null for no limit.
   capacity: number | null;
   // Spots held for people who aren't on EveryGameHQ.
@@ -1529,9 +1532,9 @@ export type CanceledSignup = {
 export type EventFields = Pick<
   CoachEvent,
   'title' | 'slug' | 'description' | 'date' | 'start' | 'end' | 'capacity' | 'reserved' | 'minAge' | 'maxAge' | 'price' | 'showFree'
-> & { timezone: string | null; travelOk?: boolean; repeat?: Repeat & { signup: EventSeries['signup'] } } &
+> & { timezone: string | null; sport?: Sport; travelOk?: boolean; repeat?: Repeat & { signup: EventSeries['signup'] } } &
   // One of the coach's (or organization's) locations, or a new place, which is added to them unless save is false.
-  ({ locationId: number } | { newLocation: { name: string; address: string; sport?: Sport; save?: boolean } & Partial<MapPoint> });
+  ({ locationId: number } | { newLocation: { name: string; address: string; sports?: Sport[]; save?: boolean } & Partial<MapPoint> });
 
 // An organization's event: at one of its locations (or a new place, added to them unless save is false), run by one of
 // its coaches, with others helping.
@@ -1778,10 +1781,10 @@ export const api = {
     ),
   travelSuggestions: () => call<{ available: boolean; suggestions: [number, number, number][] }>('/api/locations/travel-suggestions/'),
   // point: where an address picked from Google Maps' suggestions is, saved with it.
-  addLocation: (name: string, address: string, sport: Sport, color: string, point?: MapPoint | null) =>
-    call<CoachLocation>('/api/locations/', { name, address, sport, color, ...point }),
-  editLocation: (id: number, name: string, address: string, sport: Sport, color: string, point?: MapPoint | null) =>
-    call<CoachLocation>(`/api/locations/${id}/`, { name, address, sport, color, ...point }, 'PUT'),
+  addLocation: (name: string, address: string, sports: Sport[], color: string, point?: MapPoint | null) =>
+    call<CoachLocation>('/api/locations/', { name, address, sports, color, ...point }),
+  editLocation: (id: number, name: string, address: string, sports: Sport[], color: string, point?: MapPoint | null) =>
+    call<CoachLocation>(`/api/locations/${id}/`, { name, address, sports, color, ...point }, 'PUT'),
   removeLocation: (id: number) => call<void>(`/api/locations/${id}/`, undefined, 'DELETE'),
   league: (slug: string) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`),
   updateLeague: (slug: string, settings: LeagueSettings) => call<League>(`/api/leagues/${encodeURIComponent(slug)}/`, settings, 'PUT'),
@@ -1872,10 +1875,10 @@ export const api = {
   changeOrganizationStaff: (staffId: number, role: OrganizationRole) => call<Organization>(`/api/organization-staff/${staffId}/`, { role }, 'PUT'),
   removeOrganizationStaff: (staffId: number) => call<Organization>(`/api/organization-staff/${staffId}/`, undefined, 'DELETE'),
   organizationLocations: (id: number) => call<CoachLocation[]>(`/api/organizations/${id}/locations/`),
-  addOrganizationLocation: (id: number, name: string, address: string, sport: Sport, point?: MapPoint | null) =>
-    call<CoachLocation>(`/api/organizations/${id}/locations/`, { name, address, sport, ...point }),
-  editOrganizationLocation: (locationId: number, name: string, address: string, sport: Sport, point?: MapPoint | null) =>
-    call<CoachLocation>(`/api/organization-locations/${locationId}/`, { name, address, sport, ...point }, 'PUT'),
+  addOrganizationLocation: (id: number, name: string, address: string, sports: Sport[], point?: MapPoint | null) =>
+    call<CoachLocation>(`/api/organizations/${id}/locations/`, { name, address, sports, ...point }),
+  editOrganizationLocation: (locationId: number, name: string, address: string, sports: Sport[], point?: MapPoint | null) =>
+    call<CoachLocation>(`/api/organization-locations/${locationId}/`, { name, address, sports, ...point }, 'PUT'),
   removeOrganizationLocation: (locationId: number) => call<void>(`/api/organization-locations/${locationId}/`, undefined, 'DELETE'),
   // Its events from today on, or the past ones or canceled ones, newest first. Changed with editEvent and the rest.
   organizationEvents: (id: number, when?: 'past' | 'canceled') =>

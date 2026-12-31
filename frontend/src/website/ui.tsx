@@ -566,9 +566,10 @@ export function PriceField({
 }
 
 // Player, Coach, and Parent: an adult account can be any or all of them.
-// The sports a player plays, kept in the order src/sports.ts lists them.
-export function SportCheckboxes({ value, onChange }: { value: Sport[]; onChange: (sports: Sport[]) => void }) {
-  const all = Object.keys(SPORTS) as Sport[];
+// The sports a player plays, or a location is for, kept in the order src/sports.ts lists them. options narrows which
+// can be chosen, like the sports a coach coaches; it's every sport when left off.
+export function SportCheckboxes({ value, onChange, options }: { value: Sport[]; onChange: (sports: Sport[]) => void; options?: Sport[] }) {
+  const all = (Object.keys(SPORTS) as Sport[]).filter((k) => !options || options.includes(k));
   const toggle = (sport: Sport) => onChange(all.filter((k) => (k === sport) !== value.includes(k)));
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, marginBottom: 12 }}>
@@ -578,6 +579,9 @@ export function SportCheckboxes({ value, onChange }: { value: Sport[]; onChange:
     </View>
   );
 }
+
+// Sports' names, like "Basketball, Soccer".
+export const sportNames = (sports: Sport[]) => sports.map((k) => SPORTS[k].name).join(', ');
 
 export function RoleCheckboxes({ value, onChange }: { value: Role[]; onChange: (roles: Role[]) => void }) {
   const toggle = (role: Role) => onChange(ROLES.map((r) => r.key).filter((k) => (k === role) !== value.includes(k)));

@@ -15,7 +15,7 @@ from rest_framework.response import Response
 from accounts.approvals import ask_about_event, end_event_asks
 from accounts.models import EventAsk, Notification, User, check_timezone, link_name_taken, normalize_link_name
 from accounts.profiles import parse_id
-from tracker.sports import BASKETBALL, SPORTS
+from tracker.sports import SPORTS
 
 from . import directions, news
 from .coach_schedule import (
@@ -184,12 +184,40 @@ def set_address(location, data):
     location.address = address
 
 
-def location_sport(data, coach, current=None):
-    """The sport a location is for: one of the coach's sports (see User.active_sports). Without the multi-sport beta
-    that's always basketball. Unchanged when it isn't sent. Raises ValueError."""
-    sport = data.get('sport') or current or coach.active_sports()[0]
-    if sport != current and sport not in coach.active_sports():
-        raise ValueError('Choose one of the sports you coach.')
+def location_sports(data, allowed, current=None):
+    """The sports a location is for, from sports: one or more of allowed, the sports its coach coaches (see
+    User.active_sports; without the multi-sport beta that's only basketball), or for an organization's, any of the
+    site's. Kept when it isn't sent, and otherwise the first of allowed. Sports it already has stay, even ones its coach
+    no longer coaches. Raises ValueError."""
+    if 'sports' not in data:
+        return current or [allowed[0]]
+    sports = data['sports']
+    if not isinstance(sports, list) or not all(isinstance(s, str) for s in sports):
+        raise ValueError('Choose the sports for this location.')
+    sports = list(dict.fromkeys(sports))
+    if not sports:
+        raise ValueError('Choose at least one sport.')
+    if any(s not in allowed and s not in (current or []) for s in sports):
+        raise ValueError('Choose sports you coach.' if len(allowed) < len(SPORTS) else 'Choose a sport.')
+    return sports
+
+
+def coach_location_sports(data, coach, current=None):
+    return location_sports(data, coach.active_sports(), current)
+
+
+def event_sport(data, location, event=None):
+    """An event's sport, from sport: one of its location's sports. Left off, a new event's is its location's first,
+    and a changed one's stays, unless it moves to a location without it. An event can keep a sport since taken off
+    its location. Raises ValueError."""
+    same_place = event is not None and event.location_id == location.pk
+    sport = data.get('sport')
+    if sport is None:
+        if event is not None and (same_place or event.sport in location.sports):
+            return event.sport
+        return location.sports[0]
+    if sport not in location.sports and not (same_place and sport == event.sport):
+        raise ValueError(f'Choose one of the sports at {location.name}.')
     return sport
 
 
@@ -206,15 +234,15 @@ def location_color(data, current=None):
 @api_view(['GET', 'POST'])
 @coaches_only
 def locations(request):
-    """GET the coach's locations (?all=1 includes removed ones). POST {name, address, latitude, longitude, sport, color}
-    adds one; latitude and longitude are only for an address picked from Google Maps' suggestions. sport is one of the
-    coach's sports, and defaults to their first. color is like #2a78d6; without it, one they aren't using is picked."""
+    """GET the coach's locations (?all=1 includes removed ones). POST {name, address, latitude, longitude, sports, color}
+    adds one; latitude and longitude are only for an address picked from Google Maps' suggestions. sports are the ones
+    they coach there, from their sports, and default to their first. color is like #2a78d6; without it, one they aren't using is picked."""
     if request.method == 'POST':
         location = CoachLocation(coach=request.user)
         try:
             location.name = text_field(request.data, 'name', 100, required=True)
             set_address(location, request.data)
-            location.sport = location_sport(request.data, request.user)
+            location.sports = coach_location_sports(request.data, request.user)
             location.color = location_color(request.data) or CoachLocation.next_color(request.user)
         except ValueError as e:
             return error(str(e))
@@ -239,7 +267,7 @@ def travel_suggestions(request):
 @api_view(['PUT', 'DELETE'])
 @coaches_only
 def location(request, location_id):
-    """PUT {name, address, latitude, longitude, sport, color} changes a location; sport and color are kept when they
+    """PUT {name, address, latitude, longitude, sports, color} changes a location; sports and color are kept when they
     aren't sent. DELETE removes it: events there keep it, but hours there are taken off the coach's schedule."""
     found = CoachLocation.objects.filter(coach=request.user, pk=location_id, archived=False).first()
     if found is None:
@@ -248,7 +276,7 @@ def location(request, location_id):
         try:
             found.name = text_field(request.data, 'name', 100, required=True)
             set_address(found, request.data)
-            found.sport = location_sport(request.data, request.user, found.sport)
+            found.sports = coach_location_sports(request.data, request.user, found.sports)
             found.color = location_color(request.data, found.color)
         except ValueError as e:
             return error(str(e))
@@ -308,7 +336,7 @@ def event_basics(data, event=None):
 
 def event_place(data, event=None, coach=None, organization=None):
     """Where an event is, from locationId (one of the coach's or organization's locations) or newLocation {name,
-    address, latitude, longitude, sport, save}: a place that isn't one of them yet, saved with the event. It's added to
+    address, latitude, longitude, sports, save}: a place that isn't one of them yet, saved with the event. It's added to
     their locations unless save is false; then it's only this event's, kept off their list like a removed location.
     event is the one being changed, if any: it keeps its place, even one that isn't on their list. None when no
     location is chosen. Raises ValueError."""
@@ -320,13 +348,8 @@ def event_place(data, event=None, coach=None, organization=None):
         set_address(found, new_place)
         if not found.name or not found.address:
             raise ValueError("Enter the place's name and address.")
-        if organization:
-            # Any of the site's sports, as for the organization's other locations.
-            found.sport = new_place.get('sport') or BASKETBALL
-            if found.sport not in SPORTS:
-                raise ValueError('Choose a sport.')
-        else:
-            found.sport = location_sport(new_place, coach)
+        # An organization's can be for any of the site's sports, as for its other locations.
+        found.sports = location_sports(new_place, list(SPORTS) if organization else coach.active_sports())
         found.color = CoachLocation.next_color(coach, organization)
         found.archived = new_place.get('save') is False
         return found
@@ -349,7 +372,7 @@ def event_fields(request, data, event=None):
             raise ValueError('Choose one of your locations, or add a place.')
     # Left off, it's where the coach coaches.
     zone = check_timezone(data['timezone']) if data.get('timezone') else coaching_timezone(request.user)
-    return fields | {'timezone': zone, 'location': found}
+    return fields | {'timezone': zone, 'location': found, 'sport': event_sport(data, found, event)}
 
 
 def organization_event_fields(organization, data, event=None):
@@ -374,7 +397,7 @@ def organization_event_fields(organization, data, event=None):
     others = list(coaches.filter(pk__in=wanted))
     if len(others) != len(wanted):
         raise ValueError("Choose the other coaches from the organization's coaches.")
-    return fields | {'timezone': zone, 'location': found, 'coach': lead}, others
+    return fields | {'timezone': zone, 'location': found, 'sport': event_sport(data, found, event), 'coach': lead}, others
 
 
 def save_organization_event(request, organization, fields, others, event=None, repeat=None):
@@ -495,8 +518,8 @@ def events(request):
     today, newest first, or ?when=canceled for every canceled one, newest first. Canceled events are in the others too,
     marked canceled. POST {title, description, date, start, end, timezone, locationId} adds an event; start and
     end are minutes after midnight, in timezone if it's somewhere else (left off: the coach's own). Instead of
-    locationId, newLocation {name, address, sport, save} adds a place to the coach's locations for it; sport is one of
-    theirs, defaulting to their first, and with save false the place is only for this event, not added to their list. GET also lists the organizations' events they lead or help with: those have an
+    locationId, newLocation {name, address, sports, save} adds a place to the coach's locations for it; sports are from
+    theirs, defaulting to their first. sport is the event's, one of its location's, defaulting to the first, and with save false the place is only for this event, not added to their list. GET also lists the organizations' events they lead or help with: those have an
     organization, and only its admins change them."""
     if request.method == 'POST':
         try:

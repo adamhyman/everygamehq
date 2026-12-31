@@ -183,7 +183,7 @@ def saved_places(team, user):
     already on the team's schedule."""
     found = {}
     for name, address in [
-        *CoachLocation.objects.filter(coach=user, sport=team.sport, archived=False).values_list('name', 'address'),
+        *[(l.name, l.address) for l in CoachLocation.objects.filter(coach=user, archived=False) if team.sport in l.sports],
         *team.events.exclude(location_name='').values_list('location_name', 'address').distinct(),
     ]:
         found.setdefault((name.lower(), address.lower()), {'name': name, 'address': address})
@@ -206,7 +206,7 @@ def save_location(user, event, data):
     if mine.filter(name__iexact=event.location_name, address__iexact=event.address).exists():
         return
     CoachLocation.objects.create(
-        coach=user, name=event.location_name, address=event.address, sport=event.team.sport,
+        coach=user, name=event.location_name, address=event.address, sports=[event.team.sport],
         color=CoachLocation.next_color(user),
     )
 

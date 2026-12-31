@@ -213,21 +213,64 @@ class LocationAndEventTests(TestCase):
         # Roxbury Park no longer uses the first color, so it's free again.
         self.assertEqual(self.client.post('/api/locations/', {'name': 'Court'}, format='json').data['color'], LOCATION_COLORS[0])
 
-    def test_each_location_is_for_one_of_the_coachs_sports(self):
-        # Without the multi-sport beta, every location is basketball.
-        self.assertEqual(self.client.get('/api/locations/').data[0]['sport'], 'basketball')
-        res = self.client.post('/api/locations/', {'name': 'Field 3', 'sport': 'soccer'}, format='json')
-        self.assertEqual(res.data['error'], 'Choose one of the sports you coach.')
+    def multisport(self):
         self.coach.beta_features = ['multisport']
         self.coach.sports = ['basketball', 'soccer']
         self.coach.save()
-        res = self.client.post('/api/locations/', {'name': 'Field 3', 'sport': 'soccer'}, format='json')
-        self.assertEqual(res.data['sport'], 'soccer')
-        # Renaming keeps it; it can be changed to another of their sports.
+
+    def test_a_location_is_for_some_of_the_coachs_sports(self):
+        # Without the multi-sport beta, every location is basketball.
+        self.assertEqual(self.client.get('/api/locations/').data[0]['sports'], ['basketball'])
+        res = self.client.post('/api/locations/', {'name': 'Field 3', 'sports': ['soccer']}, format='json')
+        self.assertEqual(res.data['error'], 'Choose sports you coach.')
+        self.multisport()
+        res = self.client.post('/api/locations/', {'name': 'Field 3', 'sports': ['soccer']}, format='json')
+        self.assertEqual(res.data['sports'], ['soccer'])
+        # Renaming keeps them; they can be changed to others of their sports, more than one, each once.
         res = self.client.put(f'/api/locations/{res.data["id"]}/', {'name': 'Field 4'}, format='json')
+        self.assertEqual(res.data['sports'], ['soccer'])
+        res = self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln Gym', 'sports': ['basketball', 'soccer', 'soccer']}, format='json')
+        self.assertEqual(res.data['sports'], ['basketball', 'soccer'])
+        for sports in ([], 'soccer', [3]):
+            res = self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln Gym', 'sports': sports}, format='json')
+            self.assertEqual(res.status_code, 400, sports)
+        self.assertEqual(self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln Gym', 'sports': []}, format='json').data['error'],
+                         'Choose at least one sport.')
+
+    def test_a_location_keeps_a_sport_the_coach_stopped_coaching(self):
+        self.multisport()
+        self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln Gym', 'sports': ['basketball', 'soccer']}, format='json')
+        self.coach.sports = ['basketball']
+        self.coach.save()
+        res = self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln HS Gym', 'sports': ['soccer', 'basketball']}, format='json')
+        self.assertEqual(res.data['sports'], ['soccer', 'basketball'])
+        # But it can't be added again once it's off.
+        self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln HS Gym', 'sports': ['basketball']}, format='json')
+        res = self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln HS Gym', 'sports': ['basketball', 'soccer']}, format='json')
+        self.assertEqual(res.status_code, 400)
+
+    def test_an_event_is_for_one_of_its_locations_sports(self):
+        self.multisport()
+        self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln Gym', 'sports': ['basketball', 'soccer']}, format='json')
+        # Left off, it's the location's first.
+        self.assertEqual(self.add_event(locationId=self.gym)['sport'], 'basketball')
+        event = self.add_event(locationId=self.gym, sport='soccer')
+        self.assertEqual(event['sport'], 'soccer')
+        res = self.add_event(expect=400, locationId=self.park, sport='soccer')
+        self.assertEqual(res['error'], 'Choose one of the sports at Roxbury Park.')
+        body = {k: event[k] for k in ('title', 'date', 'start', 'end', 'locationId')}
+        # A change that doesn't send it keeps it.
+        res = self.client.put(f'/api/events/{event["id"]}/', body | {'title': 'Soccer Clinic'}, format='json')
         self.assertEqual(res.data['sport'], 'soccer')
-        res = self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln Gym', 'sport': 'soccer'}, format='json')
-        self.assertEqual(res.data['sport'], 'soccer')
+        # Taking soccer off the gym doesn't change the event, even when it's changed again.
+        self.client.put(f'/api/locations/{self.gym}/', {'name': 'Lincoln Gym', 'sports': ['basketball']}, format='json')
+        res = self.client.put(f'/api/events/{event["id"]}/', body | {'sport': 'soccer'}, format='json')
+        self.assertEqual((res.status_code, res.data['sport']), (200, 'soccer'))
+        # Moving it to a location without its sport takes that location's.
+        res = self.client.put(f'/api/events/{event["id"]}/', body | {'locationId': self.park}, format='json')
+        self.assertEqual(res.data['sport'], 'basketball')
+        res = self.client.put(f'/api/events/{event["id"]}/', body | {'sport': 'soccer'}, format='json')
+        self.assertEqual(res.status_code, 400)
 
     def test_hours_can_be_at_a_location(self):
         # Tuesdays: 9-12 at the park, 1-3 at the gym, 3-5 anywhere.
@@ -314,15 +357,13 @@ class LocationAndEventTests(TestCase):
         self.add_event(expect=400, locationId=event['locationId'])
 
     def test_an_events_new_place_is_for_the_sport_chosen(self):
-        place = {'name': 'Field 3', 'address': '1 Main St', 'sport': 'soccer'}
+        place = {'name': 'Field 3', 'address': '1 Main St', 'sports': ['soccer', 'basketball']}
         self.add_event(expect=400, locationId=None, newLocation=place)
-        self.coach.beta_features = ['multisport']
-        self.coach.sports = ['basketball', 'soccer']
-        self.coach.save()
-        self.add_event(locationId=None, newLocation=place)
+        self.multisport()
+        self.assertEqual(self.add_event(locationId=None, newLocation=place, sport='basketball')['sport'], 'basketball')
         self.add_event(locationId=None, newLocation={'name': 'Gym 2', 'address': '2 Main St'})
-        sports = {l['name']: l['sport'] for l in self.client.get('/api/locations/').data}
-        self.assertEqual((sports['Field 3'], sports['Gym 2']), ('soccer', 'basketball'))
+        sports = {l['name']: l['sports'] for l in self.client.get('/api/locations/').data}
+        self.assertEqual((sports['Field 3'], sports['Gym 2']), (['soccer', 'basketball'], ['basketball']))
 
     def test_bad_events_are_refused(self):
         for fields in [{'title': ''}, {'date': 'tomorrow'}, {'start': 960, 'end': 840}, {'start': 845},

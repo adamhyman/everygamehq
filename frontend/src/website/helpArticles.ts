@@ -304,7 +304,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       { p: 'On the **Settings** tab:' },
       {
         list: [
-          '**Locations**: the gyms, fields, and courts where you coach.',
+          '**Locations**: the gyms, fields, and courts where you coach. If you coach more than one sport, check the ones you coach at each. Your hours there are for all of them.',
           '**Travel time**: how long it takes to get between your locations.',
           '**Weekly hours**: the hours you\'re usually available each day of the week, and where. Choose **Save weekly hours**.',
           '**Days off**: the holidays you don\'t work. Choose **Save days off**.',
@@ -331,7 +331,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         steps: [
           'Go to **Calendar** and the **Events** tab.',
           'Choose **+ Add an event**.',
-          'Give it a title, and under **When**, the date and time it starts and the time and date it ends. Then pick one of your locations or a new place. A new place is saved to your locations so you can use it again, unless you uncheck **Save to my locations**.',
+          'Give it a title, and under **When**, the date and time it starts and the time and date it ends. Then pick one of your locations or a new place. A new place is saved to your locations so you can use it again, unless you uncheck **Save to my locations**. If the place is for more than one sport, choose which one the event is for.',
           'Optionally, set the number of people, reserved spots, the youngest and oldest ages, a price, and a description.',
           'Save the event.',
         ],
@@ -446,7 +446,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       },
       { h: 'Locations' },
       {
-        p: 'Under **Locations**, choose **Add a location** for each place its events happen, like its gym. These are the organization\'s, not any coach\'s. You can also add one while adding an event.',
+        p: 'Under **Locations**, choose **Add a location** for each place its events happen, like its gym. These are the organization\'s, not any coach\'s. Check each sport played there. You can also add one while adding an event.',
       },
       { h: 'Events' },
       {

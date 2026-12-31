@@ -170,7 +170,7 @@ def calendar_text(user, sport_emoji=False):
             'event': event,
             'summary': f'Canceled: {event.title}' if event.canceled else event.title,
             'canceled': event.canceled,
-            'sport': event.location.sport,
+            'sport': event.sport,
             'location': [event.location.name, event.location.address],
             'description': [
                 f'{event.signed_up} signed up' + ('' if spots is None else f', {spots} spots left'),
@@ -193,7 +193,7 @@ def calendar_text(user, sport_emoji=False):
             'event': event,
             'summary': f'Canceled: {summary}' if event.canceled else summary,
             'canceled': event.canceled,
-            'sport': event.location.sport,
+            'sport': event.sport,
             'location': [event.location.name, event.location.address],
             'description': [
                 f'Coach {event.coach.full_name}' if event.coach.full_name else '',

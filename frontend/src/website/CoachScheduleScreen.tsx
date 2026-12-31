@@ -59,7 +59,7 @@ import { CalendarFeedCard } from './CalendarFeed';
 import { inkOn, useCalendarColors } from './calendarColors';
 import { momentOf, nowIn, zoneName, zoneNote } from './timezones';
 import { EventTimesField, RepeatField, useEventTimes, useRepeat, type EventTimesValue } from './EventTimes';
-import { AddressField, Button, Card, Checkbox, Choice, confirm, copy, Field, Message, PriceField } from './ui';
+import { AddressField, Button, Card, Checkbox, Choice, confirm, copy, Field, Message, PriceField, SportCheckboxes, sportNames } from './ui';
 
 // The grid shows half hours from 5 AM to 11 PM.
 const FIRST_MINUTE = 5 * 60;
@@ -655,15 +655,15 @@ export function eventDays(date: string, start: number, end: number) {
 // " (day 2 of 3)" for an event on more than one date.
 export const dayOf = ({ day, days }: { day: number; days: number }) => (days > 1 ? ` (day ${day} of ${days})` : '');
 
-/** Colors and names for "any location" and each of the coach's locations. withSport adds each one's sport, like
- * "Roxbury Park (Soccer)", for coaches of more than one sport. */
+/** Colors and names for "any location" and each of the coach's locations. withSport adds each one's sports, like
+ * "Roxbury Park (Basketball, Soccer)", for coaches of more than one sport. */
 function usePlaces(locations: CoachLocation[], withSport = false) {
   const { t } = useTheme();
   return useMemo(() => {
     const colors = new Map<number | null, string>([[null, ANY_COLOR]]);
     locations.forEach((l, i) => colors.set(l.id, l.color || t.series[i % t.series.length]));
     const names = new Map<number | null, string>([[null, 'Any location']]);
-    locations.forEach((l) => names.set(l.id, withSport ? `${l.name} (${SPORTS[l.sport].name})` : l.name));
+    locations.forEach((l) => names.set(l.id, withSport ? `${l.name} (${sportNames(l.sports)})` : l.name));
     return {
       color: (id: number | null) => colors.get(id) ?? t.muted,
       name: (id: number | null) => names.get(id) ?? 'A removed location',
@@ -1076,7 +1076,7 @@ function TravelTimes({
   );
 }
 
-// sports are the coach's. With more than one, each location says which they coach there.
+// sports are the coach's. With more than one, each location says which of them they coach there.
 function Locations({ locations, sports, onChanged }: { locations: CoachLocation[]; sports: Sport[]; onChanged: () => void }) {
   const { t } = useTheme();
   const [editing, setEditing] = useState<number | 'new' | null>(null);
@@ -1084,7 +1084,9 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
   const [address, setAddress] = useState('');
   // Where the address is, when it was picked from Google Maps' suggestions.
   const [point, setPoint] = useState<MapPoint | null>(null);
-  const [sport, setSport] = useState<Sport>(sports[0]);
+  const [chosen, setChosen] = useState<Sport[]>(sports.slice(0, 1));
+  // The location's sports before it was changed, which it keeps even if they're no longer the coach's.
+  const [had, setHad] = useState<Sport[]>([]);
   const [color, setColor] = useState(LOCATION_COLORS[0]);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
@@ -1094,7 +1096,8 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
     setName(location === 'new' ? '' : location.name);
     setAddress(location === 'new' ? '' : location.address);
     setPoint(null);
-    setSport(location === 'new' ? sports[0] : location.sport);
+    setChosen(location === 'new' ? sports.slice(0, 1) : location.sports);
+    setHad(location === 'new' ? [] : location.sports);
     // A new one starts with a color none of the others use.
     const used = new Set(locations.map((l) => l.color));
     setColor(
@@ -1124,8 +1127,8 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
     run(
       () =>
         editing === 'new'
-          ? api.addLocation(name, address, sport, color, point)
-          : api.editLocation(editing as number, name, address, sport, color, point),
+          ? api.addLocation(name, address, chosen, color, point)
+          : api.editLocation(editing as number, name, address, chosen, color, point),
       'Location saved.',
     );
 
@@ -1149,8 +1152,9 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
       </View>
       {sports.length > 1 && (
         <>
-          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Sport you coach here</Text>
-          <Choice options={sports.map((key) => ({ key, label: SPORTS[key].name }))} value={sport} onChange={setSport} />
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Sports you coach here</Text>
+          <Text style={{ color: t.muted, marginBottom: 4 }}>Your available times here are for all of them.</Text>
+          <SportCheckboxes options={[...sports, ...had]} value={chosen} onChange={setChosen} />
         </>
       )}
       <ColorPicker value={color} onChange={setColor} />
@@ -1180,7 +1184,7 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
                 <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: l.color || t.muted }} />
                 <Text style={{ fontSize: 16, fontWeight: '600', color: t.heading }}>{l.name}</Text>
               </View>
-              {sports.length > 1 && <Text style={{ color: t.muted, marginTop: 2 }}>{SPORTS[l.sport].name}</Text>}
+              {sports.length > 1 && <Text style={{ color: t.muted, marginTop: 2 }}>{sportNames(l.sports)}</Text>}
               {!!l.address && (
                 <>
                   <Text style={{ color: t.muted, marginTop: 2 }}>{l.address}</Text>
@@ -1876,8 +1880,8 @@ export function EventForm({
   event?: CoachEvent;
   // The coach's locations, or for an organization's event, the organization's, which are then the only places.
   locations: CoachLocation[];
-  // The coach's sports. With more than one, each location is named with its sport, since two places can have the same
-  // name, and a new place asks which it's for.
+  // The coach's sports. With more than one, each location is named with its sports, since two places can have the
+  // same name, and a new place asks which it's for.
   sports: Sport[];
   // The coach's schedule's time zone: where their new events are, unless one is somewhere else. For an organization's
   // event, its time zone.
@@ -1905,9 +1909,19 @@ export function EventForm({
   const [placeName, setPlaceName] = useState('');
   const [placeAddress, setPlaceAddress] = useState('');
   const [placePoint, setPlacePoint] = useState<MapPoint | null>(null);
-  // A new place's sport: one the coach coaches, or for an organization, any sport, as for its other locations.
+  // A new place's sports: ones the coach coaches, or for an organization, any sport, as for its other locations.
   const placeSports = organization ? (Object.keys(SPORTS) as Sport[]) : sports;
-  const [placeSport, setPlaceSport] = useState<Sport>(sports[0] ?? 'basketball');
+  const [newPlaceSports, setNewPlaceSports] = useState<Sport[]>([sports[0] ?? 'basketball']);
+  // The event's sport, from its location's. An event keeps a sport since taken off its location.
+  const chosenLocation = locations.find((l) => l.id === locationId);
+  const sportChoices = [
+    ...new Set<Sport>([
+      ...(where === 'new' ? newPlaceSports : (chosenLocation?.sports ?? [])),
+      ...(where === 'saved' && event && locationId === event.locationId ? [event.sport] : []),
+    ]),
+  ];
+  const [sport, setSport] = useState<Sport | null>(event?.sport ?? null);
+  const eventSport = sport && sportChoices.includes(sport) ? sport : sportChoices[0];
   // Whether a new place is added to the coach's (or organization's) locations, or is only for this event.
   const [savePlace, setSavePlace] = useState(true);
   const [description, setDescription] = useState(event?.description ?? '');
@@ -1948,6 +1962,8 @@ export function EventForm({
               ? 'Choose the coach running it.'
               : where === 'new' && (!placeName.trim() || !placeAddress.trim())
                 ? "Enter the place's name and address."
+              : where === 'new' && !newPlaceSports.length
+                ? 'Choose at least one sport for the place.'
                 : Object.values(numbers).some((n) => Number.isNaN(n))
                   ? 'Enter the number of people, reserved spots, and ages as whole numbers.'
                   : Number.isNaN(parsePrice(price))
@@ -1965,7 +1981,7 @@ export function EventForm({
     }
     setBusy(true);
     setError(null);
-    const place = where === 'saved' ? { locationId: locationId! } : { newLocation: { name: placeName, address: placeAddress, sport: placeSport, save: savePlace, ...placePoint } };
+    const place = where === 'saved' ? { locationId: locationId! } : { newLocation: { name: placeName, address: placeAddress, sports: newPlaceSports, save: savePlace, ...placePoint } };
     const fields: EventFields = {
       title,
       slug: slug || null,
@@ -1973,6 +1989,7 @@ export function EventForm({
       ...(when as EventTimesValue),
       timezone: zone,
       ...place,
+      ...(eventSport && { sport: eventSport }),
       ...numbers,
       price: parsePrice(price),
       showFree: parsePrice(price) === 0 && showFree,
@@ -2152,8 +2169,8 @@ export function EventForm({
           />
           {placeSports.length > 1 && (
             <View style={{ width: '100%' }}>
-              <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>{organization ? 'Sport' : 'Sport you coach here'}</Text>
-              <Choice options={placeSports.map((key) => ({ key, label: SPORTS[key].name }))} value={placeSport} onChange={setPlaceSport} />
+              <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>{organization ? 'Sports here' : 'Sports you coach here'}</Text>
+              <SportCheckboxes options={placeSports} value={newPlaceSports} onChange={setNewPlaceSports} />
             </View>
           )}
           <View style={{ width: '100%', marginBottom: 12 }}>
@@ -2195,6 +2212,12 @@ export function EventForm({
             </Pressable>
           ))}
         </View>
+      )}
+      {sportChoices.length > 1 && (
+        <>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Sport</Text>
+          <Choice options={sportChoices.map((key) => ({ key, label: SPORTS[key].name }))} value={eventSport} onChange={setSport} />
+        </>
       )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 12 }}>
         <Field

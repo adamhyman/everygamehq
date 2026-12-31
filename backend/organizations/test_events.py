@@ -46,6 +46,11 @@ class OrganizationEventTests(TestCase):
         url = f'/api/organization-locations/{self.gym["id"]}/'
         self.assertEqual(client_for(self.lead).put(url, {'name': 'Mine'}, format='json').status_code, 404)
         self.assertEqual(self.client.put(url, {'name': 'Westside Gym 2'}, format='json').data['name'], 'Westside Gym 2')
+        # Any of the site's sports, more than one.
+        self.assertEqual(self.gym['sports'], ['basketball'])
+        res = self.client.put(url, {'name': 'Westside Gym 2', 'sports': ['karate', 'piano']}, format='json')
+        self.assertEqual(res.data['sports'], ['karate', 'piano'])
+        self.assertEqual(self.client.put(url, {'name': 'Westside Gym 2', 'sports': ['chess']}, format='json').data['error'], 'Choose a sport.')
         # A coach's own locations don't list it.
         self.assertEqual(client_for(self.lead).get('/api/locations/').data, [])
         self.assertEqual(self.client.delete(url).status_code, 204)
@@ -73,8 +78,8 @@ class OrganizationEventTests(TestCase):
 
     def test_an_event_can_add_a_place(self):
         places = lambda: [l['name'] for l in self.client.get(f'/api/organizations/{self.club.id}/locations/').data]
-        res = self.add(locationId=None, newLocation={'name': 'Eastside Field', 'address': '2 Oak St', 'sport': 'soccer'})
-        self.assertEqual((res.status_code, res.data['locationName']), (201, 'Eastside Field'))
+        res = self.add(locationId=None, newLocation={'name': 'Eastside Field', 'address': '2 Oak St', 'sports': ['soccer', 'karate']}, sport='karate')
+        self.assertEqual((res.status_code, res.data['locationName'], res.data['sport']), (201, 'Eastside Field', 'karate'))
         self.assertEqual(places(), ['Eastside Field', 'Westside Gym'])
         self.assertEqual(CoachLocation.objects.get(name='Eastside Field').organization, self.club)
         # Not the coach's own.

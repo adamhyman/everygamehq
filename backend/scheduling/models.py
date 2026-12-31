@@ -49,6 +49,10 @@ class DateChange(models.Model):
         return f'{self.coach} on {self.date}'
 
 
+def default_sports():
+    return [BASKETBALL]
+
+
 # The colors locations are given, in this order. Greens come last, since "any location" is green.
 LOCATION_COLORS = ['#2a78d6', '#eb6834', '#eda100', '#e87ba4', '#6250d6', '#e34948', '#1baf7a', '#008300']
 
@@ -70,8 +74,9 @@ class CoachLocation(models.Model):
     # places near someone's locations (see scheduling/places.py). Cleared when the address is typed in instead.
     latitude = models.FloatField(null=True, blank=True)
     longitude = models.FloatField(null=True, blank=True)
-    # The sport they coach there, from tracker/sports.py: one of the coach's sports.
-    sport = models.CharField(max_length=20, default=BASKETBALL)
+    # The sports they coach there, from tracker/sports.py, like ["basketball", "soccer"]: at least one. Its hours are
+    # for all of them. Each of its events is for one of them (CoachEvent.sport).
+    sports = models.JSONField(default=default_sports)
     # How its times show on the coach's hours, like #2a78d6. The coach can change it.
     color = models.CharField(max_length=7, blank=True)
     archived = models.BooleanField(default=False)
@@ -91,7 +96,7 @@ class CoachLocation(models.Model):
 
     def to_json(self):
         return {
-            'id': self.id, 'name': self.name, 'address': self.address, 'sport': self.sport, 'color': self.color,
+            'id': self.id, 'name': self.name, 'address': self.address, 'sports': self.sports, 'color': self.color,
             'archived': self.archived,
         }
 
@@ -129,6 +134,9 @@ class CoachEvent(EventTimes, models.Model):
     start = models.PositiveSmallIntegerField()
     end = models.PositiveSmallIntegerField()
     location = models.ForeignKey(CoachLocation, on_delete=models.PROTECT, related_name='events')
+    # What it's for: one of its location's sports when it was made or last changed. Taking that sport off the
+    # location later doesn't change it.
+    sport = models.CharField(max_length=20, default=BASKETBALL)
     # Where it happens, like America/Chicago. Set when it's made, from the organization's time zone, or for a coach's
     # own event, the coach's, unless it's somewhere else; changing theirs later doesn't move it.
     timezone = models.CharField(max_length=64, blank=True)
@@ -244,6 +252,7 @@ class CoachEvent(EventTimes, models.Model):
             'locationId': self.location_id,
             'locationName': self.location.name,
             'locationAddress': self.location.address,
+            'sport': self.sport,
             'capacity': self.capacity,
             'reserved': self.reserved,
             'minAge': self.min_age,

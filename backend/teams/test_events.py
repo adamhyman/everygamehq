@@ -61,11 +61,13 @@ class TeamEventTests(TestCase):
     def test_places_to_choose_from(self):
         CoachLocation.objects.create(coach=self.coach, name='Roxbury Park', address='471 S Roxbury Dr')
         CoachLocation.objects.create(coach=self.coach, name='Old Gym', archived=True)
-        # Not for this basketball team.
-        CoachLocation.objects.create(coach=self.coach, name='Field 3', sport='soccer')
+        # Not for this basketball team, unless basketball is one of its sports.
+        CoachLocation.objects.create(coach=self.coach, name='Field 3', sports=['soccer'])
+        CoachLocation.objects.create(coach=self.coach, name='Community Center', address='5 Elm St', sports=['soccer', 'basketball'])
         self.add(address='1 Main St')
         schedule = self.add(locationName='lincoln gym', address='1 MAIN ST')
         self.assertEqual(schedule['places'], [
+            {'name': 'Community Center', 'address': '5 Elm St'},
             {'name': 'Lincoln Gym', 'address': '1 Main St'},
             {'name': 'Roxbury Park', 'address': '471 S Roxbury Dr'},
         ])
@@ -73,12 +75,12 @@ class TeamEventTests(TestCase):
         self.assertNotIn('places', client_for(self.parent).get(f'/api/teams/{self.team.id}/events/').data)
 
     def test_a_coach_can_save_the_place_to_their_locations(self):
-        mine = lambda: list(CoachLocation.objects.filter(coach=self.coach).values_list('name', 'address', 'sport'))
+        mine = lambda: list(CoachLocation.objects.filter(coach=self.coach).values_list('name', 'address', 'sports'))
         schedule = self.add(address='1 Main St')
         self.assertTrue(schedule['savesPlaces'])
         self.assertEqual(mine(), [])
         self.add(address='1 Main St', saveLocation=True)
-        self.assertEqual(mine(), [('Lincoln Gym', '1 Main St', 'basketball')])
+        self.assertEqual(mine(), [('Lincoln Gym', '1 Main St', ['basketball'])])
         # Not twice.
         self.add(locationName='lincoln gym', address='1 MAIN ST', saveLocation=True)
         self.assertEqual(len(mine()), 1)

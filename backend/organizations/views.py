@@ -19,6 +19,7 @@ from scheduling.views import (
     coach_event_json,
     event_repeat,
     location_color,
+    location_sports,
     organization_event_fields,
     parse_date,
     save_organization_event,
@@ -229,7 +230,7 @@ def organization_by_slug(request, slug):
 @api_view(['GET', 'POST'])
 def organization_locations(request, organization_id):
     """GET, for its admins: its locations (?all=1 includes removed ones). POST {name, address, latitude, longitude,
-    sport, color} adds one, where its events can be; latitude and longitude are only for an address picked from Google
+    sports, color} adds one, where its events can be; latitude and longitude are only for an address picked from Google
     Maps' suggestions. color is like #2a78d6; without it, one its other locations aren't using is picked."""
     found, refused = find_run(request, organization_id, 'change its locations')
     if refused:
@@ -239,7 +240,7 @@ def organization_locations(request, organization_id):
         try:
             location.name = text_field(request.data, 'name', 100, required=True)
             set_address(location, request.data)
-            location.sport = location_sport(request.data)
+            location.sports = location_sports(request.data, list(SPORTS))
             location.color = location_color(request.data) or CoachLocation.next_color(organization=found)
         except ValueError as e:
             return error(str(e))
@@ -251,17 +252,9 @@ def organization_locations(request, organization_id):
     return Response([place.to_json() for place in places])
 
 
-def location_sport(data, current=None):
-    """A location's sport: any of the site's sports, kept when it isn't sent. Raises ValueError."""
-    sport = data.get('sport') or current or BASKETBALL
-    if sport not in SPORTS:
-        raise ValueError('Choose a sport.')
-    return sport
-
-
 @api_view(['PUT', 'DELETE'])
 def organization_location(request, location_id):
-    """PUT {name, address, latitude, longitude, sport, color}, for the organization's admins, changes one of its locations; sport and color
+    """PUT {name, address, latitude, longitude, sports, color}, for the organization's admins, changes one of its locations; sports and color
     are kept when they aren't sent. DELETE removes it: events there keep it."""
     found = CoachLocation.objects.filter(pk=location_id, organization__isnull=False, archived=False).select_related('organization').first()
     if found is None or not found.organization.is_admin(request.user):
@@ -273,7 +266,7 @@ def organization_location(request, location_id):
     try:
         found.name = text_field(request.data, 'name', 100, required=True)
         set_address(found, request.data)
-        found.sport = location_sport(request.data, found.sport)
+        found.sports = location_sports(request.data, list(SPORTS), found.sports)
         found.color = location_color(request.data, found.color)
     except ValueError as e:
         return error(str(e))

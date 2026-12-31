@@ -28,7 +28,7 @@ import { cancelOrDelete, EventForm, longDate } from './CoachScheduleScreen';
 import { RunEventDetails } from './EventList';
 import { GroupPhoto } from './ProfilePhoto';
 import { showAddress } from './routes';
-import { AddressField, Button, Card, Choice, confirm, Field, Message, NameLink, TimeZoneField } from './ui';
+import { AddressField, Button, Card, Choice, confirm, Field, Message, NameLink, SportCheckboxes, sportNames, TimeZoneField } from './ui';
 import { MessageFamilies } from './Outreach';
 
 const SPORT_OPTIONS = (Object.keys(SPORTS) as Sport[]).map((key) => ({ key, label: SPORTS[key].name }));
@@ -168,7 +168,7 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
   const [address, setAddress] = useState('');
   // Where the address is, when it was picked from Google Maps' suggestions.
   const [point, setPoint] = useState<MapPoint | null>(null);
-  const [sport, setSport] = useState<Sport>('basketball');
+  const [sports, setSports] = useState<Sport[]>(['basketball']);
   const [note, setNote] = useState<Note>(null);
   const [busy, setBusy] = useState(false);
 
@@ -177,7 +177,7 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
     setName(place === 'new' ? '' : place.name);
     setAddress(place === 'new' ? '' : place.address);
     setPoint(null);
-    setSport(place === 'new' ? 'basketball' : place.sport);
+    setSports(place === 'new' ? ['basketball'] : place.sports);
     setNote(null);
   };
 
@@ -185,8 +185,8 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
     setBusy(true);
     setNote(null);
     try {
-      if (editing === 'new') await api.addOrganizationLocation(org.id, name, address, sport, point);
-      else await api.editOrganizationLocation(editing!, name, address, sport, point);
+      if (editing === 'new') await api.addOrganizationLocation(org.id, name, address, sports, point);
+      else await api.editOrganizationLocation(editing!, name, address, sports, point);
       setEditing(null);
       onChanged();
     } catch (e) {
@@ -220,7 +220,12 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
           placeholder="123 Main St"
         />
       </View>
-      {SPORT_OPTIONS.length > 1 && <Choice options={SPORT_OPTIONS} value={sport} onChange={setSport} />}
+      {SPORT_OPTIONS.length > 1 && (
+        <>
+          <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 4 }}>Sports here</Text>
+          <SportCheckboxes value={sports} onChange={setSports} />
+        </>
+      )}
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label={editing === 'new' ? 'Add location' : 'Save location'} onPress={save} busy={busy} disabled={!name.trim()} />
         <Button label="Cancel" kind="secondary" onPress={() => setEditing(null)} />
@@ -239,7 +244,7 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
           <View key={place.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
             <View style={{ flex: 1, minWidth: 200 }}>
               <Text style={{ color: t.heading, fontWeight: '600' }}>{place.name}</Text>
-              <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{[place.address, SPORTS[place.sport].name].filter(Boolean).join(' · ')}</Text>
+              <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{[place.address, sportNames(place.sports)].filter(Boolean).join(' · ')}</Text>
             </View>
             <Button label="Edit" kind="secondary" onPress={() => open(place)} />
             <Button label="Remove" kind="secondary" onPress={() => remove(place)} />
@@ -301,7 +306,7 @@ function Events({ org, locations, goTo }: { org: Organization; locations: CoachL
     <EventForm
       event={event}
       locations={locations}
-      sports={[...new Set(locations.map((l) => l.sport))]}
+      sports={[...new Set(locations.flatMap((l) => l.sports))]}
       coachZone={event?.timezone ?? org.timezone}
       organization={{ id: org.id, coaches }}
       onSaved={saved}
