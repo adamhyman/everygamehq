@@ -10,7 +10,7 @@ import {
   useTapGesture,
 } from 'react-native-gesture-handler';
 
-import { useTheme } from '../theme';
+import { radius, useTheme } from '../theme';
 import {
   COURT_W,
   COURT_H,
@@ -202,7 +202,7 @@ export function CourtFrame({
 
   const court = (
     <GestureDetector gesture={gesture}>
-      <View collapsable={false} style={{ width: w, height: h, alignSelf: 'center', borderRadius: 8, overflow: 'hidden' }}>
+      <View collapsable={false} style={{ width: w, height: h, alignSelf: 'center', borderRadius: radius.md, overflow: 'hidden' }}>
         <View pointerEvents="none">
           <Svg width={w} height={h} viewBox={`${view.x} ${view.y} ${baseW / view.zoom} ${baseH / view.zoom}`}>
             <G transform={ROTATION_TRANSFORMS[rotation]}>

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
 
 import { SPORTS } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -375,11 +375,11 @@ export function LeagueScreen({
           <Image
             source={{ uri: mediaUrl(league.photo) }}
             resizeMode="contain"
-            style={{ width: '100%', height: 260, borderRadius: 8, backgroundColor: t.chip, marginBottom: 12 }}
+            style={{ width: '100%', height: 260, borderRadius: radius.md, backgroundColor: t.chip, marginBottom: 12 }}
             accessibilityLabel={`Photo of ${league.name}`}
           />
         )}
-        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{league.name}</Text>
+        <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{league.name}</Text>
         <Text style={line}>
           {SPORTS[league.sport].name} · {gender} · Run by{' '}
           <Text style={{ color: t.accent, fontWeight: '600' }} onPress={() => goTo(organizationPath(league.organization))} accessibilityRole="link">
@@ -407,7 +407,7 @@ export function LeagueScreen({
         return (
           <Card key={season.id} title={season.name}>
             <Text style={{ color: t.text }}>{seasonDates(season)}</Text>
-            <Text style={[line, { fontWeight: '600', color: season.registrationOpen ? '#2b8a3e' : t.mutedStrong }]}>
+            <Text style={[line, { fontWeight: '600', color: season.registrationOpen ? t.success : t.mutedStrong }]}>
               {registrationLabel(season)}
             </Text>
             {costLabel(season.registrationFee, season.showFree) && (
@@ -421,17 +421,17 @@ export function LeagueScreen({
                     <View key={d.id} style={row}>
                       <Text style={{ color: t.heading, fontWeight: '700', minWidth: 120 }}>{d.name}</Text>
                       <Text style={{ flex: 1, minWidth: 160, color: t.mutedStrong }}>{divisionRange(season.divisionMethod, season, d)}</Text>
-                      {spots && <Text style={{ color: spots.startsWith('Full') ? '#c92a2a' : '#2b8a3e', fontWeight: '600' }}>{spots}</Text>}
+                      {spots && <Text style={{ color: spots.startsWith('Full') ? t.danger : t.success, fontWeight: '600' }}>{spots}</Text>}
                       {d.teams.map((team) => (
                         <View key={team.id} style={{ width: '100%', paddingLeft: 12, marginTop: 2 }}>
                           <Text style={{ color: t.text, fontWeight: '600' }}>{team.name}</Text>
                           {team.coaches.length > 0 && (
-                            <Text style={{ color: t.mutedStrong, fontSize: 13 }}>
+                            <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>
                               {team.coaches.length === 1 ? 'Coach' : 'Coaches'}: {team.coaches.map(fullName).join(', ')}
                             </Text>
                           )}
                           {team.players && (
-                            <Text style={{ color: t.muted, fontSize: 13 }}>
+                            <Text style={{ color: t.muted, fontSize: font.sm }}>
                               {team.players.length ? `Players: ${team.players.map(fullName).join(', ')}` : 'No players yet.'}
                             </Text>
                           )}
@@ -450,9 +450,9 @@ export function LeagueScreen({
                   <View key={r.id} style={row}>
                     <Text style={{ flex: 1, minWidth: 200, color: t.text }}>
                       {r.player.id === user?.id ? 'You' : r.player.firstName} · {season.divisions.find((d) => d.id === r.divisionId)?.name} ·{' '}
-                      <Text style={{ fontWeight: '600', color: r.status === 'waitlisted' ? '#8a5a00' : '#2b8a3e' }}>{registrationStatus(r)}</Text>
+                      <Text style={{ fontWeight: '600', color: r.status === 'waitlisted' ? t.warning : t.success }}>{registrationStatus(r)}</Text>
                       {!!season.registrationFee && (
-                        <Text style={{ color: r.paid ? '#2b8a3e' : '#8a5a00' }}> · {r.paid ? 'Paid' : 'Not paid yet'}</Text>
+                        <Text style={{ color: r.paid ? t.success : t.warning }}> · {r.paid ? 'Paid' : 'Not paid yet'}</Text>
                       )}
                     </Text>
                     <Button label="Withdraw" kind="secondary" onPress={() => withdraw(r, season)} />
@@ -530,7 +530,7 @@ export function LeaguesYouRun({ user, goTo }: { user: ApiUser; goTo: (path: stri
     <Card title="Leagues you run">
       {leagues.map((l, i) => (
         <View key={l.slug} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
-          <Text style={{ flex: 1, minWidth: 180, color: t.heading, fontSize: 16, fontWeight: '600' }}>{l.name}</Text>
+          <Text style={{ flex: 1, minWidth: 180, color: t.heading, fontSize: font.md, fontWeight: '600' }}>{l.name}</Text>
           <Button label="Manage" onPress={() => goTo(`${leaguePath(l.slug)}/manage`)} />
           <Button label="League page" kind="secondary" onPress={() => goTo(leaguePath(l.slug))} />
         </View>

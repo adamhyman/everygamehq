@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -70,11 +70,11 @@ export function NotificationsScreen({ user, onUnreadChanged }: { user: ApiUser; 
     }
   };
 
-  const body = { color: t.text, fontSize: 16, lineHeight: 22 };
+  const body = { color: t.text, fontSize: font.md, lineHeight: 22 };
 
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Notifications</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Notifications</Text>
       <Message text={error} />
       <Card>
         {!list ? (
@@ -85,7 +85,7 @@ export function NotificationsScreen({ user, onUnreadChanged }: { user: ApiUser; 
           list.map((n, i) => (
             <View key={n.id} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid, gap: 8 }}>
               <Item n={n} user={user} busy={busy === n.id} act={(action) => act(n, action)} />
-              <Text style={{ color: t.muted, fontSize: 13 }}>{when(n.createdAt)}</Text>
+              <Text style={{ color: t.muted, fontSize: font.sm }}>{when(n.createdAt)}</Text>
             </View>
           ))
         )}
@@ -149,12 +149,12 @@ export function NeedsYou({
       {shown.map((n, i) => (
         <View key={n.id} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid, gap: 8 }}>
           <Item n={n} user={user} busy={busy === n.id} act={(action) => act(n, action)} />
-          <Text style={{ color: t.muted, fontSize: 13 }}>{when(n.createdAt)}</Text>
+          <Text style={{ color: t.muted, fontSize: font.sm }}>{when(n.createdAt)}</Text>
         </View>
       ))}
       <View style={{ gap: 12, paddingTop: list.length ? 12 : 0, borderTopWidth: list.length ? 1 : 0, borderTopColor: t.grid }}>
         {(more > 0 || news > 0) && (
-          <Text style={{ color: t.text, fontSize: 16 }}>
+          <Text style={{ color: t.text, fontSize: font.md }}>
             {[
               more > 0 && `${more} more ${more === 1 ? 'request' : 'requests'} waiting`,
               news > 0 && `${news} new ${news === 1 ? 'notification' : 'notifications'}`,
@@ -193,8 +193,8 @@ function Item({
   const openPage = useOpenPage();
   // Reporting the photo or video someone tagged them in.
   const [reporting, setReporting] = useState(false);
-  const body = { color: t.text, fontSize: 16, lineHeight: 22 };
-  const done = (ok: boolean, text: string) => <Text style={{ color: ok ? '#2b8a3e' : t.muted, fontWeight: '600' }}>{text}</Text>;
+  const body = { color: t.text, fontSize: font.md, lineHeight: 22 };
+  const done = (ok: boolean, text: string) => <Text style={{ color: ok ? t.success : t.muted, fontWeight: '600' }}>{text}</Text>;
   const buttons = (yes: string, no: string, onYes: () => Promise<unknown>, onNo: () => Promise<unknown>) => (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       <Button label={yes} onPress={() => act(onYes)} busy={busy} />

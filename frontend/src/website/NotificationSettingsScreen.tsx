@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, TextInput, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -91,7 +91,7 @@ export function NotificationSettings({ user, youthId }: { user: ApiUser; youthId
         {noteIn('categories')}
         {settings.categories.map((c, i) => (
           <View key={c.key} style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
-            <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{c.label}</Text>
+            <Text style={{ color: t.text, fontSize: font.md, fontWeight: '700' }}>{c.label}</Text>
             <Text style={[body, { marginBottom: 8 }]}>{c.about}</Text>
             <Checkbox
               checked={c.email}
@@ -205,7 +205,7 @@ function TimeRow({
       editable={!disabled}
       placeholder={name === 'Start' ? '9:00 PM' : '7:00 AM'}
       placeholderTextColor={t.muted}
-      style={{ width: 105, borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background }}
+      style={{ width: 105, borderWidth: 1, borderColor: t.border, borderRadius: radius.md, padding: 10, fontSize: font.md, color: t.text, backgroundColor: t.background }}
     />
   );
 
@@ -217,7 +217,7 @@ function TimeRow({
         <Text style={{ color: t.mutedStrong }}>to</Text>
         {input('End', to, setTo)}
       </View>
-      {error && <Text style={{ color: '#c92a2a', marginTop: 4 }}>{error}</Text>}
+      {error && <Text style={{ color: t.danger, marginTop: 4 }}>{error}</Text>}
     </View>
   );
 }

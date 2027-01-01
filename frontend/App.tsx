@@ -8,7 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { onPush, pushThatOpenedApp, registerForPush } from './src/push';
-import { DARK_THEME, LIGHT_THEME, ThemeContext } from './src/theme';
+import { DARK_THEME, LIGHT_THEME, ThemeContext, font } from './src/theme';
 import { Logo } from './src/components/Logo';
 import { type Tab, TabIcon } from './src/components/TabIcon';
 import { NbaLiveScreen } from './src/screens/NbaLiveScreen';
@@ -229,7 +229,7 @@ export default function App() {
         {!user && (
           <View style={{ alignItems: 'center', gap: 8, marginTop: 24, marginBottom: 24 }}>
             <Logo height={64} />
-            <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
+            <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
           </View>
         )}
         <Page route={user ? tabPage : tabRoute('home')} {...pageProps} />
@@ -254,7 +254,7 @@ export default function App() {
                   hitSlop={8}
                   style={{ alignSelf: 'flex-start', paddingHorizontal: 16, paddingVertical: 10 }}
                 >
-                  <Text style={{ color: t.accent, fontSize: 17 }}>‹ Back</Text>
+                  <Text style={{ color: t.accent, fontSize: font.lg }}>‹ Back</Text>
                 </Pressable>
               )}
               <View style={{ flex: 1 }}>
@@ -291,12 +291,12 @@ export default function App() {
                                 height: 18,
                                 borderRadius: 9,
                                 paddingHorizontal: 4,
-                                backgroundColor: '#e03131',
+                                backgroundColor: t.dangerSolid,
                                 alignItems: 'center',
                                 justifyContent: 'center',
                               }}
                             >
-                              <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
+                              <Text style={{ color: '#fff', fontSize: font.tiny, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
                             </View>
                           )}
                         </View>

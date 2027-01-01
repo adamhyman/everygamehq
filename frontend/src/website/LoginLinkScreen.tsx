@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import { api, ApiError, fullName, saveToken, type ApiUser } from './api';
 import { Button, Card, Message } from './ui';
 
@@ -37,7 +37,7 @@ export function LoginLinkScreen({
     }
   };
 
-  const body = { color: t.text, fontSize: 16, lineHeight: 24, marginBottom: 16 };
+  const body = { color: t.text, fontSize: font.md, lineHeight: 24, marginBottom: 16 };
   return (
     <View style={{ maxWidth: 480, width: '100%', alignSelf: 'center' }}>
       <Card title="Log in to EveryGameHQ">

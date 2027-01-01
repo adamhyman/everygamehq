@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   activeSports,
   api,
@@ -185,11 +185,11 @@ export function CalendarHeader({ page }: { page: ReturnType<typeof useCalendarPa
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
       <Pressable onPress={() => page.move(-1)} accessibilityRole="button" accessibilityLabel={`Previous ${unit}`} style={{ padding: 8 }}>
-        <Text style={{ color: t.accent, fontSize: 18 }}>‹</Text>
+        <Text style={{ color: t.accent, fontSize: font.lg }}>‹</Text>
       </Pressable>
-      <Text style={{ fontSize: 17, fontWeight: '700', color: t.heading }}>{page.title}</Text>
+      <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading }}>{page.title}</Text>
       <Pressable onPress={() => page.move(1)} accessibilityRole="button" accessibilityLabel={`Next ${unit}`} style={{ padding: 8 }}>
-        <Text style={{ color: t.accent, fontSize: 18 }}>›</Text>
+        <Text style={{ color: t.accent, fontSize: font.lg }}>›</Text>
       </Pressable>
     </View>
   );
@@ -225,7 +225,7 @@ export function DayEvents({
             marginTop: 2,
             color: inkOn(e.color),
             backgroundColor: e.color,
-            borderRadius: 3,
+            borderRadius: radius.sm,
             paddingHorizontal: 3,
             opacity: e.canceled ? 0.5 : 1,
             textDecorationLine: e.canceled ? 'line-through' : 'none',
@@ -235,7 +235,7 @@ export function DayEvents({
           {e.label}
         </Text>
       ))}
-      {shown.length < events.length && <Text style={{ fontSize: 10, color: inkOn(background, true) }}>+{events.length - shown.length}</Text>}
+      {shown.length < events.length && <Text style={{ fontSize: font.tiny, color: inkOn(background, true) }}>+{events.length - shown.length}</Text>}
     </>
   );
 }
@@ -323,9 +323,9 @@ export function WeekTimeline({
               disabled={day.disabled}
               accessibilityRole="button"
               accessibilityLabel={longDate(day.date)}
-              style={{ flex: 1, alignItems: 'center', paddingVertical: 4, borderRadius: 8, backgroundColor: on ? t.chip : 'transparent' }}
+              style={{ flex: 1, alignItems: 'center', paddingVertical: 4, borderRadius: radius.md, backgroundColor: on ? t.chip : 'transparent' }}
             >
-              <Text style={{ color: t.muted, fontSize: 11, fontWeight: '600' }}>{WEEKDAYS[weekdayOf(day.date)].toUpperCase()}</Text>
+              <Text style={{ color: t.muted, fontSize: font.tiny, fontWeight: '600' }}>{WEEKDAYS[weekdayOf(day.date)].toUpperCase()}</Text>
               <View
                 style={{
                   width: 34,
@@ -336,7 +336,7 @@ export function WeekTimeline({
                   backgroundColor: isToday ? t.accent : 'transparent',
                 }}
               >
-                <Text style={{ fontSize: 20, color: isToday ? '#fff' : day.disabled ? t.muted : t.heading }}>{Number(day.date.slice(8))}</Text>
+                <Text style={{ fontSize: font.xl, color: isToday ? '#fff' : day.disabled ? t.muted : t.heading }}>{Number(day.date.slice(8))}</Text>
               </View>
             </Pressable>
           );
@@ -348,7 +348,7 @@ export function WeekTimeline({
             {HOURS.slice(1).map((h) => (
               <Text
                 key={h}
-                style={{ position: 'absolute', top: h * HOUR_HEIGHT - 7, right: 6, fontSize: 10, color: t.muted }}
+                style={{ position: 'absolute', top: h * HOUR_HEIGHT - 7, right: 6, fontSize: font.tiny, color: t.muted }}
               >
                 {h % 12 || 12} {h < 12 ? 'AM' : 'PM'}
               </Text>
@@ -415,16 +415,16 @@ function TimelineColumn({
             right: 2,
             top: y(b.start),
             height: Math.max(14, y(b.end - b.start)),
-            borderRadius: 4,
+            borderRadius: radius.sm,
             borderWidth: 1,
             borderStyle: 'dashed',
-            borderColor: b.tooClose ? '#e03131' : t.swatchBorder,
+            borderColor: b.tooClose ? t.dangerSolid : t.swatchBorder,
             backgroundColor: b.tooClose ? 'rgba(224,49,49,0.12)' : 'rgba(134,142,150,0.15)',
             paddingHorizontal: 4,
             overflow: 'hidden',
           }}
         >
-          <Text numberOfLines={1} style={{ fontSize: 10, color: b.tooClose ? '#e03131' : t.mutedStrong }}>
+          <Text numberOfLines={1} style={{ fontSize: font.tiny, color: b.tooClose ? t.dangerSolid : t.mutedStrong }}>
             Travel {b.minutes} min{b.tooClose ? ' · too close' : ''}
           </Text>
         </View>
@@ -447,7 +447,7 @@ function TimelineColumn({
               style={{
                 flex: 1,
                 backgroundColor: e.color,
-                borderRadius: 4,
+                borderRadius: radius.sm,
                 paddingHorizontal: 4,
                 paddingVertical: 1,
                 overflow: 'hidden',
@@ -456,12 +456,12 @@ function TimelineColumn({
             >
               <Text
                 numberOfLines={height < 34 ? 1 : 2}
-                style={{ color: inkOn(e.color), fontSize: 11, fontWeight: '600', textDecorationLine: e.canceled ? 'line-through' : 'none' }}
+                style={{ color: inkOn(e.color), fontSize: font.tiny, fontWeight: '600', textDecorationLine: e.canceled ? 'line-through' : 'none' }}
               >
                 {e.label}
               </Text>
               {height >= 34 && (
-                <Text numberOfLines={1} style={{ color: inkOn(e.color), fontSize: 10 }}>
+                <Text numberOfLines={1} style={{ color: inkOn(e.color), fontSize: font.tiny }}>
                   {timeLabel(e.start, true)} – {timeLabel(e.end, true)}
                 </Text>
               )}
@@ -754,11 +754,11 @@ function EventColumn({ events, rowHeight, goTo }: { events: GridEvent[]; rowHeig
               padding: 1,
             }}
           >
-            <View style={{ flex: 1, backgroundColor: e.color, borderRadius: 4, paddingHorizontal: 4, paddingVertical: 1, overflow: 'hidden' }}>
-              <Text style={{ color: inkOn(e.color), fontSize: 11, fontWeight: '700' }} numberOfLines={1}>
+            <View style={{ flex: 1, backgroundColor: e.color, borderRadius: radius.sm, paddingHorizontal: 4, paddingVertical: 1, overflow: 'hidden' }}>
+              <Text style={{ color: inkOn(e.color), fontSize: font.tiny, fontWeight: '700' }} numberOfLines={1}>
                 {timeLabel(e.start, true)}–{timeLabel(e.end, true)}
               </Text>
-              <Text style={{ color: inkOn(e.color), fontSize: 11 }} numberOfLines={2}>
+              <Text style={{ color: inkOn(e.color), fontSize: font.tiny }} numberOfLines={2}>
                 {e.label}
               </Text>
             </View>
@@ -818,7 +818,7 @@ function SlotGrid({
         {Array.from({ length: ROWS }, (_, row) => (
           <View key={row} style={{ height: rowHeight }}>
             {row % 2 === 0 && (
-              <Text style={{ fontSize: 11, color: t.muted, marginTop: -7 }}>{timeLabel(FIRST_MINUTE + row * STEP, true)}</Text>
+              <Text style={{ fontSize: font.tiny, color: t.muted, marginTop: -7 }}>{timeLabel(FIRST_MINUTE + row * STEP, true)}</Text>
             )}
           </View>
         ))}
@@ -875,8 +875,8 @@ function Legend({ cells, color, name }: { cells: Cells[]; color: (id: number | n
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}>
       {used.map((id) => (
         <View key={String(id)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <View style={{ width: 12, height: 12, borderRadius: 3, backgroundColor: color(id) }} />
-          <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{name(id)}</Text>
+          <View style={{ width: 12, height: 12, borderRadius: radius.sm, backgroundColor: color(id) }} />
+          <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>{name(id)}</Text>
         </View>
       ))}
     </View>
@@ -937,7 +937,7 @@ export function ColorPicker({
                 cursor: 'pointer',
               }}
             />
-            <span style={{ color: t.mutedStrong, fontFamily: 'inherit', fontSize: 14 }}>Other</span>
+            <span style={{ color: t.mutedStrong, fontFamily: 'inherit', fontSize: font.sm }}>Other</span>
           </label>
         )}
       </View>
@@ -1048,7 +1048,7 @@ function TravelTimes({
                 {a.name} ↔ {b.name}
               </Text>
               {suggested[key] !== undefined && String(suggested[key]) !== minutes[key]?.trim() && (
-                <Text style={{ color: t.muted, fontSize: 13 }}>
+                <Text style={{ color: t.muted, fontSize: font.sm }}>
                   Suggested: about {suggested[key]} min by car{' '}
                   <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="button" onPress={() => change(key, String(suggested[key]))}>
                     Use
@@ -1063,7 +1063,7 @@ function TravelTimes({
               placeholder="0"
               placeholderTextColor={t.muted}
               accessibilityLabel={`Minutes between ${a.name} and ${b.name}`}
-              style={{ width: 64, borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 8, fontSize: 16, color: t.text, backgroundColor: t.background, textAlign: 'right' }}
+              style={{ width: 64, borderWidth: 1, borderColor: t.border, borderRadius: radius.md, padding: 8, fontSize: font.md, color: t.text, backgroundColor: t.background, textAlign: 'right' }}
             />
             <Text style={{ color: t.mutedStrong }}>min</Text>
           </View>
@@ -1182,7 +1182,7 @@ function Locations({ locations, sports, onChanged }: { locations: CoachLocation[
             <View style={{ flex: 1, minWidth: 200 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <View style={{ width: 14, height: 14, borderRadius: 7, backgroundColor: l.color || t.muted }} />
-                <Text style={{ fontSize: 16, fontWeight: '600', color: t.heading }}>{l.name}</Text>
+                <Text style={{ fontSize: font.md, fontWeight: '600', color: t.heading }}>{l.name}</Text>
               </View>
               {sports.length > 1 && <Text style={{ color: t.muted, marginTop: 2 }}>{sportNames(l.sports)}</Text>}
               {!!l.address && (
@@ -1345,8 +1345,8 @@ function DayEditor({
   };
 
   return (
-    <View style={{ marginTop: 16, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: t.border }}>
-      <Text style={{ fontSize: 17, fontWeight: '700', color: t.heading }}>{longDate(day.date)}</Text>
+    <View style={{ marginTop: 16, padding: 16, borderRadius: radius.lg, borderWidth: 1, borderColor: t.border }}>
+      <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading }}>{longDate(day.date)}</Text>
       <Text style={{ color: t.mutedStrong, marginTop: 4, marginBottom: 12, lineHeight: 20 }}>
         {day.holiday && `${day.holiday}. `}
         {day.changed ? 'You changed the hours for this date.' : 'Your usual hours for this date.'}{' '}
@@ -1387,7 +1387,7 @@ function DayEditor({
         </Text>
       ))}
       {(takesTime > 0 || justToSee > 0) && (
-        <Text style={{ color: t.muted, fontSize: 13, marginBottom: 12 }}>
+        <Text style={{ color: t.muted, fontSize: font.sm, marginBottom: 12 }}>
           {takesTime > 0 && "Times of the events and teams you run aren't available, even if they're marked below. "}
           {justToSee > 0 && "Your own and your children's teams and sign-ups don't change when you're available."}
         </Text>
@@ -1527,7 +1527,7 @@ function SpecificDates({
       {view !== 'timeline' && (
         <View style={{ flexDirection: 'row' }}>
           {WEEKDAYS.map((d) => (
-            <Text key={d} style={{ flex: 1, textAlign: 'center', color: t.muted, fontWeight: '600', fontSize: 12, marginBottom: 4 }}>
+            <Text key={d} style={{ flex: 1, textAlign: 'center', color: t.muted, fontWeight: '600', fontSize: font.xs, marginBottom: 4 }}>
               {d}
             </Text>
           ))}
@@ -1579,7 +1579,7 @@ function SpecificDates({
                 <View
                   style={{
                     minHeight: dayBoxHeight(view, monthSize.height),
-                    borderRadius: 8,
+                    borderRadius: radius.md,
                     padding: 4,
                     borderWidth: on ? 2 : 1,
                     borderColor: on ? t.accent : t.grid,
@@ -1591,10 +1591,10 @@ function SpecificDates({
                     <Text style={{ fontWeight: day.date === today ? '800' : '600', color: inkOn(background) }}>
                       {Number(day.date.slice(8))}
                     </Text>
-                    {day.changed && <Text style={{ color: t.accent, fontSize: 10 }}>●</Text>}
+                    {day.changed && <Text style={{ color: t.accent, fontSize: font.tiny }}>●</Text>}
                   </View>
                   {!!summary && (
-                    <Text numberOfLines={1} style={{ fontSize: 10, color: inkOn(background, true), marginTop: 2 }}>
+                    <Text numberOfLines={1} style={{ fontSize: font.tiny, color: inkOn(background, true), marginTop: 2 }}>
                       {summary}
                     </Text>
                   )}
@@ -1640,11 +1640,11 @@ export function ColorKey({ items, note }: { items: { color: string; label: strin
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, marginTop: 8 }}>
       {items.map((item) => (
         <View key={item.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-          <View style={{ width: 10, height: 10, borderRadius: 3, backgroundColor: item.color, borderWidth: 1, borderColor: t.border }} />
-          <Text style={{ color: t.muted, fontSize: 12 }}>{item.label}</Text>
+          <View style={{ width: 10, height: 10, borderRadius: radius.sm, backgroundColor: item.color, borderWidth: 1, borderColor: t.border }} />
+          <Text style={{ color: t.muted, fontSize: font.xs }}>{item.label}</Text>
         </View>
       ))}
-      {!!note && <Text style={{ color: t.muted, fontSize: 12 }}>{note}</Text>}
+      {!!note && <Text style={{ color: t.muted, fontSize: font.xs }}>{note}</Text>}
     </View>
   );
 }
@@ -1653,18 +1653,19 @@ export function ColorKey({ items, note }: { items: { color: string; label: strin
 const whose = (people: { name: string; isYou: boolean }[]) => people.map((p) => (p.isYou ? 'You' : p.name)).join(', ');
 
 export function StatusBadge({ event }: { event: Pick<CoachEvent, 'status' | 'available'> }) {
+  const { t } = useTheme();
   const full = event.status === 'full' || event.status === 'canceled';
   return (
     <Text
       style={{
         paddingHorizontal: 8,
         paddingVertical: 2,
-        borderRadius: 10,
+        borderRadius: radius.pill,
         overflow: 'hidden',
-        fontSize: 12,
+        fontSize: font.xs,
         fontWeight: '700',
-        backgroundColor: full ? '#ffe3e3' : '#d3f9d8',
-        color: full ? '#c92a2a' : '#2b8a3e',
+        backgroundColor: full ? t.dangerBg : t.successBg,
+        color: full ? t.danger : t.success,
       }}
     >
       {spotsLabel(event)}
@@ -1733,7 +1734,7 @@ export function EventSignups({
             • {s.name}
             {s.signedUpBy !== s.name && <Text style={{ color: t.muted }}> (signed up by {s.signedUpBy})</Text>}
             {!!event.price && (
-              <Text style={{ color: s.paid ? '#2b8a3e' : '#8a5a00', fontWeight: '600' }}> · {s.paid ? 'Paid' : 'Not paid'}</Text>
+              <Text style={{ color: s.paid ? t.success : t.warning, fontWeight: '600' }}> · {s.paid ? 'Paid' : 'Not paid'}</Text>
             )}
           </Text>
           {canChange && !!event.price && (
@@ -1788,7 +1789,7 @@ function Cancellations({ event }: { event: CoachEvent }) {
       {list.map((c) => (
         <View key={c.id} style={{ paddingLeft: 12 }}>
           <Text style={{ color: t.text }}>• {c.name}</Text>
-          <Text style={{ color: t.muted, paddingLeft: 10, fontSize: 13 }}>{line(c)}</Text>
+          <Text style={{ color: t.muted, paddingLeft: 10, fontSize: font.sm }}>{line(c)}</Text>
         </View>
       ))}
     </View>
@@ -2051,7 +2052,7 @@ export function EventForm({
   };
 
   return (
-    <View style={{ marginTop: 12, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: t.border }}>
+    <View style={{ marginTop: 12, padding: 16, borderRadius: radius.lg, borderWidth: 1, borderColor: t.border }}>
       <Message text={error} />
       <Field label="Title" value={title} onChangeText={setTitle} placeholder="Basketball Skills Clinic" />
       <Field
@@ -2078,7 +2079,7 @@ export function EventForm({
             value={signup}
             onChange={setSignup}
           />
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: -6, marginBottom: 12 }}>
+          <Text style={{ color: t.muted, fontSize: font.sm, marginTop: -6, marginBottom: 12 }}>
             {signup === 'all'
               ? 'Like a camp: signing up is for every date, until the first one starts.'
               : 'Like a weekly clinic: each date has its own sign-ups and spots.'}
@@ -2099,11 +2100,11 @@ export function EventForm({
               placeholder="MM/DD/YYYY"
               placeholderTextColor={t.muted}
               inputMode="numeric"
-              style={{ width: 130, borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background }}
+              style={{ width: 130, borderWidth: 1, borderColor: t.border, borderRadius: radius.md, padding: 10, fontSize: font.md, color: t.text, backgroundColor: t.background }}
             />
             <Button label="Change the end" kind="secondary" onPress={changeEnd} busy={ending} disabled={toIsoDate(until) === event.series.until} />
           </View>
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
+          <Text style={{ color: t.muted, fontSize: font.sm, marginTop: 4 }}>
             A later date adds the dates up to it. An earlier one removes the ones after it, or cancels them if anyone signed up.
           </Text>
         </View>
@@ -2139,7 +2140,7 @@ export function EventForm({
               </View>
             </>
           )}
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: -6, marginBottom: 12 }}>
+          <Text style={{ color: t.muted, fontSize: font.sm, marginTop: -6, marginBottom: 12 }}>
             It's on each of their calendars and takes their time, and they're told when they're put on it.
           </Text>
         </>
@@ -2179,7 +2180,7 @@ export function EventForm({
               checked={savePlace}
               onPress={() => setSavePlace(!savePlace)}
             />
-            <Text style={{ color: t.muted, fontSize: 13 }}>
+            <Text style={{ color: t.muted, fontSize: font.sm }}>
               {!savePlace
                 ? "It's only for this event."
                 : organization
@@ -2358,7 +2359,7 @@ function DaysOff({ schedule, onSaved }: { schedule: CoachSchedule; onSaved: (a: 
     return <Card title="Days off">{note ? <Message text={note.text} kind={note.kind} /> : <ActivityIndicator />}</Card>;
   }
 
-  const heading = { fontSize: 15, fontWeight: '700' as const, color: t.heading, marginTop: 16, marginBottom: 4 };
+  const heading = { fontSize: font.md, fontWeight: '700' as const, color: t.heading, marginTop: 16, marginBottom: 4 };
 
   return (
     <Card title="Days off">
@@ -2406,7 +2407,7 @@ function DaysOff({ schedule, onSaved }: { schedule: CoachSchedule; onSaved: (a: 
           </View>
         );
       })}
-      <Text style={{ color: t.muted, fontSize: 12, marginTop: 8 }}>
+      <Text style={{ color: t.muted, fontSize: font.xs, marginTop: 8 }}>
         When a public or federal holiday falls on a weekend, the weekday it's observed is off too.
       </Text>
       <View style={{ marginTop: 16 }}>
@@ -2415,8 +2416,8 @@ function DaysOff({ schedule, onSaved }: { schedule: CoachSchedule; onSaved: (a: 
       <Modal visible={!!asking} transparent animationType="fade" onRequestClose={() => setAsking(null)}>
         <View style={{ flex: 1, backgroundColor: t.backdrop, justifyContent: 'center', alignItems: 'center', padding: 24 }}>
           {asking && (
-            <View style={{ backgroundColor: t.surface, borderRadius: 14, padding: 20, maxWidth: 440, width: '100%' }}>
-              <Text accessibilityRole="header" style={{ fontSize: 18, fontWeight: '700', color: t.heading }}>
+            <View style={{ backgroundColor: t.surface, borderRadius: radius.xl, padding: 20, maxWidth: 440, width: '100%' }}>
+              <Text accessibilityRole="header" style={{ fontSize: font.lg, fontWeight: '700', color: t.heading }}>
                 Include Chol HaMoed?
               </Text>
               <Text style={{ color: t.text, lineHeight: 22, marginTop: 10 }}>
@@ -2522,7 +2523,7 @@ export function CoachScheduleScreen({
 
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Calendar</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Calendar</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 }}>
         <Text style={{ color: t.mutedStrong }}>Times are in {zoneName(schedule.timezone)}.</Text>
         {deviceZone && deviceZone !== schedule.timezone && (

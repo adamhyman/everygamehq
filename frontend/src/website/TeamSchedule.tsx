@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, TextInput, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -205,11 +205,11 @@ function EventForm({
               placeholder="MM/DD/YYYY"
               placeholderTextColor={t.muted}
               inputMode="numeric"
-              style={{ width: 130, borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background }}
+              style={{ width: 130, borderWidth: 1, borderColor: t.border, borderRadius: radius.md, padding: 10, fontSize: font.md, color: t.text, backgroundColor: t.background }}
             />
             <Button label="Change the end" kind="secondary" onPress={changeEnd} busy={ending} disabled={toIsoDate(until) === event.series.until} />
           </View>
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
+          <Text style={{ color: t.muted, fontSize: font.sm, marginTop: 4 }}>
             A later date adds the dates up to it. An earlier one cancels the ones after it.
           </Text>
         </View>
@@ -263,7 +263,7 @@ function EventForm({
           {savesPlaces && (
             <View style={{ width: '100%', marginBottom: 12 }}>
               <Checkbox label="Save to my locations" checked={savePlace} onPress={() => setSavePlace(!savePlace)} />
-              <Text style={{ color: t.muted, fontSize: 13 }}>
+              <Text style={{ color: t.muted, fontSize: font.sm }}>
                 {savePlace
                   ? 'So you can use it again on your own events and other teams, and mark your available times there.'
                   : "It's still offered for this team's other events."}
@@ -328,7 +328,7 @@ function TeamZone({ teamId, zone, onSaved }: { teamId: number; zone: string; onS
     <View style={{ marginBottom: 8 }}>
       <Message text={error} />
       <TimeZoneField label="Where the team plays" value={value} onChange={setValue} />
-      <Text style={{ color: t.muted, fontSize: 13, marginTop: -4, marginBottom: 12 }}>
+      <Text style={{ color: t.muted, fontSize: font.sm, marginTop: -4, marginBottom: 12 }}>
         Events you add are in this time zone, unless you put one somewhere else. Changing it doesn't move events already on the schedule.
       </Text>
       <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -447,7 +447,7 @@ export function TeamSchedule({
         ) : (
           name
         )}
-        {e.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled</Text>}
+        {e.canceled && <Text style={{ color: t.danger, fontWeight: '700' }}>Canceled</Text>}
         <Text style={{ color: t.text }}>
           {longDate(e.date)}, {timeRange(e.date, e.start, e.end)}
           {zoneNote(e.timezone)}
@@ -484,7 +484,7 @@ export function TeamSchedule({
               </View>
               {y.askParent &&
                 (y.asked ? (
-                  <Text style={{ color: t.muted, fontSize: 13 }}>
+                  <Text style={{ color: t.muted, fontSize: font.sm }}>
                     Waiting for a parent to OK "{answerLabel(y.asked)}"
                     {y.answer ? ` (now: ${answerLabel(y.answer)})` : ''}.{' '}
                     <Text
@@ -496,12 +496,12 @@ export function TeamSchedule({
                     </Text>
                   </Text>
                 ) : (
-                  <Text style={{ color: t.muted, fontSize: 13 }}>Your parents answer for you. Pick one to ask them.</Text>
+                  <Text style={{ color: t.muted, fontSize: font.sm }}>Your parents answer for you. Pick one to ask them.</Text>
                 ))}
             </View>
           ))}
         {!e.canceled && e.counts && (
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
+          <Text style={{ color: t.muted, fontSize: font.sm, marginTop: 2 }}>
             {e.counts.going} going · {e.counts.maybe} maybe · {e.counts.not_going} can't go · {e.counts.none} no answer
           </Text>
         )}
@@ -528,7 +528,7 @@ export function TeamSchedule({
         )}
         {showing === e.id &&
           e.answers?.map((a) => (
-            <Text key={a.player.id} style={{ color: t.text, fontSize: 13 }}>
+            <Text key={a.player.id} style={{ color: t.text, fontSize: font.sm }}>
               {fullName(a.player)}: <Text style={{ fontWeight: '600' }}>{answerLabel(a.answer)}</Text>
             </Text>
           ))}

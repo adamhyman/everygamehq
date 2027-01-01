@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -66,7 +66,7 @@ export function ContactCenter() {
   if (!contacts) return error ? <Message text={error} /> : <ActivityIndicator />;
 
   const body = { color: t.mutedStrong, lineHeight: 20 };
-  const link = { color: t.accent, fontSize: 16, fontWeight: '700' as const };
+  const link = { color: t.accent, fontSize: font.md, fontWeight: '700' as const };
   const names = new Map(contacts.players.map((p) => [p.id, p.you ? 'you' : p.firstName]));
   const who = (ids: number[]) => listed(ids.map((id) => names.get(id) ?? 'a player'));
 
@@ -123,9 +123,9 @@ export function ContactCenter() {
                     {s.name}
                   </Text>
                 ) : (
-                  <Text style={{ color: t.text, fontSize: 16, fontWeight: '700' }}>{s.name}</Text>
+                  <Text style={{ color: t.text, fontSize: font.md, fontWeight: '700' }}>{s.name}</Text>
                 )}
-                {s.organization && <Text style={{ color: t.muted, fontSize: 13 }}>Organization, sent by its admins</Text>}
+                {s.organization && <Text style={{ color: t.muted, fontSize: font.sm }}>Organization, sent by its admins</Text>}
                 {s.players.length > 0 && (
                   <Text style={body}>Coached {who(s.players)} in the last year.</Text>
                 )}

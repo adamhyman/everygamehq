@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { startOfDay } from '../dates';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, ApiError, fullName, type ApiUser, type ChatMessage, type ChatPoll } from './api';
 import { Button, Card, Choice, DayField, Dropdown, Field, Message } from './ui';
 
@@ -73,7 +73,7 @@ export function PollForm({
               accessibilityLabel={`Remove answer ${i + 1}`}
               hitSlop={8}
             >
-              <Text style={{ color: t.muted, fontSize: 18 }}>✕</Text>
+              <Text style={{ color: t.muted, fontSize: font.lg }}>✕</Text>
             </Pressable>
           )}
         </View>
@@ -132,13 +132,13 @@ export function PollCard({ message, user, onChanged }: { message: ChatMessage; u
   };
 
   return (
-    <View style={{ width: '100%', maxWidth: 480, backgroundColor: t.background, borderRadius: 12, borderWidth: 1, borderColor: t.border, padding: 14, gap: 10 }}>
+    <View style={{ width: '100%', maxWidth: 480, backgroundColor: t.background, borderRadius: radius.lg, borderWidth: 1, borderColor: t.border, padding: 14, gap: 10 }}>
       <View style={{ gap: 2 }}>
-        <Text style={{ color: t.muted, fontSize: 12, fontWeight: '700' }}>POLL</Text>
-        <Text selectable style={{ color: t.heading, fontSize: 16, fontWeight: '700' }}>
+        <Text style={{ color: t.muted, fontSize: font.xs, fontWeight: '700' }}>POLL</Text>
+        <Text selectable style={{ color: t.heading, fontSize: font.md, fontWeight: '700' }}>
           {message.text}
         </Text>
-        <Text style={{ color: t.mutedStrong, fontSize: 13 }}>
+        <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>
           {poll.closed ? 'Closed' : poll.closesAt ? `Closes ${closingText(poll.closesAt)}` : 'Open'} · {total} {total === 1 ? 'answer' : 'answers'}
         </Text>
       </View>
@@ -151,10 +151,10 @@ export function PollCard({ message, user, onChanged }: { message: ChatMessage; u
           <View style={{ height: 6, borderRadius: 3, backgroundColor: t.chip, overflow: 'hidden' }}>
             <View style={{ height: 6, width: `${total ? (o.votes.length / total) * 100 : 0}%`, backgroundColor: t.accent }} />
           </View>
-          {o.votes.length > 0 && <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{o.votes.map(voteName).join(', ')}</Text>}
+          {o.votes.length > 0 && <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>{o.votes.map(voteName).join(', ')}</Text>}
         </View>
       ))}
-      {poll.notVoted.length > 0 && <Text style={{ color: t.muted, fontSize: 13 }}>No answer yet: {poll.notVoted.map(fullName).join(', ')}</Text>}
+      {poll.notVoted.length > 0 && <Text style={{ color: t.muted, fontSize: font.sm }}>No answer yet: {poll.notVoted.map(fullName).join(', ')}</Text>}
       {poll.yours.map((y) => (
         <View key={y.player.id} style={{ gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: t.grid }}>
           <Text style={{ color: t.text, fontWeight: '600' }}>

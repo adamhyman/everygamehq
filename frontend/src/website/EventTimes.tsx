@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { showDate, toIsoDate, typeDate, type Repeat } from './api';
 import { addDays, parseTime, timeLabel, weekdayOf } from './CoachScheduleScreen';
 import { zoneName } from './timezones';
@@ -121,7 +121,7 @@ export function EventTimesField({
       placeholder={placeholder}
       placeholderTextColor={t.muted}
       inputMode={placeholder.includes('/') ? 'numeric' : undefined}
-      style={{ width, borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background }}
+      style={{ width, borderWidth: 1, borderColor: t.border, borderRadius: radius.md, padding: 10, fontSize: font.md, color: t.text, backgroundColor: t.background }}
     />
   );
   return (

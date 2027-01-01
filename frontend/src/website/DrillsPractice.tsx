@@ -7,7 +7,7 @@ import { DrillPicture } from '../components/DrillPicture';
 import { formatDate, startOfDay } from '../dates';
 import { DRILL_CATEGORIES, DRILLS, type Drill, type DrillCategory, type DrillTab } from '../drills';
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, fullName, type ApiDrillSession, type ApiUser, type SyncData } from './api';
 import { Button, Card, confirm, DayField, Field, timeOnDay } from './ui';
 
@@ -99,7 +99,7 @@ export function DrillsPractice({
         </View>
 
         <View style={{ borderTopWidth: 1, borderTopColor: t.grid, marginTop: 20, paddingTop: 16 }}>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 12 }}>
+          <Text style={{ fontSize: font.md, fontWeight: '700', color: t.heading, marginBottom: 12 }}>
             How many sets did {whose} do?
           </Text>
           <DayField day={day} onChange={setDay} />
@@ -111,7 +111,7 @@ export function DrillsPractice({
               <Button label="Save" onPress={record} busy={busy} disabled={!setsOk} />
             </View>
           </View>
-          {sets !== '' && !setsOk && <Text style={{ color: '#e03131', marginBottom: 8 }}>Enter a number of sets from 1 to 1000.</Text>}
+          {sets !== '' && !setsOk && <Text style={{ color: t.dangerSolid, marginBottom: 8 }}>Enter a number of sets from 1 to 1000.</Text>}
         </View>
 
         <Text style={{ color: t.mutedStrong, fontWeight: '600', marginTop: 8 }}>
@@ -165,7 +165,7 @@ export function DrillsPractice({
               style={({ pressed }) => ({
                 width: tile,
                 backgroundColor: t.surface,
-                borderRadius: 16,
+                borderRadius: radius.xl,
                 borderWidth: 2,
                 borderColor: t.grid,
                 padding: 14,
@@ -174,7 +174,7 @@ export function DrillsPractice({
               })}
             >
               {drills[0] && <DrillPicture drill={drills[0].id} width={tile - 32} />}
-              <Text style={{ color: t.heading, fontWeight: '800', fontSize: 20 }}>{c.label}</Text>
+              <Text style={{ color: t.heading, fontWeight: '800', fontSize: font.xl }}>{c.label}</Text>
               <Text style={{ color: t.muted }}>
                 {drills.length} drill{drills.length === 1 ? '' : 's'}
                 {done ? ` · ${setsText(done)} done` : ''}
@@ -194,7 +194,7 @@ export function DrillsPractice({
       <View style={{ flexDirection: 'row' }}>
         <Button label={allLabel} kind="secondary" onPress={() => setCategoryKey(null)} />
       </View>
-      <Text style={{ fontSize: 18, fontWeight: '700', color: t.heading }}>{category.label}</Text>
+      <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading }}>{category.label}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
         {inCategory(category.key).map((d) => {
           const done = total(d);
@@ -207,7 +207,7 @@ export function DrillsPractice({
               style={({ pressed }) => ({
                 width: tile,
                 backgroundColor: t.surface,
-                borderRadius: 12,
+                borderRadius: radius.lg,
                 borderWidth: 1,
                 borderColor: t.grid,
                 padding: 10,
@@ -217,7 +217,7 @@ export function DrillsPractice({
             >
               <DrillPicture drill={d.id} width={tile - 22} />
               <Text style={{ color: t.heading, fontWeight: '700' }}>{d.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 13 }}>{done ? `${setsText(done)} done` : d.set}</Text>
+              <Text style={{ color: t.muted, fontSize: font.sm }}>{done ? `${setsText(done)} done` : d.set}</Text>
             </Pressable>
           );
         })}

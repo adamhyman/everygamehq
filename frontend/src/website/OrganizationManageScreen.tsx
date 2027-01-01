@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -139,7 +139,7 @@ function Staff({ org, user, onChanged }: { org: Organization; user: ApiUser; onC
         <View key={s.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
           <View style={{ flex: 1, minWidth: 200 }}>
             <NameLink person={s.user} />
-            <Text style={{ color: t.mutedStrong, fontSize: 13, marginTop: 2 }}>{[s.email, s.phone].filter(Boolean).join(' · ')}</Text>
+            <Text style={{ color: t.mutedStrong, fontSize: font.sm, marginTop: 2 }}>{[s.email, s.phone].filter(Boolean).join(' · ')}</Text>
           </View>
           <Choice
             options={ORGANIZATION_ROLES}
@@ -244,7 +244,7 @@ function Locations({ org, locations, onChanged }: { org: Organization; locations
           <View key={place.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
             <View style={{ flex: 1, minWidth: 200 }}>
               <Text style={{ color: t.heading, fontWeight: '600' }}>{place.name}</Text>
-              <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{[place.address, sportNames(place.sports)].filter(Boolean).join(' · ')}</Text>
+              <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>{[place.address, sportNames(place.sports)].filter(Boolean).join(' · ')}</Text>
             </View>
             <Button label="Edit" kind="secondary" onPress={() => open(place)} />
             <Button label="Remove" kind="secondary" onPress={() => remove(place)} />
@@ -413,8 +413,8 @@ function Teams({ org, onChanged, goTo }: { org: Organization; onChanged: (org: O
           accessibilityRole="link"
           style={{ paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}
         >
-          <Text style={{ color: t.accent, fontWeight: '600', fontSize: 16 }}>{team.name}</Text>
-          <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{[SPORTS[team.sport].name, team.archived && 'Archived'].filter(Boolean).join(' · ')}</Text>
+          <Text style={{ color: t.accent, fontWeight: '600', fontSize: font.md }}>{team.name}</Text>
+          <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>{[SPORTS[team.sport].name, team.archived && 'Archived'].filter(Boolean).join(' · ')}</Text>
         </Pressable>
       ))}
       {adding ? (
@@ -476,7 +476,7 @@ export function OrganizationManageScreen({ orgKey, user, goTo }: { orgKey: numbe
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{org.name}</Text>
+        <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{org.name}</Text>
         <Button label="See its page" kind="secondary" onPress={() => goTo(organizationPath(org))} />
       </View>
       <Card title="Photo">
@@ -513,7 +513,7 @@ export function OrganizationsYouRun({ user, goTo }: { user: ApiUser; goTo: (path
     <Card title="Organizations you run">
       {orgs.map((o, i) => (
         <View key={o.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
-          <Text style={{ flex: 1, minWidth: 180, color: t.heading, fontSize: 16, fontWeight: '600' }}>{o.name}</Text>
+          <Text style={{ flex: 1, minWidth: 180, color: t.heading, fontSize: font.md, fontWeight: '600' }}>{o.name}</Text>
           <Button label="Manage" onPress={() => goTo(`${organizationPath(o)}/manage`)} />
           <Button label="Its page" kind="secondary" onPress={() => goTo(organizationPath(o))} />
         </View>

@@ -11,7 +11,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import { AuthScreen } from './AuthScreen';
 import { LeaguesYouRun } from './LeagueScreen';
 import { OrganizationsYouRun } from './OrganizationManageScreen';
@@ -90,7 +90,7 @@ function TeamHeading({ team, goTo }: { team: TeamPage | PublicTeamPage; goTo: (p
   const line = { color: t.mutedStrong, marginTop: 4, lineHeight: 20 };
   return (
     <>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{team.name}</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{team.name}</Text>
       <Text style={line}>
         {SPORTS[team.sport].name}
         {whereItPlays(team) ? ` · ${whereItPlays(team)}` : ''}
@@ -336,12 +336,12 @@ export function TeamScreen({
                     <Text style={{ color: t.heading, fontWeight: '700' }}>{fullName(m.player)}</Text>
                   )}
                   {m.contacts?.map((c, i) => (
-                    <Text key={i} selectable style={{ color: t.mutedStrong, fontSize: 13 }}>
+                    <Text key={i} selectable style={{ color: t.mutedStrong, fontSize: font.sm }}>
                       {c.name}
                       {reach(c) ? ` · ${reach(c)}` : ''}
                     </Text>
                   ))}
-                  {m.contacts?.length === 0 && <Text style={{ color: t.muted, fontSize: 13 }}>No family contact yet.</Text>}
+                  {m.contacts?.length === 0 && <Text style={{ color: t.muted, fontSize: font.sm }}>No family contact yet.</Text>}
                 </View>
                 {m.canRemove && (
                   <Button label={team.youManage ? 'Take off' : 'Leave team'} kind="secondary" onPress={() => takeOff(m)} busy={busy === `off-${m.id}`} />
@@ -458,7 +458,7 @@ export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string
       accessibilityRole="link"
       style={{ paddingVertical: 12, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid, gap: 2 }}
     >
-      <Text style={{ color: t.accent, fontWeight: '700', fontSize: 16 }}>{team.name}</Text>
+      <Text style={{ color: t.accent, fontWeight: '700', fontSize: font.md }}>{team.name}</Text>
       {/* The sport only matters to people trying out more than one. */}
       {(multiSport || !!whereItPlays(team)) && (
         <Text style={{ color: t.mutedStrong }}>
@@ -478,7 +478,7 @@ export function TeamsScreen({ user, goTo }: { user: ApiUser; goTo: (path: string
 
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Teams</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Teams</Text>
       <OrganizationsYouRun user={user} goTo={goTo} />
       <LeaguesYouRun user={user} goTo={goTo} />
       {hasRole(user, 'coach') && <MessageFamilies />}

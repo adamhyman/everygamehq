@@ -3,7 +3,7 @@ import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { formatDate } from '../dates';
 import { type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   ageOn,
   api,
@@ -289,7 +289,7 @@ function ParentInvites({ youth, titleStyle }: { youth: ApiUser; titleStyle: obje
     );
 
   const body = { color: t.mutedStrong, marginBottom: 10, lineHeight: 20 };
-  const quote = { backgroundColor: t.surface, color: t.text, padding: 12, borderRadius: 8, marginBottom: 10, lineHeight: 20 };
+  const quote = { backgroundColor: t.surface, color: t.text, padding: 12, borderRadius: radius.md, marginBottom: 10, lineHeight: 20 };
   // A youth who runs their own account asks a parent or guardian to link from it instead.
   const canAdd = !youth.claimed;
   if (!canAdd && invites?.length === 0) return null;
@@ -301,7 +301,7 @@ function ParentInvites({ youth, titleStyle }: { youth: ApiUser; titleStyle: obje
         style={{
           borderWidth: 1,
           borderColor: t.border,
-          borderRadius: 10,
+          borderRadius: radius.md,
           padding: 14,
           marginBottom: 10,
           backgroundColor: t.background,
@@ -367,7 +367,7 @@ function ParentInvites({ youth, titleStyle }: { youth: ApiUser; titleStyle: obje
                 <Text selectable style={{ color: t.text, lineHeight: 20 }}>
                   {inviteText(invite)}
                 </Text>
-                <Text style={{ color: t.muted, fontSize: 13, lineHeight: 18, marginBottom: 6 }}>
+                <Text style={{ color: t.muted, fontSize: font.sm, lineHeight: 18, marginBottom: 6 }}>
                   Invited by {fullName(invite.invitedBy)} on {formatDate(invite.sentAt)} ·{' '}
                   {invite.expired ? 'Expired' : `Expires ${formatDate(invite.expiresAt)}`}
                 </Text>
@@ -465,9 +465,9 @@ export function ManageYouth({
 
   const closed = async () => onChanged((await api.load()).changes);
 
-  const sectionTitle = { fontSize: 16, fontWeight: '700' as const, color: t.heading, marginTop: 20, marginBottom: 6 };
+  const sectionTitle = { fontSize: font.md, fontWeight: '700' as const, color: t.heading, marginTop: 20, marginBottom: 6 };
   const body = { color: t.mutedStrong, marginBottom: 10, lineHeight: 20 };
-  const quote = { backgroundColor: t.background, color: t.text, padding: 12, borderRadius: 8, marginBottom: 10, lineHeight: 20 };
+  const quote = { backgroundColor: t.background, color: t.text, padding: 12, borderRadius: radius.md, marginBottom: 10, lineHeight: 20 };
 
   return (
     <View style={{ maxWidth: 720, width: '100%', gap: 16 }}>

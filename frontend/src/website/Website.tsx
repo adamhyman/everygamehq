@@ -5,7 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Logo } from '../components/Logo';
-import { DARK_THEME, LIGHT_THEME, ThemeContext } from '../theme';
+import { DARK_THEME, LIGHT_THEME, ThemeContext, WEB_FONT, font } from '../theme';
 import { api, restoreSession, saveToken, whenSignedOut, type ApiUser } from './api';
 import { HELP_PATH, helpTitle } from './HelpScreen';
 import { type Section } from './HomeScreen';
@@ -17,6 +17,19 @@ import { GoToContext, routeFromPath, SECTION_PATHS, SECTION_TITLES } from './rou
 import { hasSchedule } from './ScheduleScreen';
 import { TestAccountBar } from './TestAccounts';
 import { Button } from './ui';
+
+// The website's typeface, Inter, served with the website (public/fonts), for all its text. Until it
+// loads, or if it can't, text shows in the system font.
+if (typeof document !== 'undefined' && !document.getElementById('web-font')) {
+  const style = document.createElement('style');
+  style.id = 'web-font';
+  style.textContent = `
+    @font-face { font-family: 'Inter'; src: url('/fonts/inter.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+    body, body * { font-family: ${WEB_FONT} !important; }
+    body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  `;
+  document.head.appendChild(style);
+}
 
 // The address in the browser, with what comes after the path.
 const currentAddress = () => window.location.pathname + window.location.search;
@@ -188,7 +201,7 @@ export default function Website() {
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
               >
                 <Logo height={44} />
-                <Text style={{ fontSize: 20, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
+                <Text style={{ fontSize: font.xl, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
               </Pressable>
               {user && route.page !== 'invite' && route.page !== 'loginLink' && (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 8 }}>

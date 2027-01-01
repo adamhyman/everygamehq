@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View, useWindowDimensions } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, ApiError, fullName, hasRole, yourLinkText, type ApiLink, type ApiUser, type SyncData } from './api';
 import { canChooseAppIcon } from './AppIconScreen';
 import { ManageYouth, YouthForm } from './ManageYouth';
@@ -109,7 +109,7 @@ export function AccountScreen({
 
   const list = (
     <View style={{ gap: 8 }}>
-      <Text style={{ fontSize: 13, fontWeight: '700', color: t.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+      <Text style={{ fontSize: font.sm, fontWeight: '700', color: t.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>
         Accounts
       </Text>
       {entries.map((e) => {
@@ -122,14 +122,14 @@ export function AccountScreen({
             accessibilityState={{ selected: on }}
             style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
               padding: 12,
-              borderRadius: 10,
-              backgroundColor: on ? '#1971c2' : hovered ? t.chip : t.surface,
+              borderRadius: radius.md,
+              backgroundColor: on ? t.primary : hovered ? t.chip : t.surface,
               borderWidth: 1,
-              borderColor: on ? '#1971c2' : t.grid,
+              borderColor: on ? t.primary : t.grid,
             })}
           >
-            <Text style={{ fontSize: 16, fontWeight: '600', color: on ? '#fff' : t.heading }}>{fullName(e.user)}</Text>
-            <Text style={{ fontSize: 13, color: on ? '#d0ebff' : t.muted, marginTop: 2 }}>
+            <Text style={{ fontSize: font.md, fontWeight: '600', color: on ? '#fff' : t.heading }}>{fullName(e.user)}</Text>
+            <Text style={{ fontSize: font.sm, color: on ? '#d0ebff' : t.muted, marginTop: 2 }}>
               {e.label}
             </Text>
           </Pressable>
@@ -185,7 +185,7 @@ export function AccountScreen({
             <Text style={{ color: t.accent }}>‹ All accounts</Text>
           </Pressable>
         )}
-        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{fullName(current.user)}</Text>
+        <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{fullName(current.user)}</Text>
         <Choice options={tabs} value={shown} onChange={setTab} />
         {me && <YourAccount user={user} tab={shown} onUserChanged={onUserChanged} onLogOut={onLogOut} />}
         {current.link && (

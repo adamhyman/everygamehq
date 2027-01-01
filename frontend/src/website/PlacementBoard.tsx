@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, ApiError, fullName, TEAM_ROLES, teamRoleLabel, type Board, type BoardPlayer, type TeamRole } from './api';
 import { Button, Choice, confirm, Field, Message } from './ui';
 
@@ -110,7 +110,7 @@ export function PlacementBoard({
         accessibilityState={{ selected: on }}
         style={{
           padding: 8,
-          borderRadius: 8,
+          borderRadius: radius.md,
           borderWidth: 2,
           borderColor: on ? t.accent : t.grid,
           backgroundColor: t.background,
@@ -119,14 +119,14 @@ export function PlacementBoard({
         }}
       >
         <Text style={{ color: t.heading, fontWeight: '700' }}>{fullName(p.player)}</Text>
-        {details.length > 0 && <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{details.join(' · ')}</Text>}
+        {details.length > 0 && <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>{details.join(' · ')}</Text>}
         {!!p.notes && (
-          <Text style={{ color: '#5c3c00', backgroundColor: '#fff3bf', borderRadius: 6, padding: 4, fontSize: 13 }}>
+          <Text style={{ color: t.warningInk, backgroundColor: t.warningBg, borderRadius: radius.sm, padding: 4, fontSize: font.sm }}>
             <Text style={{ fontWeight: '700' }}>Requests: </Text>
             {p.notes}
           </Text>
         )}
-        {changing && <Text style={{ color: '#1971c2', fontSize: 12, fontWeight: '700' }}>{changing}</Text>}
+        {changing && <Text style={{ color: t.primary, fontSize: font.xs, fontWeight: '700' }}>{changing}</Text>}
       </Pressable>
     );
   };
@@ -136,7 +136,7 @@ export function PlacementBoard({
     const pickedPlayer = board.players.find((p) => p.id === picked);
     const team = board.teams.find((x) => x.id === teamId);
     return (
-      <View key={teamId ?? 'unplaced'} style={{ flexGrow: 1, flexBasis: 220, maxWidth: 360, borderWidth: 1, borderColor: t.grid, borderRadius: 10, padding: 10, gap: 8 }}>
+      <View key={teamId ?? 'unplaced'} style={{ flexGrow: 1, flexBasis: 220, maxWidth: 360, borderWidth: 1, borderColor: t.grid, borderRadius: radius.md, padding: 10, gap: 8 }}>
         {renaming && renaming.id === teamId ? (
           <View>
             <Field label="Team name" value={renaming.name} onChangeText={(name) => setRenaming({ id: teamId, name })} maxLength={60} />
@@ -152,7 +152,7 @@ export function PlacementBoard({
             </View>
           </View>
         ) : (
-          <Text style={{ color: t.heading, fontWeight: '800', fontSize: 16 }}>
+          <Text style={{ color: t.heading, fontWeight: '800', fontSize: font.md }}>
             {team ? team.name : 'Not on a team'} <Text style={{ color: t.muted, fontWeight: '400' }}>({players.length})</Text>
           </Text>
         )}
@@ -161,15 +161,15 @@ export function PlacementBoard({
           <Button label={`Move ${pickedPlayer.player.firstName || 'here'} here`} onPress={() => moveTo(teamId)} />
         )}
         {players.map(card)}
-        {players.length === 0 && <Text style={{ color: t.muted, fontSize: 13 }}>{team ? 'No players yet.' : 'Everyone is on a team.'}</Text>}
+        {players.length === 0 && <Text style={{ color: t.muted, fontSize: font.sm }}>{team ? 'No players yet.' : 'Everyone is on a team.'}</Text>}
       </View>
     );
   };
 
   return (
-    <View style={{ marginTop: 12, padding: 12, borderRadius: 10, backgroundColor: t.chip, gap: 12 }}>
+    <View style={{ marginTop: 12, padding: 12, borderRadius: radius.md, backgroundColor: t.chip, gap: 12 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Text style={{ fontSize: 18, fontWeight: '800', color: t.heading }}>{board.division.name} teams</Text>
+        <Text style={{ fontSize: font.lg, fontWeight: '800', color: t.heading }}>{board.division.name} teams</Text>
         <View style={{ flexDirection: 'row', gap: 8 }}>
           <Button
             label={everAnnounced ? `Announce changes${board.changes ? ` (${board.changes})` : ''}` : 'Announce teams'}
@@ -201,18 +201,18 @@ export function PlacementBoard({
           column(
             team.id,
             <View style={{ gap: 4 }}>
-              {!team.announced && <Text style={{ color: '#8a5a00', fontSize: 12, fontWeight: '700' }}>Not announced yet</Text>}
+              {!team.announced && <Text style={{ color: t.warning, fontSize: font.xs, fontWeight: '700' }}>Not announced yet</Text>}
               {team.staff.map((s) => (
                 <View key={s.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <Text style={{ flex: 1, color: t.text, fontSize: 13 }}>
+                  <Text style={{ flex: 1, color: t.text, fontSize: font.sm }}>
                     {teamRoleLabel(s.role)}: {fullName(s.user)}
                   </Text>
                   <Pressable onPress={() => run(`unstaff-${s.id}`, () => api.removeTeamStaff(s.id))} accessibilityRole="button" accessibilityLabel={`Remove ${fullName(s.user)}`}>
-                    <Text style={{ color: t.muted, fontSize: 13 }}>Remove</Text>
+                    <Text style={{ color: t.muted, fontSize: font.sm }}>Remove</Text>
                   </Pressable>
                 </View>
               ))}
-              {team.staff.length === 0 && <Text style={{ color: t.muted, fontSize: 13 }}>No coach yet.</Text>}
+              {team.staff.length === 0 && <Text style={{ color: t.muted, fontSize: font.sm }}>No coach yet.</Text>}
               {addingStaff === team.id ? (
                 <View>
                   <Field label="Email or username" value={identifier} onChangeText={setIdentifier} autoCapitalize="none" />

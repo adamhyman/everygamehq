@@ -1,7 +1,7 @@
 import { View, useWindowDimensions } from 'react-native';
 import Svg, { G, Rect, Circle, Line, Text as SvgText } from 'react-native-svg';
 
-import { useTheme } from '../theme';
+import { radius, useTheme } from '../theme';
 import { PRACTICE_SPOTS, sideAt, practiceShotId } from '../practice';
 import { COURT_W, COURT_H, HALF_COURT, RIM_X, type Rotation, ROTATION_TRANSFORMS, fy, rotatePoint } from './geometry';
 import { type CourtColors } from './colors';
@@ -39,7 +39,7 @@ export function PracticeCourt({
   const h = sideways ? (w * COURT_W) / HALF_COURT : (w * HALF_COURT) / COURT_W;
   const sw = 0.3;
   return (
-    <View style={{ width: w, height: h, alignSelf: 'center', borderRadius: 8, overflow: 'hidden' }}>
+    <View style={{ width: w, height: h, alignSelf: 'center', borderRadius: radius.md, overflow: 'hidden' }}>
       <Svg width="100%" height="100%" viewBox={NEAR_HALF_VIEWBOX[rotation]}>
         <G transform={ROTATION_TRANSFORMS[rotation]}>
           <Rect x={0} y={0} width={COURT_W} height={COURT_H} fill={colors.court} />

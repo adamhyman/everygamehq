@@ -6,7 +6,7 @@ import { ActivityIndicator, Image, Platform, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, ApiError, fullName, hasBeta, mediaUrl, type ApiUser, type Media, type PageRole, type ReportReason, type Taggable } from './api';
 import { ReportForm } from './ReportForm';
 import { Button, Card, Checkbox, Choice, confirm, Field, Message } from './ui';
@@ -21,16 +21,16 @@ export function MediaView({ media, height = 260 }: { media: Pick<Media, 'kind' |
   const { t } = useTheme();
   if (!media.fileUrl) {
     return (
-      <View style={{ height: 80, borderRadius: 8, backgroundColor: t.chip, alignItems: 'center', justifyContent: 'center', padding: 12 }}>
+      <View style={{ height: 80, borderRadius: radius.md, backgroundColor: t.chip, alignItems: 'center', justifyContent: 'center', padding: 12 }}>
         <Text style={{ color: t.muted, textAlign: 'center' }}>Hidden while a report is reviewed.</Text>
       </View>
     );
   }
   const src = mediaUrl(media.fileUrl);
   if (media.kind === 'video' && Platform.OS === 'web') {
-    return createElement('video', { src, controls: true, preload: 'metadata', style: { width: '100%', maxHeight: height, borderRadius: 8, background: '#000' } });
+    return createElement('video', { src, controls: true, preload: 'metadata', style: { width: '100%', maxHeight: height, borderRadius: radius.md, background: '#000' } });
   }
-  return <Image source={{ uri: src }} resizeMode="contain" style={{ width: '100%', height, borderRadius: 8, backgroundColor: t.chip }} />;
+  return <Image source={{ uri: src }} resizeMode="contain" style={{ width: '100%', height, borderRadius: radius.md, backgroundColor: t.chip }} />;
 }
 
 // For someone who is both a player and a coach, which one they were tagged as matters, so it's shown.
@@ -160,7 +160,7 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
 
   return (
     <View style={{ maxWidth: 960, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Photos</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Photos</Text>
       <Message text={error} />
       <Message text={note} kind="success" />
 
@@ -168,9 +168,9 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
         {picked ? (
           <>
             {picked.kind === 'photo' ? (
-              <Image source={{ uri: picked.asset.uri }} resizeMode="contain" style={{ width: '100%', height: 220, borderRadius: 8, backgroundColor: t.chip }} />
+              <Image source={{ uri: picked.asset.uri }} resizeMode="contain" style={{ width: '100%', height: 220, borderRadius: radius.md, backgroundColor: t.chip }} />
             ) : Platform.OS === 'web' ? (
-              createElement('video', { src: picked.asset.uri, controls: true, style: { width: '100%', maxHeight: 220, borderRadius: 8, background: '#000' } })
+              createElement('video', { src: picked.asset.uri, controls: true, style: { width: '100%', maxHeight: 220, borderRadius: radius.md, background: '#000' } })
             ) : (
               <Text style={body}>Video chosen: {picked.asset.fileName ?? 'video'}</Text>
             )}
@@ -239,8 +239,8 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
                     <Message text="Waiting for your parent or guardian to approve this before it shows on your profile." kind="info" />
                   )}
                   {!!m.caption && <Text style={{ color: t.text }}>{m.caption}</Text>}
-                  {multiSport && <Text style={{ color: t.muted, fontSize: 13 }}>{SPORTS[m.sport].name}</Text>}
-                  {!!m.tags?.length && <Text style={{ color: t.muted, fontSize: 13 }}>Tagged: {tagLine(m)}</Text>}
+                  {multiSport && <Text style={{ color: t.muted, fontSize: font.sm }}>{SPORTS[m.sport].name}</Text>}
+                  {!!m.tags?.length && <Text style={{ color: t.muted, fontSize: font.sm }}>Tagged: {tagLine(m)}</Text>}
                   {tagging === m.id && (
                     <View style={{ borderTopWidth: 1, borderTopColor: t.grid, paddingTop: 6 }}>
                       {inSport(m.sport)
@@ -288,7 +288,7 @@ export function PhotosScreen({ user }: { user: ApiUser }) {
                 <View key={m.id} style={tile}>
                   <MediaView media={m} />
                   {!!m.caption && <Text style={{ color: t.text }}>{m.caption}</Text>}
-                  <Text style={{ color: t.muted, fontSize: 13 }}>
+                  <Text style={{ color: t.muted, fontSize: font.sm }}>
                     From {fullName(m.uploadedBy)}
                     {m.tags?.length ? ` · ${tagLine(m)}` : ''}
                   </Text>

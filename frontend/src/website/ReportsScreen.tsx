@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -34,7 +34,7 @@ function Person({ person }: { person: StaffPerson | null }) {
   return (
     <Text style={{ color: t.text }}>
       <NameLink person={person} />
-      {!person.active && <Text style={{ color: '#c92a2a' }}> (turned off)</Text>}
+      {!person.active && <Text style={{ color: t.danger }}> (turned off)</Text>}
     </Text>
   );
 }
@@ -48,7 +48,7 @@ function Reports({ reports }: { reports: StaffReport[] }) {
         <Text key={r.id} style={{ color: t.text }}>
           <Person person={r.reportedBy} /> reported it {when(r.createdAt)}
           {r.reasonLabel ? (
-            <Text style={{ fontWeight: '700', color: r.reason === 'safety' ? '#c92a2a' : t.text }}> · {r.reasonLabel}</Text>
+            <Text style={{ fontWeight: '700', color: r.reason === 'safety' ? t.danger : t.text }}> · {r.reasonLabel}</Text>
           ) : null}
           {r.details ? `: "${r.details}"` : ''}
         </Text>
@@ -190,12 +190,12 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
                 {m.hidden && ' · hidden from everyone'}
                 {m.removed && ' · removed'}
               </Text>
-              <Text selectable style={{ color: t.text, fontSize: 16, backgroundColor: t.chip, padding: 12, borderRadius: 8 }}>
+              <Text selectable style={{ color: t.text, fontSize: font.md, backgroundColor: t.chip, padding: 12, borderRadius: radius.md }}>
                 {m.isPoll ? `Poll: ${m.text}` : m.text}
               </Text>
               <Reports reports={m.reports} />
               {context[m.id] ? (
-                <View style={{ gap: 4, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: t.grid }}>
+                <View style={{ gap: 4, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: t.grid }}>
                   {context[m.id].map((c) => (
                     <Text key={c.id} style={{ color: t.text, fontWeight: c.id === m.id ? '700' : '400' }}>
                       <Text style={{ color: t.mutedStrong }}>
@@ -230,12 +230,12 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
       : page.people.map((p) => (
           <Card key={p.id}>
             <View style={{ gap: 10 }}>
-              <Text style={{ color: t.text, fontSize: 16 }}>
+              <Text style={{ color: t.text, fontSize: font.md }}>
                 <Person person={p.person} />, reported from a conversation between the two of them
               </Text>
               <Reports reports={[p.report]} />
               <Text style={{ color: t.mutedStrong, fontWeight: '600' }}>Their messages there</Text>
-              <View style={{ gap: 4, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: t.grid }}>
+              <View style={{ gap: 4, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: t.grid }}>
                 {p.messages.length ? (
                   p.messages.map((c) => (
                     <Text key={c.id} style={{ color: t.text }}>
@@ -271,7 +271,7 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
           <View key={b.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
             <View style={{ flex: 1 }}>
               <Person person={b.person} />
-              <Text style={{ color: t.muted, fontSize: 13 }}>
+              <Text style={{ color: t.muted, fontSize: font.sm }}>
                 Stopped {when(b.createdAt)}
                 {b.staff ? ` by ${fullName(b.staff)}` : ''}
               </Text>
@@ -297,7 +297,7 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
                 </>
               )}
             </Text>
-            <Text style={{ color: t.muted, fontSize: 13 }}>{when(a.createdAt)}</Text>
+            <Text style={{ color: t.muted, fontSize: font.sm }}>{when(a.createdAt)}</Text>
           </View>
         ))}
       </Card>
@@ -305,7 +305,7 @@ export function ReportsScreen({ user, goTo }: { user: ApiUser; goTo: (path: stri
 
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Reports</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Reports</Text>
       <Choice
         options={[
           { key: 'photos' as const, label: counted('Photos and videos', page?.photos.length ?? 0) },

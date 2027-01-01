@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import { activeSports, agesLabel, api, money, priceLabel, ApiError, fullName, mediumDate, organizationPath, repeatLabel, type ApiUser, type CoachLocation, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
 import { EventForm, EventSignups, longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
@@ -157,7 +157,7 @@ export function EventScreen({
       ) : (
         <Card>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{event.title}</Text>
+            <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{event.title}</Text>
             <StatusBadge event={event} />
           </View>
           <Text style={line}>
@@ -284,15 +284,15 @@ export function EventScreen({
                 style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid }}
               >
                 <View style={{ flex: 1, minWidth: 160 }}>
-                  <Text style={{ fontSize: 16, fontWeight: '600', color: t.heading }}>
+                  <Text style={{ fontSize: font.md, fontWeight: '600', color: t.heading }}>
                     {p.name}
                     {p.isYou && <Text style={{ color: t.muted, fontWeight: '400' }}> (you)</Text>}
                   </Text>
                   {p.signupId !== null ? (
-                    <Text style={{ color: '#2b8a3e', marginTop: 2 }}>
+                    <Text style={{ color: t.success, marginTop: 2 }}>
                       Signed up
                       {!!event.price && (
-                        <Text style={{ color: p.paid ? '#2b8a3e' : '#8a5a00' }}> · {p.paid ? 'Paid' : 'Not paid yet'}</Text>
+                        <Text style={{ color: p.paid ? t.success : t.warning }}> · {p.paid ? 'Paid' : 'Not paid yet'}</Text>
                       )}
                     </Text>
                   ) : p.asked ? (

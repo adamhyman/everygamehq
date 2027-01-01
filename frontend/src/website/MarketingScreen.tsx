@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { formatDate } from '../dates';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -117,7 +117,7 @@ function Preview({ audience, subject, text, adultText }: { audience: Audience; s
   const person = everyone[index % everyone.length];
   const values = { ...audience.fill, ...person.fill };
   return (
-    <View style={{ borderWidth: 1, borderColor: t.grid, borderRadius: 10, padding: 14, marginBottom: 12, gap: 6 }}>
+    <View style={{ borderWidth: 1, borderColor: t.grid, borderRadius: radius.md, padding: 14, marginBottom: 12, gap: 6 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
         <Text style={{ color: t.muted, fontWeight: '600' }}>
           What {person.name} gets{person.adult ? ' (an adult player)' : ''}
@@ -279,7 +279,7 @@ function Builder({
       <Message text={error} />
       <Message kind="success" text={note} />
 
-      <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 8 }}>What it is</Text>
+      <Text style={{ fontSize: font.md, fontWeight: '700', color: t.heading, marginBottom: 8 }}>What it is</Text>
       <Choice
         options={[
           { key: 'news', label: 'News' },
@@ -310,7 +310,7 @@ function Builder({
           </>
         ))}
 
-      <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 8, marginTop: 4 }}>Who it's for</Text>
+      <Text style={{ fontSize: font.md, fontWeight: '700', color: t.heading, marginBottom: 8, marginTop: 4 }}>Who it's for</Text>
       <Choice
         options={[
           { key: 'all', label: 'All players' },
@@ -330,7 +330,7 @@ function Builder({
       {builder.past.length > 0 && (
         <View style={{ marginTop: 8, marginBottom: 8 }}>
           <Text style={{ color: t.mutedStrong, fontWeight: '600', marginBottom: 2 }}>Came to</Text>
-          <Text style={{ color: t.muted, fontSize: 13, marginBottom: 4 }}>
+          <Text style={{ color: t.muted, fontSize: font.sm, marginBottom: 4 }}>
             Choose events to send it only to players who came to any of them. None chosen is everyone {from} coached.
           </Text>
           {past.map((e) => (
@@ -353,7 +353,7 @@ function Builder({
 
       {builder.canMessage && (
         <>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 8, marginTop: 4 }}>Send as</Text>
+          <Text style={{ fontSize: font.md, fontWeight: '700', color: t.heading, marginBottom: 8, marginTop: 4 }}>Send as</Text>
           <Choice
             options={[
               { key: 'message', label: 'Message in EveryGameHQ' },
@@ -372,7 +372,7 @@ function Builder({
         </>
       )}
 
-      <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 8, marginTop: 4 }}>Message</Text>
+      <Text style={{ fontSize: font.md, fontWeight: '700', color: t.heading, marginBottom: 8, marginTop: 4 }}>Message</Text>
       {!invitingTo && !asMessage && (
         <Field label="Subject" value={subject} onChangeText={setSubject} maxLength={120} placeholder="Summer camp sign-ups are open" />
       )}
@@ -419,7 +419,7 @@ function Builder({
             onPress={() => insert(f.key)}
             accessibilityRole="button"
             accessibilityHint={f.about}
-            style={{ borderWidth: 1, borderColor: t.border, borderRadius: 16, paddingHorizontal: 10, paddingVertical: 5 }}
+            style={{ borderWidth: 1, borderColor: t.border, borderRadius: radius.xl, paddingHorizontal: 10, paddingVertical: 5 }}
           >
             <Text style={{ color: t.text }}>
               {`{${f.key}}`}
@@ -549,7 +549,7 @@ export function MarketingScreen({
 
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Marketing</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Marketing</Text>
       <Text style={{ color: t.mutedStrong, lineHeight: 20, marginTop: -8 }}>
         Send news and event invites to the families of players {organization ? `${organization.name} has` : "you've"} coached in
         the last year, on a team or at an event. They get it on Notifications and by email, with their names filled in, and can

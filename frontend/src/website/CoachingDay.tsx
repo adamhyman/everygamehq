@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import { api, eventPath, fullName, mediumDate, spotsLabel, teamEventName, teamEventPath, type CoachingDay as Day, type RsvpAnswer } from './api';
 import { addDays, longDate, timeLabel, timeRange, todayIso } from './CoachScheduleScreen';
 import { zoneNote } from './timezones';
@@ -37,7 +37,7 @@ export function CoachingDay({ goTo }: { goTo: (path: string) => void }) {
 
   const title = (text: string, path: string) => (
     <Pressable onPress={() => goTo(path)} accessibilityRole="link">
-      <Text style={{ fontSize: 16, fontWeight: '700', color: t.accent }}>{text}</Text>
+      <Text style={{ fontSize: font.md, fontWeight: '700', color: t.accent }}>{text}</Text>
     </Pressable>
   );
   const names = (people: { firstName: string; lastName: string }[]) => people.map(fullName).join(', ');
@@ -92,7 +92,7 @@ export function CoachingDay({ goTo }: { goTo: (path: string) => void }) {
                 .join(' · ') || 'No players on the team yet'}
             </Text>
             {waiting.length > 0 && (
-              <Text style={{ color: '#c92a2a' }}>
+              <Text style={{ color: t.danger }}>
                 <Text style={{ fontWeight: '700' }}>No answer yet:</Text> {names(waiting)}
               </Text>
             )}

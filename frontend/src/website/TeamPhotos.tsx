@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, ApiError, fullName, type TeamMediaPage, type TeamMediaPost } from './api';
 import { MediaView } from './PhotosScreen';
 import { Button, Card, confirm, Field, Message } from './ui';
@@ -80,7 +80,7 @@ export function TeamPhotos({ teamId, teamName }: { teamId: number; teamName: str
     <View key={post.id} style={tile}>
       <MediaView media={post.media} />
       {!!post.media.caption && <Text style={{ color: t.text }}>{post.media.caption}</Text>}
-      <Text style={{ color: t.muted, fontSize: 13 }}>From {fullName(post.postedBy)}</Text>
+      <Text style={{ color: t.muted, fontSize: font.sm }}>From {fullName(post.postedBy)}</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {post.status === 'pending' && page.youApprove && (
           <>
@@ -107,7 +107,7 @@ export function TeamPhotos({ teamId, teamName }: { teamId: number; teamName: str
             {picked.type === 'video' ? (
               <Text style={{ color: t.mutedStrong, marginBottom: 8 }}>Video chosen: {picked.fileName ?? 'video'}</Text>
             ) : (
-              <Image source={{ uri: picked.uri }} resizeMode="contain" style={{ width: '100%', height: 220, borderRadius: 8, backgroundColor: t.chip, marginBottom: 8 }} />
+              <Image source={{ uri: picked.uri }} resizeMode="contain" style={{ width: '100%', height: 220, borderRadius: radius.md, backgroundColor: t.chip, marginBottom: 8 }} />
             )}
             <Field label="Caption (optional)" value={caption} onChangeText={setCaption} maxLength={500} placeholder="Win against the Hawks" />
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -121,13 +121,13 @@ export function TeamPhotos({ teamId, teamName }: { teamId: number; teamName: str
             <View style={{ flexDirection: 'row' }}>
               <Button label="Add a photo or video" onPress={choose} />
             </View>
-            {!page.youApprove && <Text style={{ color: t.muted, fontSize: 13 }}>A coach approves it before the team sees it.</Text>}
+            {!page.youApprove && <Text style={{ color: t.muted, fontSize: font.sm }}>A coach approves it before the team sees it.</Text>}
           </View>
         ))}
 
       {waiting.length > 0 && (
         <View style={{ marginBottom: 16, gap: 8 }}>
-          <Text style={{ color: '#8a5a00', fontWeight: '700' }}>
+          <Text style={{ color: t.warning, fontWeight: '700' }}>
             {page.youApprove ? `Waiting for your approval (${waiting.length})` : 'Waiting for a coach to approve'}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>{waiting.map(item)}</View>

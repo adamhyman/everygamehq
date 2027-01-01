@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import { useCalendarColors, type EventColorKey } from './calendarColors';
 import {
   addDays,
@@ -61,11 +61,11 @@ export function EventDetails({ event }: { event: MyEvent }) {
   return (
     <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 2, opacity: event.canceled ? 0.6 : 1 }}>
       <Text
-        style={{ fontSize: 16, fontWeight: '700', color: t.heading, textDecorationLine: event.canceled ? 'line-through' : 'none' }}
+        style={{ fontSize: font.md, fontWeight: '700', color: t.heading, textDecorationLine: event.canceled ? 'line-through' : 'none' }}
       >
         {event.title}
       </Text>
-      {event.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled by the coach</Text>}
+      {event.canceled && <Text style={{ color: t.danger, fontWeight: '700' }}>Canceled by the coach</Text>}
       <Text style={{ color: t.text }}>
         {longDate(event.date)} · {timeRange(event.date, event.start, event.end, ' to ')}
         {zoneNote(event.timezone)}
@@ -100,11 +100,11 @@ export function TeamEventDetails({ event, goTo }: { event: MyTeamEvent; goTo?: (
   return (
     <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 2, opacity: event.canceled ? 0.6 : 1 }}>
       <Text
-        style={{ fontSize: 16, fontWeight: '700', color: t.heading, textDecorationLine: event.canceled ? 'line-through' : 'none' }}
+        style={{ fontSize: font.md, fontWeight: '700', color: t.heading, textDecorationLine: event.canceled ? 'line-through' : 'none' }}
       >
         {event.team.name}: {teamEventName(event)}
       </Text>
-      {event.canceled && <Text style={{ color: '#c92a2a', fontWeight: '700' }}>Canceled</Text>}
+      {event.canceled && <Text style={{ color: t.danger, fontWeight: '700' }}>Canceled</Text>}
       <Text style={{ color: t.text }}>
         {longDate(event.date)} · {timeRange(event.date, event.start, event.end, ' to ')}
         {zoneNote(event.timezone)}
@@ -165,7 +165,7 @@ export function RunEventDetails({
     <View style={{ paddingVertical: 12, borderTopWidth: 1, borderTopColor: t.grid, gap: 2 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
         <Pressable onPress={() => openPage(eventPath(event), goTo)} accessibilityRole="link">
-          <Text style={{ fontSize: 16, fontWeight: '700', color: t.accent }}>{event.title}</Text>
+          <Text style={{ fontSize: font.md, fontWeight: '700', color: t.accent }}>{event.title}</Text>
         </Pressable>
         <StatusBadge event={event} />
       </View>
@@ -330,19 +330,19 @@ function UpcomingList({
                 >
                   {item.label}
                 </Text>
-                <Text numberOfLines={1} style={{ color: t.muted, fontSize: 13 }}>
+                <Text numberOfLines={1} style={{ color: t.muted, fontSize: font.sm }}>
                   {shortDate(item.date)} · {timeLabel(item.start)}
                   {zoneNote(item.timezone, zone)}
                   {item.who ? ` · ${item.who}` : ''}
                   {item.canceled ? ' · Canceled' : ''}
                 </Text>
                 {!!item.place && (
-                  <Text numberOfLines={1} style={{ color: t.muted, fontSize: 13 }}>
+                  <Text numberOfLines={1} style={{ color: t.muted, fontSize: font.sm }}>
                     {item.place}
                   </Text>
                 )}
               </View>
-              <Text style={{ color: t.muted, fontSize: 16 }}>{isOpen ? '▾' : '▸'}</Text>
+              <Text style={{ color: t.muted, fontSize: font.md }}>{isOpen ? '▾' : '▸'}</Text>
             </Pressable>
             {isOpen && <View style={{ paddingLeft: 20 }}>{item.details}</View>}
           </View>

@@ -7,7 +7,7 @@ import { startOfDay } from '../dates';
 import { DRILLS } from '../drills';
 import { practiceLine } from '../practice';
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import {
   api,
   eventPath,
@@ -165,7 +165,7 @@ export function PlayerCards({ user, goTo }: { user: ApiUser; goTo: (path: string
           }}
         >
           <View style={{ flexBasis: 130, gap: 2 }}>
-            <Text style={{ fontWeight: '700', fontSize: 16, color: t.heading }}>{p.name}</Text>
+            <Text style={{ fontWeight: '700', fontSize: font.md, color: t.heading }}>{p.name}</Text>
             <Pressable onPress={() => practice(p.id)} accessibilityRole="link">
               <Text style={{ color: t.accent }}>Practice</Text>
             </Pressable>
@@ -319,7 +319,7 @@ function ShootingTrend({ shots, compact }: { shots: Shots; compact?: boolean }) 
                     borderRadius: compact ? 2 : 3,
                   }}
                 />
-                {!compact && <Text style={{ fontSize: 11, color: t.muted }}>{w ? `${percent(w.made, w.attempts)}%` : '–'}</Text>}
+                {!compact && <Text style={{ fontSize: font.tiny, color: t.muted }}>{w ? `${percent(w.made, w.attempts)}%` : '–'}</Text>}
               </View>
             ))}
           </View>

@@ -2,7 +2,7 @@
 import { type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 
 // The registered SMS brand. Carriers check that it matches the brand registration.
 export const APP_NAME = 'EveryGameHQ';
@@ -21,7 +21,7 @@ export const LEGAL_PATHS: Record<LegalPage, string> = { privacy: '/privacy', ter
 function H2({ children }: { children: ReactNode }) {
   const { t } = useTheme();
   return (
-    <Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '700', color: t.heading, marginTop: 24, marginBottom: 8 }}>
+    <Text accessibilityRole="header" style={{ fontSize: font.xl, fontWeight: '700', color: t.heading, marginTop: 24, marginBottom: 8 }}>
       {children}
     </Text>
   );
@@ -29,15 +29,15 @@ function H2({ children }: { children: ReactNode }) {
 
 function P({ children }: { children: ReactNode }) {
   const { t } = useTheme();
-  return <Text style={{ fontSize: 16, lineHeight: 25, color: t.text, marginBottom: 12 }}>{children}</Text>;
+  return <Text style={{ fontSize: font.md, lineHeight: 25, color: t.text, marginBottom: 12 }}>{children}</Text>;
 }
 
 function Li({ children }: { children: ReactNode }) {
   const { t } = useTheme();
   return (
     <View style={{ flexDirection: 'row', marginBottom: 8, paddingLeft: 4 }}>
-      <Text style={{ fontSize: 16, lineHeight: 25, color: t.text, width: 20 }}>•</Text>
-      <Text style={{ fontSize: 16, lineHeight: 25, color: t.text, flex: 1 }}>{children}</Text>
+      <Text style={{ fontSize: font.md, lineHeight: 25, color: t.text, width: 20 }}>•</Text>
+      <Text style={{ fontSize: font.md, lineHeight: 25, color: t.text, flex: 1 }}>{children}</Text>
     </View>
   );
 }
@@ -50,7 +50,7 @@ function Page({ title, children }: { title: string; children: ReactNode }) {
   const { t } = useTheme();
   return (
     <View style={{ maxWidth: 760, width: '100%', alignSelf: 'center' }}>
-      <Text accessibilityRole="header" style={{ fontSize: 32, fontWeight: '800', color: t.heading }}>
+      <Text accessibilityRole="header" style={{ fontSize: font.display, fontWeight: '800', color: t.heading }}>
         {title}
       </Text>
       <Text style={{ color: t.muted, marginTop: 6, marginBottom: 8 }}>Effective {EFFECTIVE_DATE}</Text>

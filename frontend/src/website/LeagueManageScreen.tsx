@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { SPORTS } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -103,7 +103,7 @@ function Settings({ league, onSaved }: { league: League; onSaved: (league: Leagu
       <Choice options={TEAM_MODES} value={teamMode} onChange={setTeamMode} />
       <Text style={[label, { color: t.mutedStrong }]}>What people in the league see</Text>
       <Dropdown options={MEMBERS_SEE} value={membersSee} onChange={setMembersSee} label="What people in the league see" />
-      <Text style={{ color: t.muted, fontSize: 13, marginTop: -8, marginBottom: 12, lineHeight: 18 }}>
+      <Text style={{ color: t.muted, fontSize: font.sm, marginTop: -8, marginBottom: 12, lineHeight: 18 }}>
         People in the league are families who signed up, and its teams' players, families, and coaches. Anyone else
         sees only the divisions; admins see everything.
       </Text>
@@ -430,23 +430,23 @@ function SeasonSignUps({ league, season, onChanged }: { league: League; season: 
     const by = r.registeredBy;
     return (
       <View key={r.id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid, gap: 4 }}>
-        <Text style={{ color: t.heading, fontWeight: '700', fontSize: 16 }}>
+        <Text style={{ color: t.heading, fontWeight: '700', fontSize: font.md }}>
           {fullName(r.player)}
-          {r.status === 'waitlisted' && <Text style={{ color: '#8a5a00' }}> · #{r.waitlistPosition} on the waitlist</Text>}
+          {r.status === 'waitlisted' && <Text style={{ color: t.warning }}> · #{r.waitlistPosition} on the waitlist</Text>}
           {!!season.registrationFee && (
-            <Text style={{ color: r.paid ? '#2b8a3e' : '#8a5a00', fontWeight: '600' }}> · {r.paid ? 'Paid' : 'Not paid'}</Text>
+            <Text style={{ color: r.paid ? t.success : t.warning, fontWeight: '600' }}> · {r.paid ? 'Paid' : 'Not paid'}</Text>
           )}
         </Text>
         {details.length > 0 && <Text style={{ color: t.mutedStrong }}>{details.join(' · ')}</Text>}
         {by && (
-          <Text style={{ color: t.muted, fontSize: 13 }}>
+          <Text style={{ color: t.muted, fontSize: font.sm }}>
             Signed up by {by.name}
             {[by.email, by.phone].filter(Boolean).map((c) => ` · ${c}`).join('')}
           </Text>
         )}
         {!!r.notes && (
-          <View style={{ backgroundColor: '#fff3bf', borderRadius: 8, padding: 8, marginTop: 2 }}>
-            <Text style={{ color: '#5c3c00' }}>
+          <View style={{ backgroundColor: t.warningBg, borderRadius: radius.md, padding: 8, marginTop: 2 }}>
+            <Text style={{ color: t.warningInk }}>
               <Text style={{ fontWeight: '700' }}>Requests: </Text>
               {r.notes}
             </Text>
@@ -508,15 +508,15 @@ function SeasonSignUps({ league, season, onChanged }: { league: League; season: 
             .sort((a, b) => a.waitlistPosition! - b.waitlistPosition!);
           return (
             <View key={d.id} style={{ marginTop: 12 }}>
-              <Text style={{ color: t.heading, fontWeight: '700', fontSize: 16 }}>
+              <Text style={{ color: t.heading, fontWeight: '700', fontSize: font.md }}>
                 {d.name}{' '}
-                <Text style={{ color: t.mutedStrong, fontWeight: '400', fontSize: 14 }}>
+                <Text style={{ color: t.mutedStrong, fontWeight: '400', fontSize: font.sm }}>
                   {registered.length}
                   {d.spots !== null ? ` of ${d.spots}` : ''} signed up{waiting.length ? `, ${waiting.length} on the waitlist` : ''}
                 </Text>
               </Text>
               {registered.map(person)}
-              {waiting.length > 0 && <Text style={{ color: '#8a5a00', fontWeight: '700', marginTop: 8 }}>Waitlist</Text>}
+              {waiting.length > 0 && <Text style={{ color: t.warning, fontWeight: '700', marginTop: 8 }}>Waitlist</Text>}
               {waiting.map(person)}
             </View>
           );
@@ -584,7 +584,7 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
             <SeasonForm league={league} season={season} onSaved={() => saved('Season saved.')} onCancel={() => setEditing(null)} />
           ) : (
             <>
-              <Text style={{ fontSize: 18, fontWeight: '700', color: t.heading }}>{season.name}</Text>
+              <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading }}>{season.name}</Text>
               <Text style={{ color: t.text, marginTop: 2 }}>{seasonDates(season)}</Text>
               <Text style={{ color: t.mutedStrong, marginTop: 2 }}>
                 {registrationLabel(season)}
@@ -621,7 +621,7 @@ function Seasons({ league, onChanged }: { league: League; onChanged: () => void 
                 <View style={{ flex: 1, minWidth: 200 }}>
                   <Text style={{ color: t.heading, fontWeight: '600' }}>{d.name}</Text>
                   <Text style={{ color: t.mutedStrong, marginTop: 2 }}>{divisionRange(season.divisionMethod, season, d)}</Text>
-                  <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
+                  <Text style={{ color: t.muted, fontSize: font.sm, marginTop: 2 }}>
                     {d.spots === null
                       ? 'No limit'
                       : `${d.spots} ${league.teamMode === 'applications' ? 'team ' : ''}spots (${d.spotsLeft! > 0 ? `${d.spotsLeft} left` : 'full'})`}
@@ -677,7 +677,7 @@ export function LeagueManageScreen({ slug, goTo }: { slug: string; goTo: (path: 
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{league.name}</Text>
+        <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{league.name}</Text>
         <Button label="See the league page" kind="secondary" onPress={() => goTo(leaguePath(league.slug))} />
       </View>
       <Card title="Photo">

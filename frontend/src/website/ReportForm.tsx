@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { ApiError, REPORT_REASONS, type ReportReason } from './api';
 import { Button, Field, Message } from './ui';
 
@@ -41,7 +41,7 @@ export function ReportForm({
   };
 
   return (
-    <View style={{ gap: 8, padding: 12, borderRadius: 8, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, width: '100%', maxWidth: 480 }}>
+    <View style={{ gap: 8, padding: 12, borderRadius: radius.md, borderWidth: 1, borderColor: t.border, backgroundColor: t.surface, width: '100%', maxWidth: 480 }}>
       <Text style={{ color: t.heading, fontWeight: '700' }}>Why are you reporting {what}?</Text>
       {REPORT_REASONS.map((r) => (
         <Pressable
@@ -51,13 +51,13 @@ export function ReportForm({
           accessibilityState={{ checked: reason === r.key }}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}
         >
-          <Text style={{ fontSize: 18, color: reason === r.key ? t.accent : t.muted }}>{reason === r.key ? '◉' : '○'}</Text>
+          <Text style={{ fontSize: font.lg, color: reason === r.key ? t.accent : t.muted }}>{reason === r.key ? '◉' : '○'}</Text>
           <Text style={{ color: t.text }}>{r.label}</Text>
         </Pressable>
       ))}
       {reason === 'safety' && <Message kind="error" text="If someone is in danger right now, call 911." />}
       <Field label="Anything else we should know (optional)" value={details} onChangeText={setDetails} multiline maxLength={2000} />
-      <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{note} Whoever you're reporting isn't told it was you.</Text>
+      <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>{note} Whoever you're reporting isn't told it was you.</Text>
       <Message text={error} />
       <View style={{ flexDirection: 'row', gap: 8 }}>
         <Button label="Report" kind="danger" onPress={send} busy={busy} disabled={!reason} />

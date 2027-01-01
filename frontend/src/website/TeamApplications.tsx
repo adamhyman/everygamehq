@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, ApiError, fullName, teamPath, teamRoleLabel, type TeamApplication } from './api';
 import { useOpenPage } from './routes';
 import { Button, confirm, Message } from './ui';
@@ -63,14 +63,14 @@ export function TeamApplications({
     const team = a.team!;
     return (
       <View key={a.id} style={{ paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid, gap: 4 }}>
-        <Text style={{ color: t.heading, fontWeight: '700', fontSize: 16 }}>
-          {place !== undefined && <Text style={{ color: '#8a5a00' }}>#{place} </Text>}
+        <Text style={{ color: t.heading, fontWeight: '700', fontSize: font.md }}>
+          {place !== undefined && <Text style={{ color: t.warning }}>#{place} </Text>}
           <Text style={{ color: t.accent }} accessibilityRole="link" onPress={() => openPage(teamPath(team.id))}>
             {team.name}
           </Text>
         </Text>
         {team.staff.map((s) => (
-          <Text key={s.id} selectable style={{ color: t.mutedStrong, fontSize: 13 }}>
+          <Text key={s.id} selectable style={{ color: t.mutedStrong, fontSize: font.sm }}>
             {teamRoleLabel(s.role)}: {fullName(s.user)}
             {[s.email, s.phone].filter(Boolean).map((c) => ` · ${c}`).join('')}
           </Text>
@@ -81,8 +81,8 @@ export function TeamApplications({
           {team.roster.map((m) => [fullName(m.player), describe(m.birthDate)].filter(Boolean).join(', ')).join('; ')}
         </Text>
         {!!a.notes && (
-          <View style={{ backgroundColor: '#fff3bf', borderRadius: 8, padding: 8 }}>
-            <Text style={{ color: '#5c3c00' }}>
+          <View style={{ backgroundColor: t.warningBg, borderRadius: radius.md, padding: 8 }}>
+            <Text style={{ color: t.warningInk }}>
               <Text style={{ fontWeight: '700' }}>From the coach: </Text>
               {a.notes}
             </Text>
@@ -103,9 +103,9 @@ export function TeamApplications({
   };
 
   return (
-    <View style={{ marginTop: 12, padding: 12, borderRadius: 10, backgroundColor: t.chip, gap: 8 }}>
+    <View style={{ marginTop: 12, padding: 12, borderRadius: radius.md, backgroundColor: t.chip, gap: 8 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <Text style={{ fontSize: 18, fontWeight: '800', color: t.heading }}>{divisionName} teams</Text>
+        <Text style={{ fontSize: font.lg, fontWeight: '800', color: t.heading }}>{divisionName} teams</Text>
         <Button label="Close" kind="secondary" onPress={onClose} />
       </View>
       {note && <Message text={note.text} kind={note.kind} />}

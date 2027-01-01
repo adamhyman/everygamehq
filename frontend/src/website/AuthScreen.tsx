@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   ageOn,
   api,
@@ -196,17 +196,17 @@ export function AuthScreen({
                   style={({ hovered }: { pressed: boolean; hovered?: boolean }) => ({
                     borderWidth: 1,
                     borderColor: hovered ? t.accent : t.border,
-                    borderRadius: 8,
+                    borderRadius: radius.md,
                     paddingVertical: 10,
                     paddingHorizontal: 12,
                   })}
                 >
-                  <Text style={{ color: t.text, fontSize: 15, fontWeight: '700', marginBottom: 2 }}>{r.label}</Text>
-                  <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19 }}>{ROLE_DESCRIPTIONS[r.key]}</Text>
+                  <Text style={{ color: t.text, fontSize: font.md, fontWeight: '700', marginBottom: 2 }}>{r.label}</Text>
+                  <Text style={{ color: t.muted, fontSize: font.sm, lineHeight: 19 }}>{ROLE_DESCRIPTIONS[r.key]}</Text>
                 </Pressable>
               ))}
             </View>
-            <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginBottom: 12 }}>
+            <Text style={{ color: t.muted, fontSize: font.sm, lineHeight: 19, marginBottom: 12 }}>
               Pick the one that fits best. You can add the others later on Account, under Profile. Players under{' '}
               {OWN_ACCOUNT_AGE} are added by a parent or guardian.
             </Text>
@@ -240,7 +240,7 @@ export function AuthScreen({
                 <Text style={{ color: t.accent, fontWeight: '600', marginBottom: 6 }} onPress={() => Linking.openURL(`sms:?&body=${encodeURIComponent(PARENT_TEXT)}`)}>
                   Text my parent or guardian
                 </Text>
-                <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginBottom: 12 }}>
+                <Text style={{ color: t.muted, fontSize: font.sm, lineHeight: 19, marginBottom: 12 }}>
                   Or send them this link: {PARENT_SIGN_UP_URL}
                 </Text>
               </>
@@ -256,7 +256,7 @@ export function AuthScreen({
               />
             )}
             {!tooYoung && (
-              <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginBottom: 12 }}>
+              <Text style={{ color: t.muted, fontSize: font.sm, lineHeight: 19, marginBottom: 12 }}>
                 By creating an account, you agree to the{' '}
                 <Text style={{ color: t.accent }} onPress={() => openLegal('terms')}>
                   Terms of Service

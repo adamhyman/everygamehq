@@ -2,7 +2,7 @@
 // each of your children, a coach's day, your next week, and a way into each part of the site.
 import { Pressable, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { hasRole, type ApiUser } from './api';
 import { canMessage } from './MessagesScreen';
 import { CoachingDay } from './CoachingDay';
@@ -72,7 +72,7 @@ export function HomeScreen({
   const { t } = useTheme();
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>
         {user.firstName ? `Hi, ${user.firstName}` : 'Welcome'}
       </Text>
       {user.staff && (
@@ -118,14 +118,14 @@ export function HomeScreen({
               flexGrow: 1,
               flexBasis: 240,
               backgroundColor: t.surface,
-              borderRadius: 12,
+              borderRadius: radius.lg,
               padding: 20,
               borderWidth: 1,
               borderColor: hovered ? t.accent : t.grid,
               gap: 6,
             })}
           >
-            <Text style={{ fontSize: 18, fontWeight: '700', color: t.heading }}>{s.label}</Text>
+            <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading }}>{s.label}</Text>
             <Text style={{ color: t.mutedStrong }}>{s.about}</Text>
           </Pressable>
         ))}

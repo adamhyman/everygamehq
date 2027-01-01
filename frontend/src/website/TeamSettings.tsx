@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import { GroupPhoto } from './ProfilePhoto';
 import { api, ApiError, teamPath, WEB_URL, type PublicSchedule, type TeamPage } from './api';
 import { Button, Card, Choice, confirm, Field, Message, TimeZoneField } from './ui';
@@ -38,7 +38,7 @@ function PublicPage({ team, onChanged }: { team: TeamPage; onChanged: (team: Tea
     }
   };
 
-  const hint = { color: t.muted, fontSize: 13, marginBottom: 12, lineHeight: 18 };
+  const hint = { color: t.muted, fontSize: font.sm, marginBottom: 12, lineHeight: 18 };
   return (
     <Card title="Public page">
       <Text style={hint}>
@@ -132,7 +132,7 @@ export function TeamSettings({ team, onChanged, onRemoved }: { team: TeamPage; o
     }
   };
 
-  const hint = { color: t.muted, fontSize: 13, marginTop: -4, marginBottom: 12, lineHeight: 18 };
+  const hint = { color: t.muted, fontSize: font.sm, marginTop: -4, marginBottom: 12, lineHeight: 18 };
   if (team.archived) {
     return (
       <Card title="Archived">

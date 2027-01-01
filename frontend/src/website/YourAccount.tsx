@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 
 import { type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   ageOn,
   api,
@@ -74,6 +74,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 function Badge({ ok, text }: { ok: boolean; text: string }) {
+  const { t } = useTheme();
   return (
     <Text
       style={{
@@ -81,11 +82,11 @@ function Badge({ ok, text }: { ok: boolean; text: string }) {
         marginTop: 4,
         paddingHorizontal: 8,
         paddingVertical: 2,
-        borderRadius: 10,
-        fontSize: 12,
+        borderRadius: radius.pill,
+        fontSize: font.xs,
         fontWeight: '700',
-        backgroundColor: ok ? '#d3f9d8' : '#fff3bf',
-        color: ok ? '#2b8a3e' : '#8a5a00',
+        backgroundColor: ok ? t.successBg : t.warningBg,
+        color: ok ? t.success : t.warning,
       }}
     >
       {text}
@@ -205,9 +206,9 @@ function Profile({
     }
   };
 
-  const text = { color: t.text, fontSize: 16 };
+  const text = { color: t.text, fontSize: font.md };
   const body = { color: t.mutedStrong, marginBottom: 12, lineHeight: 20 };
-  const empty = <Text style={{ color: t.muted, fontSize: 16 }}>Not added</Text>;
+  const empty = <Text style={{ color: t.muted, fontSize: font.md }}>Not added</Text>;
 
   return (
     <Card title="Profile">
@@ -284,7 +285,7 @@ function Profile({
                 <Text style={text}>{user.username}</Text>
                 {pageRoles(user).map((role) => {
                   return (
-                    <Text key={role} style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
+                    <Text key={role} style={{ color: t.muted, fontSize: font.sm, marginTop: 4 }}>
                       Your {role} page:{' '}
                       <Text accessibilityRole="link" style={{ color: t.accent }} onPress={() => openPage(personPath(role, user.username!))}>
                         {pagePath(role, user.username!)}
@@ -293,11 +294,11 @@ function Profile({
                   );
                 })}
                 {!user.hasPage && (
-                  <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>Public player and coach pages are only for people 18 and over.</Text>
+                  <Text style={{ color: t.muted, fontSize: font.sm, marginTop: 4 }}>Public player and coach pages are only for people 18 and over.</Text>
                 )}
               </>
             ) : (
-              <Text style={{ color: t.muted, fontSize: 16 }}>{user.hasPage ? 'Not added. Pick one to get your own page.' : 'Not added.'}</Text>
+              <Text style={{ color: t.muted, fontSize: font.md }}>{user.hasPage ? 'Not added. Pick one to get your own page.' : 'Not added.'}</Text>
             )}
           </Row>
           <Row label="Email">
@@ -371,7 +372,7 @@ function JuniorCoach({ user, onChanged }: { user: ApiUser; onChanged: (user: Api
     run(() => api.stopJuniorCoach(), "You're not a Junior Coach anymore.");
   };
 
-  const line = { color: t.text, fontSize: 16, lineHeight: 22 };
+  const line = { color: t.text, fontSize: font.md, lineHeight: 22 };
   const muted = { color: t.mutedStrong, lineHeight: 20, marginTop: 4 };
   return (
     <View>
@@ -470,7 +471,7 @@ function Guardians({ user }: { user: ApiUser }) {
       </Text>
       {sent?.map((r) => (
         <View key={r.id} style={row}>
-          <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>{fullName(r.parent)}</Text>
+          <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: font.md }}>{fullName(r.parent)}</Text>
           <Text style={{ color: t.muted }}>Waiting for them</Text>
           <Button label="Take back" kind="secondary" onPress={() => takeBack(r)} busy={busy === `cancel-${r.id}`} />
         </View>
@@ -606,7 +607,7 @@ function Followers({ user }: { user: ApiUser }) {
         const family = canRemove ? links.find((l) => l.managerId === f.id) : undefined;
         return (
           <View key={f.id} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
-            <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: 16 }}>
+            <Text style={{ flex: 1, minWidth: 160, color: t.text, fontSize: font.md }}>
               {fullName(f)} · {rolesLabel(f)}
             </Text>
             {family && <Button label="Remove" kind="secondary" onPress={() => remove(f, family)} busy={busy === family.id} />}
@@ -712,7 +713,7 @@ function TimeZone({ user, onSaved }: { user: ApiUser; onSaved: (user: ApiUser) =
         </>
       ) : (
         <>
-          <Text style={{ color: t.text, fontSize: 16, marginBottom: 4 }}>{zoneName(zone)}</Text>
+          <Text style={{ color: t.text, fontSize: font.md, marginBottom: 4 }}>{zoneName(zone)}</Text>
           <Text style={{ color: t.mutedStrong, marginBottom: 12, lineHeight: 20 }}>
             Teams and schedules you set up start in this time zone. Each event shows its own.
             {hasRole(user, 'coach') && ' Your coaching hours can be somewhere else: their time zone is at the top of the Calendar page.'}

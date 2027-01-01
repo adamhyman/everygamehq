@@ -6,7 +6,7 @@ import * as Clipboard from 'expo-clipboard';
 import { CalendarPicker } from '../components/CalendarPicker';
 import { formatDate, startOfDay } from '../dates';
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, fullName, pageRoleOf, personPath, parsePrice, ROLE_DESCRIPTIONS, ROLES, type ApiUser, type MapPoint, type PlaceSuggestion, type Role } from './api';
 import { useOpenPage } from './routes';
 import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
@@ -15,8 +15,8 @@ import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
 export function Card({ children, title, grow }: { children: ReactNode; title?: string; grow?: boolean }) {
   const { t } = useTheme();
   return (
-    <View style={{ backgroundColor: t.surface, borderRadius: 12, padding: 20, borderWidth: 1, borderColor: t.grid, flexGrow: grow ? 1 : 0 }}>
-      {title && <Text style={{ fontSize: 18, fontWeight: '700', color: t.heading, marginBottom: 12 }}>{title}</Text>}
+    <View style={{ backgroundColor: t.surface, borderRadius: radius.lg, padding: 20, borderWidth: 1, borderColor: t.grid, flexGrow: grow ? 1 : 0 }}>
+      {title && <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading, marginBottom: 12 }}>{title}</Text>}
       {children}
     </View>
   );
@@ -49,10 +49,10 @@ export function Field({ label, hint, ...input }: TextInputProps & { label: strin
         // Screen readers name the field by its label.
         accessibilityLabel={label}
         placeholderTextColor={t.muted}
-        style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background }}
+        style={{ borderWidth: 1, borderColor: t.border, borderRadius: radius.md, padding: 10, fontSize: font.md, color: t.text, backgroundColor: t.background }}
         {...input}
       />
-      {hint && <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>{hint}</Text>}
+      {hint && <Text style={{ color: t.muted, fontSize: font.sm, marginTop: 4 }}>{hint}</Text>}
     </View>
   );
 }
@@ -156,7 +156,7 @@ export function AddressField({
         autoCorrect={false}
       />
       {suggestions.length > 0 && (
-        <View accessibilityRole="list" style={{ marginTop: -8, marginBottom: 12, borderWidth: 1, borderColor: t.border, borderRadius: 8, overflow: 'hidden' }}>
+        <View accessibilityRole="list" style={{ marginTop: -8, marginBottom: 12, borderWidth: 1, borderColor: t.border, borderRadius: radius.md, overflow: 'hidden' }}>
           {suggestions.map((s, i) => (
             <Pressable
               key={s.placeId}
@@ -172,10 +172,10 @@ export function AddressField({
               })}
             >
               <Text style={{ color: t.text, fontWeight: '600' }}>{s.main}</Text>
-              {!!s.secondary && <Text style={{ color: t.muted, fontSize: 13 }}>{s.secondary}</Text>}
+              {!!s.secondary && <Text style={{ color: t.muted, fontSize: font.sm }}>{s.secondary}</Text>}
             </Pressable>
           ))}
-          <Text style={{ color: t.muted, fontSize: 11, paddingHorizontal: 10, paddingVertical: 4, textAlign: 'right' }}>
+          <Text style={{ color: t.muted, fontSize: font.tiny, paddingHorizontal: 10, paddingVertical: 4, textAlign: 'right' }}>
             Suggestions from Google Maps
           </Text>
         </View>
@@ -200,13 +200,13 @@ export function DayField({ day, onChange }: { day: number; onChange: (day: numbe
           justifyContent: 'space-between',
           borderWidth: 1,
           borderColor: t.border,
-          borderRadius: 8,
+          borderRadius: radius.md,
           padding: 10,
           backgroundColor: t.background,
           maxWidth: 320,
         }}
       >
-        <Text style={{ color: t.text, fontSize: 16 }}>{day === startOfDay(Date.now()) ? `Today, ${formatDate(day)}` : formatDate(day)}</Text>
+        <Text style={{ color: t.text, fontSize: font.md }}>{day === startOfDay(Date.now()) ? `Today, ${formatDate(day)}` : formatDate(day)}</Text>
         <Text style={{ color: t.muted }}>{picking ? '▴' : '▾'}</Text>
       </Pressable>
       {picking && (
@@ -244,7 +244,7 @@ export function Button({
   disabled?: boolean;
 }) {
   const { t } = useTheme();
-  const background = { primary: '#1971c2', secondary: t.chip, danger: '#e03131' }[kind];
+  const background = { primary: t.primary, secondary: t.chip, danger: t.dangerSolid }[kind];
   const color = kind === 'secondary' ? t.text : '#fff';
   return (
     <Pressable
@@ -256,13 +256,13 @@ export function Button({
         opacity: disabled ? 0.5 : pressed ? 0.75 : hovered ? 0.9 : 1,
         paddingVertical: 10,
         paddingHorizontal: 16,
-        borderRadius: 8,
+        borderRadius: radius.md,
         alignItems: 'center',
         alignSelf: 'flex-start',
         minWidth: 96,
       })}
     >
-      {busy ? <ActivityIndicator color={color} /> : <Text style={{ color, fontWeight: '600', fontSize: 15 }}>{label}</Text>}
+      {busy ? <ActivityIndicator color={color} /> : <Text style={{ color, fontWeight: '600', fontSize: font.md }}>{label}</Text>}
     </Pressable>
   );
 }
@@ -271,14 +271,14 @@ export function Message({ text, kind = 'error' }: { text: string | null; kind?: 
   const { t } = useTheme();
   if (!text) return null;
   const colors = {
-    error: { bg: '#ffe3e3', fg: '#c92a2a' },
-    success: { bg: '#d3f9d8', fg: '#2b8a3e' },
+    error: { bg: t.dangerBg, fg: t.danger },
+    success: { bg: t.successBg, fg: t.success },
     info: { bg: t.chip, fg: t.text },
   }[kind];
   return (
     <Text
       accessibilityRole={kind === 'error' ? 'alert' : undefined}
-      style={{ backgroundColor: colors.bg, color: colors.fg, padding: 10, borderRadius: 8, marginBottom: 12 }}
+      style={{ backgroundColor: colors.bg, color: colors.fg, padding: 10, borderRadius: radius.md, marginBottom: 12 }}
     >
       {text}
     </Text>
@@ -308,9 +308,9 @@ export function Dropdown<T extends string>({
           'aria-label': label,
           onChange: (e: { target: { value: string } }) => onChange(e.target.value as T),
           style: {
-            fontSize: 16,
+            fontSize: font.md,
             padding: 10,
-            borderRadius: 8,
+            borderRadius: radius.md,
             border: `1px solid ${t.border}`,
             color: t.text,
             backgroundColor: t.background,
@@ -340,9 +340,9 @@ export function TimeZoneField({ label, value, onChange }: { label: string; value
             'aria-label': label,
             onChange: (e: { target: { value: string } }) => onChange(e.target.value),
             style: {
-              fontSize: 16,
+              fontSize: font.md,
               padding: 10,
-              borderRadius: 8,
+              borderRadius: radius.md,
               border: `1px solid ${t.border}`,
               color: t.text,
               backgroundColor: t.background,
@@ -372,7 +372,7 @@ export function TimeZoneField({ label, value, onChange }: { label: string; value
         placeholderTextColor={t.muted}
         accessibilityLabel={`${label}: search for a city`}
         autoCorrect={false}
-        style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 10, fontSize: 16, color: t.text, backgroundColor: t.background, marginBottom: 8 }}
+        style={{ borderWidth: 1, borderColor: t.border, borderRadius: radius.md, padding: 10, fontSize: font.md, color: t.text, backgroundColor: t.background, marginBottom: 8 }}
       />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {found.map((o) => (
@@ -506,17 +506,17 @@ export function Checkbox({
         style={{
           width: 20,
           height: 20,
-          borderRadius: 4,
+          borderRadius: radius.sm,
           borderWidth: 2,
-          borderColor: checked ? '#1971c2' : t.border,
-          backgroundColor: checked ? '#1971c2' : 'transparent',
+          borderColor: checked ? t.primary : t.border,
+          backgroundColor: checked ? t.primary : 'transparent',
           alignItems: 'center',
           justifyContent: 'center',
         }}
       >
-        {checked && <Text style={{ color: '#fff', fontSize: 13, fontWeight: '800', lineHeight: 15 }}>✓</Text>}
+        {checked && <Text style={{ color: '#fff', fontSize: font.sm, fontWeight: '800', lineHeight: 15 }}>✓</Text>}
       </View>
-      <Text style={{ color: t.text, fontSize: 15, flexShrink: 1 }}>
+      <Text style={{ color: t.text, fontSize: font.md, flexShrink: 1 }}>
         {label}
         {detail && <Text style={{ color: t.muted }}> · {detail}</Text>}
       </Text>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, useTheme } from '../theme';
 import { api, ApiError, fullName, type ApiUser, type InviteInfo } from './api';
 import { AuthScreen } from './AuthScreen';
 import { Button, Card, Message } from './ui';
@@ -79,7 +79,7 @@ export function InviteScreen({
     <View style={{ maxWidth: 480, width: '100%', alignSelf: 'center' }}>
       <Card title={`Follow ${fullName(info.youth)}`}>
         <Message text={error} />
-        <Text style={{ color: t.text, fontSize: 16, lineHeight: 24, marginBottom: 16 }}>
+        <Text style={{ color: t.text, fontSize: font.md, lineHeight: 24, marginBottom: 16 }}>
           {invitedBy} listed you as {kid}'s parent. Accept to see {kid}'s stats and manage their account as{' '}
           {fullName(user)}.
         </Text>

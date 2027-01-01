@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, Text, TextInput, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { HELP_ARTICLES, HELP_AUDIENCES, helpArticle, helpText, type HelpAudience, type HelpBlock } from './helpArticles';
 import { CONTACT_EMAIL } from './LegalScreen';
 import { Choice } from './ui';
@@ -43,13 +43,13 @@ function Rich({ text, goTo }: { text: string; goTo: (path: string) => void }) {
 
 function Block({ block, goTo }: { block: HelpBlock; goTo: (path: string) => void }) {
   const { t } = useTheme();
-  const text = { fontSize: 16, lineHeight: 25, color: t.text };
+  const text = { fontSize: font.md, lineHeight: 25, color: t.text };
   if ('h' in block)
     return (
       <Text
         accessibilityRole="header"
         nativeID={headingAnchor(block.h)}
-        style={{ fontSize: 20, fontWeight: '700', color: t.heading, marginTop: 20, marginBottom: 8 }}
+        style={{ fontSize: font.xl, fontWeight: '700', color: t.heading, marginTop: 20, marginBottom: 8 }}
       >
         {block.h}
       </Text>
@@ -62,7 +62,7 @@ function Block({ block, goTo }: { block: HelpBlock; goTo: (path: string) => void
     );
   if ('tip' in block)
     return (
-      <View style={{ backgroundColor: t.chip, borderLeftWidth: 4, borderLeftColor: t.accent, borderRadius: 8, padding: 12, marginBottom: 12 }}>
+      <View style={{ backgroundColor: t.chip, borderLeftWidth: 4, borderLeftColor: t.accent, borderRadius: radius.md, padding: 12, marginBottom: 12 }}>
         <Text style={text}>
           <Rich text={block.tip} goTo={goTo} />
         </Text>
@@ -109,7 +109,7 @@ function Article({ slug, goTo }: { slug: string; goTo: (path: string) => void })
     return (
       <View style={{ gap: 12 }}>
         {back}
-        <Text style={{ fontSize: 16, color: t.text }}>We couldn't find that help page.</Text>
+        <Text style={{ fontSize: font.md, color: t.text }}>We couldn't find that help page.</Text>
       </View>
     );
   // Other articles for the same people, to read next.
@@ -117,18 +117,18 @@ function Article({ slug, goTo }: { slug: string; goTo: (path: string) => void })
   return (
     <View>
       {back}
-      <Text accessibilityRole="header" style={{ fontSize: 32, fontWeight: '800', color: t.heading, marginTop: 12 }}>
+      <Text accessibilityRole="header" style={{ fontSize: font.display, fontWeight: '800', color: t.heading, marginTop: 12 }}>
         {article.title}
       </Text>
-      <Text style={{ fontSize: 17, lineHeight: 25, color: t.mutedStrong, marginTop: 6, marginBottom: 16 }}>{article.summary}</Text>
+      <Text style={{ fontSize: font.lg, lineHeight: 25, color: t.mutedStrong, marginTop: 6, marginBottom: 16 }}>{article.summary}</Text>
       {article.body.map((block, i) => (
         <Block key={i} block={block} goTo={goTo} />
       ))}
       {related.length > 0 && (
         <View style={{ marginTop: 24, paddingTop: 16, borderTopWidth: 1, borderTopColor: t.grid, gap: 8 }}>
-          <Text style={{ fontSize: 13, fontWeight: '700', color: t.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>More help</Text>
+          <Text style={{ fontSize: font.sm, fontWeight: '700', color: t.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>More help</Text>
           {related.map((a) => (
-            <Text key={a.slug} accessibilityRole="link" style={{ color: t.accent, fontSize: 16 }} onPress={() => goTo(`${HELP_PATH}/${a.slug}`)}>
+            <Text key={a.slug} accessibilityRole="link" style={{ color: t.accent, fontSize: font.md }} onPress={() => goTo(`${HELP_PATH}/${a.slug}`)}>
               {a.title}
             </Text>
           ))}
@@ -151,10 +151,10 @@ function ArticleList({ goTo }: { goTo: (path: string) => void }) {
   return (
     <View style={{ gap: 16 }}>
       <View>
-        <Text accessibilityRole="header" style={{ fontSize: 32, fontWeight: '800', color: t.heading }}>
+        <Text accessibilityRole="header" style={{ fontSize: font.display, fontWeight: '800', color: t.heading }}>
           Help
         </Text>
-        <Text style={{ fontSize: 17, color: t.mutedStrong, marginTop: 6 }}>How to get things done on EveryGameHQ.</Text>
+        <Text style={{ fontSize: font.lg, color: t.mutedStrong, marginTop: 6 }}>How to get things done on EveryGameHQ.</Text>
       </View>
       <TextInput
         value={search}
@@ -162,10 +162,10 @@ function ArticleList({ goTo }: { goTo: (path: string) => void }) {
         placeholder="Search help, like calendar or sign up"
         placeholderTextColor={t.muted}
         accessibilityLabel="Search help"
-        style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, padding: 12, fontSize: 16, color: t.text, backgroundColor: t.surface }}
+        style={{ borderWidth: 1, borderColor: t.border, borderRadius: radius.md, padding: 12, fontSize: font.md, color: t.text, backgroundColor: t.surface }}
       />
       <Choice options={[{ key: 'all' as const, label: 'Everyone' }, ...HELP_AUDIENCES]} value={who} onChange={setWho} />
-      {shown.length === 0 && <Text style={{ color: t.muted, fontSize: 16 }}>Nothing matches. Try other words.</Text>}
+      {shown.length === 0 && <Text style={{ color: t.muted, fontSize: font.md }}>Nothing matches. Try other words.</Text>}
       <View style={{ gap: 10 }}>
         {shown.map((a) => (
           <Pressable
@@ -174,14 +174,14 @@ function ArticleList({ goTo }: { goTo: (path: string) => void }) {
             accessibilityRole="link"
             style={({ hovered }: { hovered?: boolean; pressed: boolean }) => ({
               backgroundColor: t.surface,
-              borderRadius: 12,
+              borderRadius: radius.lg,
               padding: 16,
               borderWidth: 1,
               borderColor: hovered ? t.accent : t.grid,
               gap: 4,
             })}
           >
-            <Text style={{ fontSize: 17, fontWeight: '700', color: t.heading }}>{a.title}</Text>
+            <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading }}>{a.title}</Text>
             <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>{a.summary}</Text>
           </Pressable>
         ))}

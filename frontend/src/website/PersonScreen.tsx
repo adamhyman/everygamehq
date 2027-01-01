@@ -9,7 +9,7 @@ import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   agesLabel,
   api,
@@ -97,7 +97,7 @@ export function PersonScreen({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
           <Avatar user={person} photo={page.photo} size={72} />
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{name}</Text>
+            <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{name}</Text>
             <Text style={line}>
               {role === 'coach' ? (person.juniorCoach ? 'Junior Coach' : 'Coach') : 'Player'} · @{person.username}
             </Text>
@@ -158,7 +158,7 @@ export function PersonScreen({
               {page.children
                 .filter((child) => child.coached)
                 .map((child) => (
-                  <Text key={child.id} style={[row, { color: t.text, fontSize: 16 }]}>
+                  <Text key={child.id} style={[row, { color: t.text, fontSize: font.md }]}>
                     {child.name}
                   </Text>
                 ))}
@@ -172,7 +172,7 @@ export function PersonScreen({
                 return (
                   <Pressable key={e.id} onPress={() => goTo(eventPath(e))} accessibilityRole="link" style={row}>
                     <View style={{ flex: 1, minWidth: 200 }}>
-                      <Text style={{ color: t.accent, fontWeight: '700', fontSize: 16 }}>{e.title}</Text>
+                      <Text style={{ color: t.accent, fontWeight: '700', fontSize: font.md }}>{e.title}</Text>
                       <Text style={line}>
                         {longDate(e.date)}, {timeRange(e.date, e.start, e.end)}
                         {zoneNote(e.timezone)}
@@ -230,7 +230,7 @@ export function PersonScreen({
                 <View key={m.id} style={{ gap: 6 }}>
                   <MediaView media={m} />
                   {!!m.caption && <Text style={{ color: t.text }}>{m.caption}</Text>}
-                  <Text style={{ color: t.muted, fontSize: 13 }}>From {fullName(m.uploadedBy)}</Text>
+                  <Text style={{ color: t.muted, fontSize: font.sm }}>From {fullName(m.uploadedBy)}</Text>
                   {isMe && m.uploadedBy.id === person.id && (
                     <View style={{ flexDirection: 'row' }}>
                       <Button label="Delete" kind="secondary" onPress={() => remove(m.id, m.kind)} />
@@ -263,7 +263,7 @@ function TeamRow({ team, goTo, children }: { team: HistoryTeam; goTo: (path: str
   const where = [whenLabel(team), team.division, team.league?.name].filter(Boolean).join(' · ');
   const body = (
     <>
-      <Text style={{ color: team.canOpen ? t.accent : t.text, fontWeight: '700', fontSize: 16 }}>{team.name}</Text>
+      <Text style={{ color: team.canOpen ? t.accent : t.text, fontWeight: '700', fontSize: font.md }}>{team.name}</Text>
       <Text style={{ color: t.mutedStrong, marginTop: 4, lineHeight: 20 }}>{where}</Text>
       <Text style={{ color: t.mutedStrong, marginTop: 4, lineHeight: 20 }}>{children}</Text>
     </>
@@ -327,7 +327,7 @@ function AddCoachPhoto({ coach, onAdded }: { coach: ApiUser; onAdded: () => void
           {picked.type === 'video' ? (
             <Text style={{ color: t.mutedStrong, marginBottom: 8 }}>Video chosen: {picked.fileName ?? 'video'}</Text>
           ) : (
-            <Image source={{ uri: picked.uri }} resizeMode="contain" style={{ width: '100%', height: 220, borderRadius: 8, backgroundColor: t.chip, marginBottom: 8 }} />
+            <Image source={{ uri: picked.uri }} resizeMode="contain" style={{ width: '100%', height: 220, borderRadius: radius.md, backgroundColor: t.chip, marginBottom: 8 }} />
           )}
           <Field label="Caption (optional)" value={caption} onChangeText={setCaption} maxLength={500} placeholder="Summer camp, week one" />
           {sports.length > 1 && (

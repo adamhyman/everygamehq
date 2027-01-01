@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View, useWindowDimensions } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   api,
   ApiError,
@@ -96,7 +96,7 @@ function EventInvite({ event, mine, spaced, goTo }: { event: CoachEventNotice; m
   const { t } = useTheme();
   const color = mine ? '#fff' : t.text;
   return (
-    <View style={{ marginTop: spaced ? 8 : 0, padding: 10, borderRadius: 10, gap: 2, backgroundColor: mine ? 'rgba(255,255,255,0.15)' : t.surface }}>
+    <View style={{ marginTop: spaced ? 8 : 0, padding: 10, borderRadius: radius.md, gap: 2, backgroundColor: mine ? 'rgba(255,255,255,0.15)' : t.surface }}>
       <Text style={{ color, fontWeight: '700' }}>{event.title}</Text>
       <Text style={{ color }}>
         {longDate(event.date)}, {timeRange(event.date, event.start, event.end)}, at {event.locationName}
@@ -113,9 +113,10 @@ function EventInvite({ event, mine, spaced, goTo }: { event: CoachEventNotice; m
 }
 
 function Badge({ count }: { count: number }) {
+  const { t } = useTheme();
   return (
-    <View style={{ minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: '#e03131', alignItems: 'center', justifyContent: 'center' }}>
-      <Text style={{ color: '#fff', fontSize: 12, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
+    <View style={{ minWidth: 22, height: 22, borderRadius: 11, paddingHorizontal: 6, backgroundColor: t.dangerSolid, alignItems: 'center', justifyContent: 'center' }}>
+      <Text style={{ color: '#fff', fontSize: font.xs, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
     </View>
   );
 }
@@ -151,7 +152,7 @@ export function MessagesScreen({ user, goTo }: { user: ApiUser; goTo: (path: str
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Messages</Text>
+        <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Messages</Text>
         <Button label="New message" onPress={() => goTo('/messages/new')} />
       </View>
       <Message text={error} />
@@ -165,7 +166,7 @@ export function MessagesScreen({ user, goTo }: { user: ApiUser; goTo: (path: str
           </Text>
         </Card>
       ) : (
-        <View style={{ backgroundColor: t.surface, borderRadius: 12, borderWidth: 1, borderColor: t.grid, overflow: 'hidden' }}>
+        <View style={{ backgroundColor: t.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: t.grid, overflow: 'hidden' }}>
           {list.map((c, i) => {
             const last = c.lastMessage;
             const preview = !last
@@ -195,18 +196,18 @@ export function MessagesScreen({ user, goTo }: { user: ApiUser; goTo: (path: str
               >
                 <View style={{ flex: 1, gap: 2 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: 16, fontWeight: c.unread ? '800' : '600', color: t.heading }}>
+                    <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: font.md, fontWeight: c.unread ? '800' : '600', color: t.heading }}>
                       {c.title}
                     </Text>
-                    {c.kind === 'team' && <Text style={{ color: t.muted, fontSize: 12 }}>Team chat</Text>}
-                    {c.muted && <Text style={{ color: t.muted, fontSize: 12 }}>Muted</Text>}
+                    {c.kind === 'team' && <Text style={{ color: t.muted, fontSize: font.xs }}>Team chat</Text>}
+                    {c.muted && <Text style={{ color: t.muted, fontSize: font.xs }}>Muted</Text>}
                   </View>
                   <Text numberOfLines={1} style={{ color: c.unread ? t.text : t.mutedStrong }}>
                     {preview}
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                  {last && <Text style={{ color: t.muted, fontSize: 12 }}>{when(last.createdAt)}</Text>}
+                  {last && <Text style={{ color: t.muted, fontSize: font.xs }}>{when(last.createdAt)}</Text>}
                   {c.unread > 0 && <Badge count={c.unread} />}
                 </View>
               </Pressable>
@@ -460,7 +461,7 @@ export function ConversationScreen({
         <Pressable onPress={() => goTo('/messages')} accessibilityRole="link">
           <Text style={{ color: t.accent }}>‹ All messages</Text>
         </Pressable>
-        <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{convo.title}</Text>
+        <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{convo.title}</Text>
         {subtitle && (
           <Pressable onPress={() => setShowMembers(!showMembers)} accessibilityRole="button">
             <Text style={{ color: t.mutedStrong }}>
@@ -563,7 +564,7 @@ export function ConversationScreen({
         style={{
           height: Math.max(320, height - (Platform.OS === 'web' ? 360 : 300)),
           backgroundColor: t.surface,
-          borderRadius: 12,
+          borderRadius: radius.lg,
           borderWidth: 1,
           borderColor: t.grid,
         }}
@@ -604,13 +605,13 @@ export function ConversationScreen({
           return (
             <View key={m.id} style={{ alignItems: mine ? 'flex-end' : 'flex-start' }}>
               {named && (
-                <Text style={{ color: t.mutedStrong, fontSize: 12, marginBottom: 2, marginHorizontal: 4 }}>
+                <Text style={{ color: t.mutedStrong, fontSize: font.xs, marginBottom: 2, marginHorizontal: 4 }}>
                   {fromName(m, convo)}
                   {role ? ` · ${role}` : ''}
                 </Text>
               )}
               {concealed ? (
-                <View style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: 16, borderWidth: 1, borderColor: t.grid }}>
+                <View style={{ paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.xl, borderWidth: 1, borderColor: t.grid }}>
                   <Text style={{ color: t.muted, fontStyle: 'italic' }}>
                     You reported this message.{' '}
                     <Text style={{ color: t.accent, fontStyle: 'normal' }} onPress={() => setShownAnyway([...shownAnyway, m.id])}>
@@ -623,7 +624,7 @@ export function ConversationScreen({
                   <PollCard message={m} user={user} onChanged={(changed) => replace([changed])} />
                   {(canRemove || canReport) && (
                     <Pressable onPress={() => setSelected(selected === m.id ? null : m.id)} accessibilityRole="button" hitSlop={6}>
-                      <Text style={{ color: t.accent, fontSize: 12, marginTop: 4, marginHorizontal: 4 }}>{open ? 'Less' : 'More'}</Text>
+                      <Text style={{ color: t.accent, fontSize: font.xs, marginTop: 4, marginHorizontal: 4 }}>{open ? 'Less' : 'More'}</Text>
                     </Pressable>
                   )}
                 </>
@@ -635,8 +636,8 @@ export function ConversationScreen({
                     maxWidth: '80%',
                     paddingVertical: 8,
                     paddingHorizontal: 12,
-                    borderRadius: 16,
-                    backgroundColor: m.removed || m.hidden ? 'transparent' : mine ? '#1971c2' : t.chip,
+                    borderRadius: radius.xl,
+                    backgroundColor: m.removed || m.hidden ? 'transparent' : mine ? t.primary : t.chip,
                     borderWidth: m.removed || m.hidden ? 1 : 0,
                     borderColor: t.grid,
                   }}
@@ -648,7 +649,7 @@ export function ConversationScreen({
                   ) : (
                     <>
                       {!!m.text && (
-                        <Text selectable style={{ color: mine ? '#fff' : t.text, fontSize: 15 }}>
+                        <Text selectable style={{ color: mine ? '#fff' : t.text, fontSize: font.md }}>
                           {m.text}
                         </Text>
                       )}
@@ -657,9 +658,9 @@ export function ConversationScreen({
                   )}
                 </Pressable>
               )}
-              <Text style={{ color: t.muted, fontSize: 11, marginTop: 2, marginHorizontal: 4 }}>{when(m.createdAt)}</Text>
+              <Text style={{ color: t.muted, fontSize: font.tiny, marginTop: 2, marginHorizontal: 4 }}>{when(m.createdAt)}</Text>
               {m.marketing && !m.removed && !m.hidden && (
-                <Text style={{ color: t.muted, fontSize: 12, marginTop: 2, marginHorizontal: 4, maxWidth: '80%', textAlign: mine ? 'right' : 'left' }}>
+                <Text style={{ color: t.muted, fontSize: font.xs, marginTop: 2, marginHorizontal: 4, maxWidth: '80%', textAlign: mine ? 'right' : 'left' }}>
                   {mine ? (
                     `Sent from Marketing to ${m.marketing.sentTo} ${m.marketing.sentTo === 1 ? 'person' : 'people'}, each in their own conversation.`
                   ) : (
@@ -696,7 +697,7 @@ export function ConversationScreen({
           );
         })}
         {seenBy.length > 0 && (
-          <Text style={{ color: t.muted, fontSize: 12, textAlign: 'right' }}>
+          <Text style={{ color: t.muted, fontSize: font.xs, textAlign: 'right' }}>
             {convo.kind === 'direct' ? 'Seen' : `Seen by ${seenBy.join(', ')}`}
           </Text>
         )}
@@ -726,9 +727,9 @@ export function ConversationScreen({
               maxHeight: 140,
               borderWidth: 1,
               borderColor: t.border,
-              borderRadius: 8,
+              borderRadius: radius.md,
               padding: 10,
-              fontSize: 16,
+              fontSize: font.md,
               color: t.text,
               backgroundColor: t.background,
             }}
@@ -822,7 +823,7 @@ export function NewMessageScreen({
         <Pressable onPress={() => goTo('/messages')} accessibilityRole="link">
           <Text style={{ color: t.accent }}>‹ All messages</Text>
         </Pressable>
-        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>New message</Text>
+        <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>New message</Text>
       </View>
       <Message text={error} />
 
@@ -855,7 +856,7 @@ export function NewMessageScreen({
                 onPress={() => toggle(c)}
                 accessibilityRole="button"
                 accessibilityLabel={`Remove ${fullName(c)}`}
-                style={{ backgroundColor: t.chip, borderRadius: 16, paddingVertical: 6, paddingHorizontal: 12 }}
+                style={{ backgroundColor: t.chip, borderRadius: radius.xl, paddingVertical: 6, paddingHorizontal: 12 }}
               >
                 <Text style={{ color: t.text }}>{fullName(c)} ✕</Text>
               </Pressable>
@@ -882,7 +883,7 @@ export function NewMessageScreen({
             accessibilityState={{ checked: isChosen(p.user) }}
             style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid }}
           >
-            <Text style={{ fontSize: 18, color: isChosen(p.user) ? t.accent : t.muted }}>{isChosen(p.user) ? '☑' : '☐'}</Text>
+            <Text style={{ fontSize: font.lg, color: isChosen(p.user) ? t.accent : t.muted }}>{isChosen(p.user) ? '☑' : '☐'}</Text>
             <View style={{ flex: 1 }}>
               <Text style={{ color: t.text, fontWeight: '600' }}>{fullName(p.user)}</Text>
               {p.about.length > 0 && <Text style={{ color: t.mutedStrong }}>{p.about.join(' · ')}</Text>}

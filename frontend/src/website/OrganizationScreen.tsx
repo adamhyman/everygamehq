@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 
 import { SPORTS } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { agesLabel, api, priceLabel, ApiError, eventPath, leaguePath, mediaUrl, organizationPath, teamPath, type ApiUser, type Organization } from './api';
 import { longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
 import { showAddress } from './routes';
@@ -59,11 +59,11 @@ export function OrganizationScreen({
           <Image
             source={{ uri: mediaUrl(org.photo) }}
             resizeMode="contain"
-            style={{ width: '100%', height: 260, borderRadius: 8, backgroundColor: t.chip, marginBottom: 12 }}
+            style={{ width: '100%', height: 260, borderRadius: radius.md, backgroundColor: t.chip, marginBottom: 12 }}
             accessibilityLabel={`Photo of ${org.name}`}
           />
         )}
-        <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>{org.name}</Text>
+        <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{org.name}</Text>
         {!!org.description && <Text style={[line, { color: t.text, marginTop: 12 }]}>{org.description}</Text>}
         {org.youRun && (
           <View style={{ marginTop: 12, flexDirection: 'row' }}>
@@ -77,10 +77,10 @@ export function OrganizationScreen({
           {org.leagues.map((league) => (
             <Pressable key={league.slug} onPress={() => goTo(leaguePath(league.slug))} accessibilityRole="link" style={row}>
               {!!league.photo && (
-                <Image source={{ uri: mediaUrl(league.photo) }} style={{ width: 48, height: 48, borderRadius: 6, backgroundColor: t.chip }} />
+                <Image source={{ uri: mediaUrl(league.photo) }} style={{ width: 48, height: 48, borderRadius: radius.sm, backgroundColor: t.chip }} />
               )}
               <View style={{ flex: 1, minWidth: 160 }}>
-                <Text style={{ color: t.accent, fontWeight: '700', fontSize: 16 }}>{league.name}</Text>
+                <Text style={{ color: t.accent, fontWeight: '700', fontSize: font.md }}>{league.name}</Text>
                 <Text style={line}>{SPORTS[league.sport].name}</Text>
               </View>
             </Pressable>
@@ -95,7 +95,7 @@ export function OrganizationScreen({
             return (
               <Pressable key={e.id} onPress={() => goTo(eventPath(e))} accessibilityRole="link" style={row}>
                 <View style={{ flex: 1, minWidth: 200 }}>
-                  <Text style={{ color: t.accent, fontWeight: '700', fontSize: 16 }}>{e.title}</Text>
+                  <Text style={{ color: t.accent, fontWeight: '700', fontSize: font.md }}>{e.title}</Text>
                   <Text style={line}>
                     {longDate(e.date)}, {timeRange(e.date, e.start, e.end)}
                     {zoneNote(e.timezone)}
@@ -120,7 +120,7 @@ export function OrganizationScreen({
           {teams.map((team) => {
             const name = (
               <>
-                <Text style={{ color: team.youCanOpen ? t.accent : t.heading, fontWeight: '700', fontSize: 16 }}>{team.name}</Text>
+                <Text style={{ color: team.youCanOpen ? t.accent : t.heading, fontWeight: '700', fontSize: font.md }}>{team.name}</Text>
                 <Text style={line}>{SPORTS[team.sport].name}</Text>
               </>
             );

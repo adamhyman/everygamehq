@@ -6,7 +6,7 @@ import { ActivityIndicator, Image, Platform, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
-import { useTheme } from '../theme';
+import { radius, useTheme } from '../theme';
 import { api, mediaUrl, type ApiUser } from './api';
 import { Button, confirm, Message } from './ui';
 
@@ -184,7 +184,7 @@ export function GroupPhoto({
     <View style={{ marginBottom: 12, gap: 8 }}>
       <Message text={error} />
       {busy ? (
-        <View style={{ height: 120, borderRadius: 8, backgroundColor: t.chip, alignItems: 'center', justifyContent: 'center' }}>
+        <View style={{ height: 120, borderRadius: radius.md, backgroundColor: t.chip, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator />
         </View>
       ) : (
@@ -192,7 +192,7 @@ export function GroupPhoto({
           <Image
             source={{ uri: mediaUrl(shown) }}
             resizeMode="contain"
-            style={{ width: '100%', height: 260, borderRadius: 8, backgroundColor: t.chip }}
+            style={{ width: '100%', height: 260, borderRadius: radius.md, backgroundColor: t.chip }}
             accessibilityLabel={`Photo of ${name}`}
           />
         )

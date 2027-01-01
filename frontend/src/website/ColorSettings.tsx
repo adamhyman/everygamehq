@@ -3,7 +3,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import { DARK_THEME, LIGHT_THEME, useTheme } from '../theme';
+import { DARK_THEME, LIGHT_THEME, useTheme, font, radius } from '../theme';
 import { api, ApiError, type ApiUser } from './api';
 import {
   CalendarColorsContext,
@@ -161,8 +161,8 @@ function ModeColors({
   const outside = available ? colors.available : colors.notAvailable;
   return (
     <View style={{ marginTop: 8, marginBottom: 16 }}>
-      <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 8 }}>{title}</Text>
-      <View style={{ flexDirection: 'row', gap: 8, padding: 8, borderRadius: 10, backgroundColor: page.background, borderWidth: 1, borderColor: t.grid }}>
+      <Text style={{ fontSize: font.md, fontWeight: '700', color: t.heading, marginBottom: 8 }}>{title}</Text>
+      <View style={{ flexDirection: 'row', gap: 8, padding: 8, borderRadius: radius.md, backgroundColor: page.background, borderWidth: 1, borderColor: t.grid }}>
         <SampleDay label={available ? 'Not available' : 'A day'} day={14} background={colors.notAvailable} border={page.grid} caption={page.muted} events={events} />
         <SampleDay label="Outside the month" day={1} background={outside} faded border={page.grid} caption={page.muted} events={events} hours={available} />
         {available && (
@@ -182,7 +182,7 @@ function ModeColors({
                 accessibilityLabel={`${title}: ${row.label}, ${colors[row.key]}`}
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }}
               >
-                <View style={{ width: 24, height: 24, borderRadius: 6, backgroundColor: colors[row.key], borderWidth: 1, borderColor: t.border }} />
+                <View style={{ width: 24, height: 24, borderRadius: radius.sm, backgroundColor: colors[row.key], borderWidth: 1, borderColor: t.border }} />
                 <Text style={{ flex: 1, color: t.text }}>{row.label}</Text>
                 <Text style={{ color: t.accent }}>{isOpen ? 'Done' : 'Change'}</Text>
               </Pressable>
@@ -222,16 +222,16 @@ function SampleDay({
 }) {
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
-      <View style={{ minHeight: 100, borderRadius: 8, padding: 4, borderWidth: 1, borderColor: border, backgroundColor: background, opacity: faded ? 0.35 : 1 }}>
+      <View style={{ minHeight: 100, borderRadius: radius.md, padding: 4, borderWidth: 1, borderColor: border, backgroundColor: background, opacity: faded ? 0.35 : 1 }}>
         <Text style={{ fontWeight: '600', color: inkOn(background) }}>{day}</Text>
         {hours && (
-          <Text numberOfLines={1} style={{ fontSize: 10, color: inkOn(background, true), marginTop: 2 }}>
+          <Text numberOfLines={1} style={{ fontSize: font.tiny, color: inkOn(background, true), marginTop: 2 }}>
             {timeLabel(9 * 60, true)}–{timeLabel(17 * 60, true)}
           </Text>
         )}
         <DayEvents events={events} view="month" limit={events.length} background={background} />
       </View>
-      <Text numberOfLines={2} style={{ fontSize: 12, color: caption, textAlign: 'center', marginTop: 4 }}>
+      <Text numberOfLines={2} style={{ fontSize: font.xs, color: caption, textAlign: 'center', marginTop: 4 }}>
         {label}
       </Text>
     </View>

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import {
   addDays,
   CalendarHeader,
@@ -127,7 +127,7 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
       {view !== 'timeline' && (
         <View style={{ flexDirection: 'row' }}>
           {WEEKDAYS.map((d) => (
-            <Text key={d} style={{ flex: 1, textAlign: 'center', color: t.muted, fontWeight: '600', fontSize: 12, marginBottom: 4 }}>
+            <Text key={d} style={{ flex: 1, textAlign: 'center', color: t.muted, fontWeight: '600', fontSize: font.xs, marginBottom: 4 }}>
               {d}
             </Text>
           ))}
@@ -163,7 +163,7 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
                 <View
                   style={{
                     minHeight: dayBoxHeight(view, monthSize.height),
-                    borderRadius: 8,
+                    borderRadius: radius.md,
                     padding: 4,
                     borderWidth: on ? 2 : 1,
                     borderColor: on ? t.accent : t.grid,
@@ -189,7 +189,7 @@ export function MyCalendar({ goTo }: { goTo?: (path: string) => void }) {
       {/* A picked date's events. */}
       {selected && events && (
         <View style={{ marginTop: 16 }}>
-          <Text style={{ fontSize: 16, fontWeight: '700', color: t.heading, marginBottom: 4 }}>{longDate(selected)}</Text>
+          <Text style={{ fontSize: font.md, fontWeight: '700', color: t.heading, marginBottom: 4 }}>{longDate(selected)}</Text>
           {picked.length ? picked.map((e) => e.node) : <Text style={{ color: t.muted }}>Nothing that day.</Text>}
         </View>
       )}
@@ -241,7 +241,7 @@ function FamilyCalendar({ user, goTo }: { user: ApiUser; goTo?: (path: string) =
   const [section, setSection] = useState<'calendar' | 'events' | 'settings'>('calendar');
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Calendar</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Calendar</Text>
       <Choice options={SECTIONS} value={section} onChange={setSection} />
       {/* Hidden rather than removed, so going back to the calendar doesn't load it again. */}
       <View style={{ gap: 16, display: section === 'calendar' ? 'flex' : 'none' }}>

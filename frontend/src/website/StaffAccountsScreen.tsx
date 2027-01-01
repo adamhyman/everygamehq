@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { api, ApiError, fullName, type ApiUser, type FoundAccount, type StaffAccountPage, type StaffPerson } from './api';
 import { Card, Field, Message } from './ui';
 
@@ -13,7 +13,6 @@ const when = (ms: number) =>
   new Date(ms).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
-const RED = '#c92a2a';
 
 const ROLE_NAMES: Record<string, string> = { player: 'Player', coach: 'Coach', parent: 'Parent / Guardian' };
 
@@ -66,7 +65,7 @@ export function StaffAccountsScreen({ user, id, goTo }: { user: ApiUser; id: num
 
   return (
     <View style={{ maxWidth: 960, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Accounts</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Accounts</Text>
       <Field
         label="Find an account"
         placeholder="Name, email, phone, username, or id"
@@ -89,9 +88,9 @@ export function StaffAccountsScreen({ user, id, goTo }: { user: ApiUser; id: num
               >
                 <Text style={{ color: t.accent, fontWeight: '700' }}>
                   {fullName(a)}
-                  {!a.active && <Text style={{ color: RED, fontWeight: '400' }}> (turned off)</Text>}
+                  {!a.active && <Text style={{ color: t.danger, fontWeight: '400' }}> (turned off)</Text>}
                 </Text>
-                <Text style={{ color: t.muted, fontSize: 13 }}>
+                <Text style={{ color: t.muted, fontSize: font.sm }}>
                   {[kindOf(a), a.username && `@${a.username}`, a.email, a.phone, `joined ${day(a.joinedAt)}`, `#${a.id}`]
                     .filter(Boolean)
                     .join(' · ')}
@@ -124,9 +123,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function Count({ n, label, warn }: { n: number; label: string; warn?: boolean }) {
   const { t } = useTheme();
   return (
-    <View style={{ minWidth: 110, padding: 12, borderRadius: 8, backgroundColor: t.chip, flexGrow: 1 }}>
-      <Text style={{ fontSize: 22, fontWeight: '800', color: warn && n ? RED : t.heading }}>{n}</Text>
-      <Text style={{ color: t.mutedStrong, fontSize: 13 }}>{label}</Text>
+    <View style={{ minWidth: 110, padding: 12, borderRadius: radius.md, backgroundColor: t.chip, flexGrow: 1 }}>
+      <Text style={{ fontSize: font.xl, fontWeight: '800', color: warn && n ? t.danger : t.heading }}>{n}</Text>
+      <Text style={{ color: t.mutedStrong, fontSize: font.sm }}>{label}</Text>
     </View>
   );
 }
@@ -146,7 +145,7 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
     person ? (
       <Text accessibilityRole="link" style={{ color: t.accent, fontWeight: '600' }} onPress={() => open(person.id)}>
         {fullName(person)}
-        {!person.active && <Text style={{ color: RED, fontWeight: '400' }}> (turned off)</Text>}
+        {!person.active && <Text style={{ color: t.danger, fontWeight: '400' }}> (turned off)</Text>}
       </Text>
     ) : (
       <Text style={{ color: t.muted }}>a deleted account</Text>
@@ -162,7 +161,7 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
     value ? (
       <>
         {value}
-        <Text style={{ color: verified ? t.muted : RED }}>{verified ? ' · verified' : ' · not verified'}</Text>
+        <Text style={{ color: verified ? t.muted : t.danger }}>{verified ? ' · verified' : ' · not verified'}</Text>
       </>
     ) : (
       <Text style={{ color: t.muted }}>None</Text>
@@ -184,7 +183,7 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
       <Card>
         <View style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12 }}>
-            <Text style={{ fontSize: 24, fontWeight: '800', color: t.heading }}>{fullName(a)}</Text>
+            <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{fullName(a)}</Text>
             <Text style={{ color: t.muted }}>
               #{a.id}
               {a.username ? ` · @${a.username}` : ''}
@@ -196,7 +195,7 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
             {a.djangoAdmin ? ' · Django admin' : ''}
           </Text>
           {stateText && (
-            <Text style={{ color: RED, fontWeight: '700' }}>
+            <Text style={{ color: t.danger, fontWeight: '700' }}>
               {stateText}
               {state.by === 'parent' && state.byPerson && (
                 <>
@@ -207,7 +206,7 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
             </Text>
           )}
           {page.ban && (
-            <Text style={{ color: RED, fontWeight: '700' }}>
+            <Text style={{ color: t.danger, fontWeight: '700' }}>
               Stopped from messaging {day(page.ban.createdAt)}
               {page.ban.staff ? ` by ${fullName(page.ban.staff)}` : ''}
             </Text>
@@ -400,12 +399,12 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
               page.reports.map((r, i) => (
                 <View key={`${r.about}-${r.id}`} style={{ paddingVertical: 6, borderTopWidth: i ? 1 : 0, borderTopColor: t.grid }}>
                   <Text style={{ color: t.text }}>
-                    <Text style={{ fontWeight: '700', color: r.reason === 'safety' ? RED : t.text }}>{r.reasonLabel || 'Reported'}</Text>
+                    <Text style={{ fontWeight: '700', color: r.reason === 'safety' ? t.danger : t.text }}>{r.reasonLabel || 'Reported'}</Text>
                     {' '}· {r.about === 'person' ? 'them' : `a ${r.about}`}
-                    {r.open ? <Text style={{ color: RED }}> · waiting</Text> : <Text style={{ color: t.muted }}> · looked into</Text>}
+                    {r.open ? <Text style={{ color: t.danger }}> · waiting</Text> : <Text style={{ color: t.muted }}> · looked into</Text>}
                   </Text>
                   {!!r.details && <Text style={{ color: t.text }}>"{r.details}"</Text>}
-                  <Text style={{ color: t.muted, fontSize: 13 }}>
+                  <Text style={{ color: t.muted, fontSize: font.sm }}>
                     By <Person person={r.reportedBy} />, {when(r.createdAt)}
                   </Text>
                 </View>
@@ -420,7 +419,7 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
             <Row label="Photos and videos">
               {photos.uploaded} added
               {photos.deleted ? `, ${photos.deleted} deleted` : ''}
-              {photos.hidden ? <Text style={{ color: RED }}>, {photos.hidden} hidden by reports</Text> : null}
+              {photos.hidden ? <Text style={{ color: t.danger }}>, {photos.hidden} hidden by reports</Text> : null}
             </Row>
             <Row label="Tagged in">{photos.taggedIn}</Row>
             <Row label="Conversations">{messages.conversations}</Row>
@@ -453,10 +452,10 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
                   <View key={i} style={{ paddingVertical: 6, borderTopWidth: 1, borderTopColor: t.grid }}>
                     <Text style={{ color: t.text }}>
                       {m.text ? `Text: ${m.type.toLowerCase()}` : m.subject}
-                      {m.status !== 'sent' && <Text style={{ color: RED }}> · {m.status}</Text>}
+                      {m.status !== 'sent' && <Text style={{ color: t.danger }}> · {m.status}</Text>}
                     </Text>
-                    {!!m.error && <Text style={{ color: RED, fontSize: 13 }}>{m.error}</Text>}
-                    <Text style={{ color: t.muted, fontSize: 13 }}>
+                    {!!m.error && <Text style={{ color: t.danger, fontSize: font.sm }}>{m.error}</Text>}
+                    <Text style={{ color: t.muted, fontSize: font.sm }}>
                       {m.text ? 'Text' : m.type} · {when(m.sentAt)}
                     </Text>
                   </View>
@@ -473,7 +472,7 @@ function AccountView({ page, open, goTo }: { page: StaffAccountPage; open: (id: 
                   <Text style={{ color: t.text }}>
                     <Text style={{ fontWeight: '700' }}>{s.staff ? fullName(s.staff) : 'Former staff'}</Text> · {s.label}
                   </Text>
-                  <Text style={{ color: t.muted, fontSize: 13 }}>{when(s.createdAt)}</Text>
+                  <Text style={{ color: t.muted, fontSize: font.sm }}>{when(s.createdAt)}</Text>
                 </View>
               ))
             ) : (

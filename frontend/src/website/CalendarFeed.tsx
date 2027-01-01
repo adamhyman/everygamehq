@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Text, View } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { radius, useTheme } from '../theme';
 import { activeSports, api, ApiError, WEB_URL, type ApiUser, type CalendarFeed, type CalendarFeedApp } from './api';
 import { Button, Card, Choice, confirm, copy, Message } from './ui';
 
@@ -124,7 +124,7 @@ export function CalendarFeedLinks({ person, child }: { person: ApiUser; child?: 
         </Text>
         .
       </Text>
-      <Text selectable style={{ color: t.text, backgroundColor: t.background, padding: 10, borderRadius: 8, marginBottom: 10 }}>
+      <Text selectable style={{ color: t.text, backgroundColor: t.background, padding: 10, borderRadius: radius.md, marginBottom: 10 }}>
         {feed.url}
       </Text>
       <Text style={body}>

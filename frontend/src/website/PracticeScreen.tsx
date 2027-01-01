@@ -13,7 +13,7 @@ import { formatDate, startOfDay } from '../dates';
 import { practiceLine, practiceShots } from '../practice';
 import { PracticeChartsScreen } from '../screens/PracticeChartsScreen';
 import { SPORTS, type Sport } from '../sports';
-import { useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { activeSports, api, ApiError, fullName, hasBeta, hasRole, type ApiPracticeSession, type ApiUser, type SyncData } from './api';
 import { DrillsPractice } from './DrillsPractice';
 import { GameStats } from './GameStats';
@@ -241,7 +241,7 @@ export function PracticeScreen({ user, playerId: startPlayer = null }: { user: A
 
   return (
     <View style={{ maxWidth: 860, width: '100%', alignSelf: 'center', gap: 16 }}>
-      <Text style={{ fontSize: 26, fontWeight: '800', color: t.heading }}>Practice</Text>
+      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>Practice</Text>
       {!player ? (
         <Card>
           <Text style={body}>No players yet. Add a youth player on your Account page, then record their practice here.</Text>
@@ -383,7 +383,7 @@ export function PracticeScreen({ user, playerId: startPlayer = null }: { user: A
                       <ShotButton label="Make" color="#2f9e44" onPress={() => setTaps((prev) => [...prev, true])} />
                       <ShotButton label="Miss" color="#e03131" onPress={() => setTaps((prev) => [...prev, false])} />
                     </View>
-                    <Text style={{ fontSize: 22, fontWeight: '800', color: t.heading, textAlign: 'center', marginVertical: 12 }}>
+                    <Text style={{ fontSize: font.xl, fontWeight: '800', color: t.heading, textAlign: 'center', marginVertical: 12 }}>
                       {taps.length ? `${made} of ${taps.length} (${Math.round((100 * made) / taps.length)}%)` : 'Tap Make or Miss for each shot'}
                     </Text>
                     {taps.length > 0 && (
@@ -424,7 +424,7 @@ export function PracticeScreen({ user, playerId: startPlayer = null }: { user: A
                             onSubmitEditing={saveEntry}
                           />
                         </View>
-                        {entryTooMany && <Text style={{ color: '#e03131', marginBottom: 8 }}>Made can't be more than attempts.</Text>}
+                        {entryTooMany && <Text style={{ color: t.dangerSolid, marginBottom: 8 }}>Made can't be more than attempts.</Text>}
                         <View style={{ flexDirection: 'row', gap: 8 }}>
                           <Button label="Save" onPress={saveEntry} busy={busy} disabled={!canSaveEntry} />
                           <Button label="Cancel" kind="secondary" onPress={() => setEntry(null)} />
@@ -487,9 +487,9 @@ function ShotButton({ label, color, onPress }: { label: string; color: string; o
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      style={({ pressed }) => ({ flex: 1, backgroundColor: color, opacity: pressed ? 0.75 : 1, borderRadius: 12, paddingVertical: 20, alignItems: 'center' })}
+      style={({ pressed }) => ({ flex: 1, backgroundColor: color, opacity: pressed ? 0.75 : 1, borderRadius: radius.lg, paddingVertical: 20, alignItems: 'center' })}
     >
-      <Text style={{ color: '#fff', fontSize: 20, fontWeight: '800' }}>{label}</Text>
+      <Text style={{ color: '#fff', fontSize: font.xl, fontWeight: '800' }}>{label}</Text>
     </Pressable>
   );
 }

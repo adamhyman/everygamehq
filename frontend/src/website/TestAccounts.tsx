@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
 import { api, saveToken, TEST_ACCOUNTS, TEST_LOGIN, type ApiUser } from './api';
+import { font, radius } from '../theme';
 
 export function TestAccountBar({ user, onSignedIn }: { user: ApiUser | null; onSignedIn: (user: ApiUser) => void }) {
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +32,7 @@ export function TestAccountBar({ user, onSignedIn }: { user: ApiUser | null; onS
         backgroundColor: '#fff3bf',
       }}
     >
-      <Text style={{ color: '#8a5a00', fontWeight: '700', fontSize: 13 }}>Development · Log in as:</Text>
+      <Text style={{ color: '#8a5a00', fontWeight: '700', fontSize: font.sm }}>Development · Log in as:</Text>
       {TEST_ACCOUNTS.map((a) => {
         const on = user?.email === a.identifier;
         return (
@@ -40,13 +41,13 @@ export function TestAccountBar({ user, onSignedIn }: { user: ApiUser | null; onS
             onPress={() => logInAs(a.identifier)}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: on ? '#8a5a00' : '#ffe8a1' }}
+            style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: radius.md, backgroundColor: on ? '#8a5a00' : '#ffe8a1' }}
           >
-            <Text style={{ color: on ? '#fff' : '#8a5a00', fontSize: 13, fontWeight: '600' }}>{a.label}</Text>
+            <Text style={{ color: on ? '#fff' : '#8a5a00', fontSize: font.sm, fontWeight: '600' }}>{a.label}</Text>
           </Pressable>
         );
       })}
-      {error && <Text style={{ color: '#c92a2a', fontSize: 13 }}>{error}</Text>}
+      {error && <Text style={{ color: '#c92a2a', fontSize: font.sm }}>{error}</Text>}
     </View>
   );
 }
