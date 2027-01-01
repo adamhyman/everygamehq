@@ -12,7 +12,7 @@ import { DARK_THEME, LIGHT_THEME, ThemeContext } from './src/theme';
 import { Logo } from './src/components/Logo';
 import { type Tab, TabIcon } from './src/components/TabIcon';
 import { NbaLiveScreen } from './src/screens/NbaLiveScreen';
-import { api, ApiError, fullName, restoreSession, saveToken, whenSignedOut, type ApiUser } from './src/website/api';
+import { api, restoreSession, saveToken, whenSignedOut, type ApiUser } from './src/website/api';
 import { HELP_PATH } from './src/website/HelpScreen';
 import { APP_NAME, LEGAL_PATHS } from './src/website/LegalScreen';
 import { Page } from './src/website/Page';
@@ -21,7 +21,7 @@ import { canMessage, onMessagesRead } from './src/website/MessagesScreen';
 import { GoToContext, routeFromPath, type Route } from './src/website/routes';
 import { hasSchedule } from './src/website/ScheduleScreen';
 import { TestAccountBar } from './src/website/TestAccounts';
-import { Button, Message } from './src/website/ui';
+import { Button } from './src/website/ui';
 
 const TABS: { key: Tab; label: string }[] = [
   { key: 'home', label: 'Home' },
@@ -50,13 +50,6 @@ const tabRoute = (tab: Tab): Route => ({ page: 'section', section: tab === 'inbo
 type Opened = { id: number; route: Route };
 let nextId = 1;
 
-// A parent's login link opens the app at .../login?token=..., like everygamehq://login?token=abc, or in Expo Go
-// exp://192.168.1.20:8081/--/login?token=abc.
-function loginTokenFrom(url: string | null | undefined) {
-  const m = url?.match(/\/login\/?\?(?:[^#]*&)?token=([^&#]+)/);
-  return m ? decodeURIComponent(m[1]) : null;
-}
-
 // The website address a link to the app is for: everygamehq://team/5, exp://192.168.1.20:8081/--/team/5, or
 // https://www.everygamehq.com/team/5 are all /team/5.
 function pathFrom(url: string) {
@@ -79,12 +72,9 @@ export default function App() {
   const [stack, setStack] = useState<Opened[]>([]);
   const [unread, setUnread] = useState(0);
   const [unreadMessages, setUnreadMessages] = useState(0);
-  // How using a login link went, until you move on.
-  const [linkNote, setLinkNote] = useState<{ text: string; kind: 'success' | 'error' } | null>(null);
 
   const goTo = useCallback((path: string) => {
     const route = routeFromPath(path);
-    setLinkNote(null);
     const inTab = route.page === 'section' ? TAB_OF[route.section] : undefined;
     if (inTab) {
       setTab(inTab);
@@ -102,7 +92,6 @@ export default function App() {
 
   // A tab opens as it was left, without the pages that were on top of it.
   const selectTab = (next: Tab) => {
-    setLinkNote(null);
     // Tapping the tab you're on goes back to where it opens.
     if (next !== tab || !stack.length) setTabPage(tabRoute(next));
     setTab(next);
@@ -110,20 +99,6 @@ export default function App() {
   };
 
   const back = () => setStack((prev) => prev.slice(0, -1));
-
-  // Logs in as the youth a parent's login link is for. Says whether it worked.
-  const logInWithLink = async (token: string) => {
-    try {
-      const session = await api.redeemLoginLink(token);
-      await saveToken(session.token);
-      setUser(session.user);
-      setLinkNote({ text: `You're logged in as ${fullName(session.user)}.`, kind: 'success' });
-      return true;
-    } catch (e) {
-      setLinkNote({ text: e instanceof ApiError ? e.message : 'Something went wrong.', kind: 'error' });
-      return false;
-    }
-  };
 
   // Links to the app, whether one started it or arrived while it was open.
   const openLink = (url: string | null | undefined) => {
@@ -139,25 +114,14 @@ export default function App() {
     whenSignedOut(() => setUser(null));
     (async () => {
       const url = await Linking.getInitialURL().catch(() => null);
-      const token = loginTokenFrom(url);
-      if (!token || !(await logInWithLink(token))) setUser(await restoreSession());
+      setUser(await restoreSession());
       setReady(true);
-      if (!token) openLink(url);
+      openLink(url);
       // A notification tapped to start the app opens its page.
       const pushed = pushThatOpenedApp();
       if (pushed) goTo(pushed);
     })();
-    const subscription = Linking.addEventListener('url', ({ url }) => {
-      const token = loginTokenFrom(url);
-      if (token) {
-        logInWithLink(token);
-        setStack([]);
-        setTab('home');
-        setTabPage(tabRoute('home'));
-      } else {
-        openLink(url);
-      }
-    });
+    const subscription = Linking.addEventListener('url', ({ url }) => openLink(url));
     return () => subscription.remove();
   }, []);
 
@@ -245,11 +209,6 @@ export default function App() {
       keyboardShouldPersistTaps="handled"
       automaticallyAdjustKeyboardInsets
     >
-      {linkNote && shown && (
-        <View style={{ marginBottom: 16 }}>
-          <Message text={linkNote.text} kind={linkNote.kind} />
-        </View>
-      )}
       {content}
     </ScrollView>
   );

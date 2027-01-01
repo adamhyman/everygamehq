@@ -55,6 +55,8 @@ export type Route =
   // For EveryGameHQ staff: finding an account, or with id, everything about it.
   | { page: 'staffAccounts'; id: number | null }
   | { page: 'invite'; token: string }
+  // Logging in with the one-time link a parent made for their child.
+  | { page: 'loginLink'; token: string }
   // How you're told about notifications, or with youthId, one of your children.
   | { page: 'notificationSettings'; youthId: number | null }
   // Choosing the app's icon, in the phone app.
@@ -108,6 +110,8 @@ export function routeFromPath(address: string): Route {
     return { page: 'marketing', organizationId: Number(queryValue(query, 'org')) || null, eventId: Number(queryValue(query, 'event')) || null };
   const token = path === '/invite' ? queryValue(query, 'token') : null;
   if (token) return { page: 'invite', token };
+  const loginToken = path === '/login' ? queryValue(query, 'token') : null;
+  if (loginToken) return { page: 'loginLink', token: loginToken };
   const stopToken = path === '/stop-messages' ? queryValue(query, 'token') : null;
   if (stopToken) return { page: 'stopMessages', token: stopToken };
   if (path === '/signup') {

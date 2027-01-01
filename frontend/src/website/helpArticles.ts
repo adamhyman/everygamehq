@@ -91,7 +91,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       },
       { h: 'Letting your child use the app' },
       {
-        p: 'Parents can make a one-time login link so a child can use EveryGameHQ on their own phone. On the Account page, pick your child and open **Login**, then under **Log Sam in on their device** (with your child\'s name), choose **Make a login link**. The link works once and expires after 7 days.',
+        p: 'Parents can make a one-time login link so a child can use EveryGameHQ on their own phone or computer, on the website or in the app. On the Account page, pick your child and open **Login**, then under **Log Sam in on their device** (with your child\'s name), choose **Make a login link**. Send it to your child, who opens it and chooses **Log in**. The link works once and expires after 7 days.',
       },
       { h: 'Removing a player' },
       { p: 'Pick the player, open **Family**, then choose **Remove from my players**. Their stats stay on their account. If they have other parents or guardians, those people are told.' },

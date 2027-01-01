@@ -495,6 +495,13 @@ class LoginLinkTests(TestCase):
 
         self.assertEqual(self.use(token).status_code, 400)
 
+    @override_settings(WEB_APP_URL='https://web.example.com')
+    def test_the_page_opens_the_website_or_the_app(self):
+        page = self.client.get('/login/abc/')
+        self.assertContains(page, 'href="https://web.example.com/login?token=abc"')
+        self.assertContains(page, 'href="everygamehq://login?token=abc"')
+        self.assertContains(page, 'https://web.example.com/email/logo.png')
+
     def test_opening_the_page_doesnt_use_the_link(self):
         token = self.token_from(self.make_link())
         page = self.client.get(f'/login/{token}/')

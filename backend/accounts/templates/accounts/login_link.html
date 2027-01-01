@@ -6,15 +6,22 @@
   <title>Log in to EveryGameHQ</title>
   <style>
     body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 48px 16px; text-align: center; background: #fff; color: #111; }
+    .logo { display: block; margin: 0 auto 8px; }
     h1 { font-size: 24px; }
-    p { color: #555; }
+    p { color: #555; max-width: 480px; margin-left: auto; margin-right: auto; line-height: 1.4; }
     a.button { display: inline-block; margin-top: 16px; padding: 14px 28px; border-radius: 12px; background: #e8590c; color: #fff; font-weight: 600; text-decoration: none; }
   </style>
 </head>
 <body>
+  {% if logo %}<img class="logo" src="{{ logo }}" width="102" height="72" alt="EveryGameHQ">{% endif %}
   <h1>Log in to EveryGameHQ</h1>
-  <p>Open this link on the phone you'll use to track your shots.</p>
+  <p>Your parent or guardian made this link for you. Use it on your own phone or computer to see your teams, calendar, stats, and practice.</p>
+  {% if web_url %}
+  <a class="button" href="{{ web_url }}">Continue in your browser</a>
+  <p><a href="{{ app_url }}">Or open the EveryGameHQ app</a></p>
+  {% else %}
   <a class="button" href="{{ app_url }}">Open EveryGameHQ</a>
+  {% endif %}
   <p><small>This link works once and expires after 7 days.</small></p>
 </body>
 </html>

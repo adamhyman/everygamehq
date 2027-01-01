@@ -209,7 +209,7 @@ The invite link opens `/invite/<token>/`, a page whose button opens the app at `
 
 An invite works once, expires after 30 days, and stops working if the Youth's parent email or phone changes. Sending a new one to the same address replaces the old one. The Youth and the person who sent the invite can't accept it.
 
-The link opens `/login/<token>/`, a page whose button opens the app at `APP_LOGIN_URL?token=<token>`. The app then calls `login-links/use/`. Opening the page doesn't use up the link, because message apps open links to show previews. A link works once, expires after 7 days, and making a new one stops the old one from working.
+The link opens `/login/<token>/`, a page whose button opens the website at `WEB_APP_URL/login?token=<token>`, with a smaller link that opens the app at `APP_LOGIN_URL?token=<token>` (the app is the button when there's no `WEB_APP_URL`). Both show the same page, which calls `login-links/use/` once the youth chooses Log in, and first says so if someone's already logged in there. Opening the page doesn't use up the link, because message apps open links to show previews. A link works once, expires after 7 days, and making a new one stops the old one from working.
 
 `APP_LOGIN_URL` defaults to `everygamehq://login`, the app's scheme. Expo Go ignores that scheme, so while testing in Expo Go set it to the `exp://` address Expo prints plus `/--/login`.
 

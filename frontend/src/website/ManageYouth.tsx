@@ -524,7 +524,8 @@ export function ManageYouth({
           {!youth.deactivated && (
             <Card title={`Log ${kid} in on their device`}>
               <Text style={body}>
-                Make a one-time link and send it to {kid}. It logs them in to the app, works once, and expires in 7 days.
+                Make a one-time link and send it to {kid}. It logs them in on the website or in the app, works once, and expires in 7 days. Opening it
+                doesn't use it up; choosing Log in does.
               </Text>
               <View style={{ flexDirection: 'row' }}>
                 <Button label="Make a login link" kind="secondary" onPress={makeLoginLink} busy={busy === 'login'} />
@@ -543,7 +544,7 @@ export function ManageYouth({
                         onPress={() =>
                           Linking.openURL(
                             `mailto:${youth.email}?subject=${encodeURIComponent('Your EveryGameHQ login')}&body=${encodeURIComponent(
-                              `Open this link on your phone to log in to EveryGameHQ:\n${loginUrl}`,
+                              `Open this link on your own phone or computer to log in to EveryGameHQ:\n${loginUrl}`,
                             )}`,
                           )
                         }

@@ -130,6 +130,8 @@ export default function Website() {
             ? 'Reports'
             : route.page === 'staffAccounts'
             ? 'Accounts'
+            : route.page === 'loginLink'
+            ? 'Log in'
             : route.page === 'stopMessages'
             ? 'Stop messages'
             : view
@@ -188,7 +190,7 @@ export default function Website() {
                 <Logo height={44} />
                 <Text style={{ fontSize: 20, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
               </Pressable>
-              {user && route.page !== 'invite' && (
+              {user && route.page !== 'invite' && route.page !== 'loginLink' && (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 8 }}>
                   {navLink('home', 'Home')}
                   {navLink('teams', 'Teams')}

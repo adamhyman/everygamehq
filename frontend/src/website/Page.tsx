@@ -12,6 +12,7 @@ import { InviteScreen } from './InviteScreen';
 import { LeagueManageScreen } from './LeagueManageScreen';
 import { LeagueScreen } from './LeagueScreen';
 import { LegalScreen } from './LegalScreen';
+import { LoginLinkScreen } from './LoginLinkScreen';
 import { MarketingScreen } from './MarketingScreen';
 import { ConversationScreen, MessagesScreen, NewMessageScreen } from './MessagesScreen';
 import { NotificationsScreen } from './NotificationsScreen';
@@ -78,6 +79,8 @@ export function Page({
   if (route.page === 'team') return <TeamScreen key={`${route.id}-${user?.id}`} id={route.id} user={user} onSignedIn={setUser} goTo={goTo} />;
   if (route.page === 'event') return <EventScreen key={route.key} eventKey={route.key} user={user} onSignedIn={setUser} goTo={goTo} />;
   if (route.page === 'invite') return <InviteScreen token={route.token} user={user} onSignedIn={setUser} onDone={() => redirect('/')} />;
+  if (route.page === 'loginLink')
+    return <LoginLinkScreen key={route.token} token={route.token} user={user} onSignedIn={setUser} onDone={() => redirect('/')} />;
   if (!user) {
     const signUp = route.page === 'signup';
     return (

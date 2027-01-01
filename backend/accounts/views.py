@@ -416,10 +416,15 @@ def login_link_create(request):
 
 
 def login_link_page(request, token):
-    """The page the child opens from email or iMessage. It only hands the token to the app:
+    """The page the child opens from email or iMessage. It only hands the token to the website or the app:
     opening it doesn't use up the link, since message apps open links themselves to show previews."""
-    app_url = f'{settings.APP_LOGIN_URL}?{urlencode({"token": token})}'
-    return render(request, 'accounts/login_link.html', {'app_url': app_url})
+    query = urlencode({'token': token})
+    web_url = f'{settings.WEB_APP_URL}/login?{query}' if settings.WEB_APP_URL else None
+    return render(
+        request,
+        'accounts/login_link.html',
+        {'app_url': f'{settings.APP_LOGIN_URL}?{query}', 'web_url': web_url, 'logo': email_layout.logo_url()},
+    )
 
 
 @api_view(['POST'])
