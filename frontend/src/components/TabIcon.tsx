@@ -1,9 +1,13 @@
 import Svg, { Rect, Circle, Line, Path } from 'react-native-svg';
 
-// messages is only on the website's Home, whose shortcuts have an icon for each part of the site.
-export type Tab = 'home' | 'teams' | 'schedule' | 'inbox' | 'messages' | 'account' | 'nbaLive';
+// The phone app's tabs.
+export type Tab = 'home' | 'teams' | 'schedule' | 'inbox' | 'account' | 'nbaLive';
 
-export function TabIcon({ tab, color }: { tab: Tab; color: string }) {
+// Those, and the website's icons for parts of the site that aren't tabs in the app, for its header on phones and
+// Home's shortcuts.
+export type Icon = Tab | 'messages' | 'marketing' | 'staff';
+
+export function TabIcon({ tab, color }: { tab: Icon; color: string }) {
   const stroke = { stroke: color, strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, fill: 'none' };
   return (
     <Svg width={24} height={24} viewBox="0 0 24 24">
@@ -42,6 +46,19 @@ export function TabIcon({ tab, color }: { tab: Tab; color: string }) {
           <Path d="M4 6.5 A2.5 2.5 0 0 1 6.5 4 H17.5 A2.5 2.5 0 0 1 20 6.5 V14 A2.5 2.5 0 0 1 17.5 16.5 H10 L6 20 V16.5 A2 2 0 0 1 4 14.5 Z" {...stroke} />
           <Line x1={8.5} y1={8.8} x2={15.5} y2={8.8} {...stroke} />
           <Line x1={8.5} y1={12} x2={13} y2={12} {...stroke} />
+        </>
+      )}
+      {tab === 'marketing' && (
+        <>
+          <Path d="M4 10 V14 H7 L15 18.5 V5.5 L7 10 Z" {...stroke} />
+          <Path d="M7 14 L8.5 19.5 H11 L10 14.8" {...stroke} />
+          <Path d="M18 9.5 A3.5 3.5 0 0 1 18 14.5" {...stroke} />
+        </>
+      )}
+      {tab === 'staff' && (
+        <>
+          <Path d="M12 3.5 L19.5 6.5 V11.5 C19.5 16 16.3 19.2 12 20.5 C7.7 19.2 4.5 16 4.5 11.5 V6.5 Z" {...stroke} />
+          <Path d="M8.8 12 L11 14.2 L15.2 9.8" {...stroke} />
         </>
       )}
       {tab === 'account' && (

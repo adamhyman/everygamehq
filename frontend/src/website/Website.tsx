@@ -1,11 +1,12 @@
 // The parents and coaches website: the Expo app's web build shows this instead of the phone app.
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, View, useColorScheme } from 'react-native';
+import { Pressable, ScrollView, Text, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Logo } from '../components/Logo';
-import { DARK_THEME, LIGHT_THEME, ThemeContext, WEB_FONT, font } from '../theme';
+import { TabIcon, type Icon } from '../components/TabIcon';
+import { DARK_THEME, LIGHT_THEME, ThemeContext, WEB_FONT, font, radius } from '../theme';
 import { api, restoreSession, saveToken, whenSignedOut, type ApiUser } from './api';
 import { HELP_PATH, helpTitle } from './HelpScreen';
 import { type Section } from './HomeScreen';
@@ -30,6 +31,9 @@ if (typeof document !== 'undefined' && !document.getElementById('web-font')) {
   `;
   document.head.appendChild(style);
 }
+
+// Narrower than this, the header shows icons instead of names.
+const PHONE_WIDTH = 700;
 
 // The address in the browser, with what comes after the path.
 const currentAddress = () => window.location.pathname + window.location.search;
@@ -160,6 +164,41 @@ export default function Website() {
     goTo('/');
   };
 
+  // On phones the header's links are icons, in a row of their own under the logo.
+  const phone = useWindowDimensions().width < PHONE_WIDTH;
+  const navIcon = (icon: Icon, label: string, selected: boolean, onPress: () => void, count = 0) => (
+    <Pressable
+      key={icon}
+      onPress={onPress}
+      accessibilityRole="link"
+      accessibilityLabel={count ? `${label}, ${count} new` : label}
+      accessibilityState={{ selected }}
+      style={{ flex: 1, alignItems: 'center', paddingTop: 6, paddingBottom: 8, borderBottomWidth: 2, borderBottomColor: selected ? t.accent : 'transparent' }}
+    >
+      <TabIcon tab={icon} color={selected ? t.accent : t.mutedStrong} />
+      {count > 0 && (
+        <View
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: '50%',
+            marginLeft: 6,
+            minWidth: 18,
+            height: 18,
+            borderRadius: radius.pill,
+            paddingHorizontal: 4,
+            backgroundColor: t.dangerSolid,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Text style={{ color: '#fff', fontSize: font.tiny, fontWeight: '700' }}>{count > 99 ? '99+' : count}</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+  const showNav = !!user && route.page !== 'invite' && route.page !== 'loginLink';
+
   const navLink = (key: Section, label: string) => (
     <Pressable
       onPress={() => show(key)}
@@ -181,66 +220,94 @@ export default function Website() {
         <SafeAreaProvider>
           <View style={{ flex: 1, backgroundColor: t.background }}>
             {ready && <TestAccountBar user={user} onSignedIn={setUser} />}
-            <View
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                gap: 8,
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                paddingHorizontal: 16,
-                paddingVertical: 12,
-                backgroundColor: t.surface,
-                borderBottomWidth: 1,
-                borderBottomColor: t.grid,
-              }}
-            >
-              <Pressable
-                onPress={() => show('home')}
-                accessibilityRole="link"
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
-              >
-                <Logo height={44} />
-                <Text style={{ fontSize: font.xl, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
-              </Pressable>
-              {user && route.page !== 'invite' && route.page !== 'loginLink' && (
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 8 }}>
-                  {navLink('home', 'Home')}
-                  {navLink('teams', 'Teams')}
-                  {hasSchedule(user) && navLink('schedule', 'Calendar')}
-                  {canMessage(user) && navLink('messages', unreadMessages ? `Messages (${unreadMessages})` : 'Messages')}
-                  {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
-                  {navLink('account', 'Account')}
-                  {canMarket(user) && (
-                    <Pressable
-                      onPress={() => goTo('/marketing')}
-                      accessibilityRole="link"
-                      accessibilityState={{ selected: route.page === 'marketing' }}
-                      style={{
-                        paddingVertical: 6,
-                        borderBottomWidth: 2,
-                        borderBottomColor: route.page === 'marketing' ? t.accent : 'transparent',
-                      }}
-                    >
-                      <Text style={{ color: route.page === 'marketing' ? t.heading : t.mutedStrong, fontWeight: '600' }}>Marketing</Text>
-                    </Pressable>
+            {phone ? (
+              <View style={{ backgroundColor: t.surface, borderBottomWidth: 1, borderBottomColor: t.grid }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingTop: 10, paddingBottom: showNav ? 4 : 10 }}>
+                  <Pressable onPress={() => show('home')} accessibilityRole="link" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Logo height={34} />
+                    <Text style={{ fontSize: font.lg, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
+                  </Pressable>
+                  {showNav && (
+                    <Text accessibilityRole="button" onPress={logOut} style={{ color: t.accent, fontWeight: '600', padding: 6 }}>
+                      Log out
+                    </Text>
                   )}
-                  {user.staff && (
-                    <Pressable
-                      onPress={() => goTo('/staff/reports')}
-                      accessibilityRole="link"
-                      accessibilityState={{ selected: staffPage }}
-                      style={{ paddingVertical: 6, borderBottomWidth: 2, borderBottomColor: staffPage ? t.accent : 'transparent' }}
-                    >
-                      <Text style={{ color: staffPage ? t.heading : t.mutedStrong, fontWeight: '600' }}>
-                        {waitingReports ? `Staff (${waitingReports})` : 'Staff'}
-                      </Text>
-                    </Pressable>
-                  )}
-                  <Button label="Log out" kind="secondary" onPress={logOut} />
                 </View>
-              )}
-            </View>
+                {showNav && user && (
+                  <View style={{ flexDirection: 'row', paddingHorizontal: 4 }}>
+                    {navIcon('home', 'Home', view === 'home', () => show('home'))}
+                    {navIcon('teams', 'Teams', view === 'teams', () => show('teams'))}
+                    {hasSchedule(user) && navIcon('schedule', 'Calendar', view === 'schedule', () => show('schedule'))}
+                    {canMessage(user) && navIcon('messages', 'Messages', view === 'messages', () => show('messages'), unreadMessages)}
+                    {navIcon('inbox', 'Notifications', view === 'notifications', () => show('notifications'), unread)}
+                    {navIcon('account', 'Account', view === 'account', () => show('account'))}
+                    {canMarket(user) && navIcon('marketing', 'Marketing', route.page === 'marketing', () => goTo('/marketing'))}
+                    {user.staff && navIcon('staff', 'Staff', staffPage, () => goTo('/staff/reports'), waitingReports)}
+                  </View>
+                )}
+              </View>
+            ) : (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingHorizontal: 16,
+                  paddingVertical: 12,
+                  backgroundColor: t.surface,
+                  borderBottomWidth: 1,
+                  borderBottomColor: t.grid,
+                }}
+              >
+                <Pressable
+                  onPress={() => show('home')}
+                  accessibilityRole="link"
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}
+                >
+                  <Logo height={44} />
+                  <Text style={{ fontSize: font.xl, fontWeight: '800', color: t.heading }}>{APP_NAME}</Text>
+                </Pressable>
+                {user && route.page !== 'invite' && route.page !== 'loginLink' && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 16, rowGap: 8 }}>
+                    {navLink('home', 'Home')}
+                    {navLink('teams', 'Teams')}
+                    {hasSchedule(user) && navLink('schedule', 'Calendar')}
+                    {canMessage(user) && navLink('messages', unreadMessages ? `Messages (${unreadMessages})` : 'Messages')}
+                    {navLink('notifications', unread ? `Notifications (${unread})` : 'Notifications')}
+                    {navLink('account', 'Account')}
+                    {canMarket(user) && (
+                      <Pressable
+                        onPress={() => goTo('/marketing')}
+                        accessibilityRole="link"
+                        accessibilityState={{ selected: route.page === 'marketing' }}
+                        style={{
+                          paddingVertical: 6,
+                          borderBottomWidth: 2,
+                          borderBottomColor: route.page === 'marketing' ? t.accent : 'transparent',
+                        }}
+                      >
+                        <Text style={{ color: route.page === 'marketing' ? t.heading : t.mutedStrong, fontWeight: '600' }}>Marketing</Text>
+                      </Pressable>
+                    )}
+                    {user.staff && (
+                      <Pressable
+                        onPress={() => goTo('/staff/reports')}
+                        accessibilityRole="link"
+                        accessibilityState={{ selected: staffPage }}
+                        style={{ paddingVertical: 6, borderBottomWidth: 2, borderBottomColor: staffPage ? t.accent : 'transparent' }}
+                      >
+                        <Text style={{ color: staffPage ? t.heading : t.mutedStrong, fontWeight: '600' }}>
+                          {waitingReports ? `Staff (${waitingReports})` : 'Staff'}
+                        </Text>
+                      </Pressable>
+                    )}
+                    <Button label="Log out" kind="secondary" onPress={logOut} />
+                  </View>
+                )}
+              </View>
+            )}
             <ScrollView contentContainerStyle={{ padding: 16, paddingVertical: 24, maxWidth: 1120, width: '100%', alignSelf: 'center' }}>
               <GoToContext.Provider value={goTo}>
                 <Page

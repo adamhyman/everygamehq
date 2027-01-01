@@ -3,7 +3,7 @@
 // (below them on narrow ones) shortcuts to each part of the site and the tools for coaches and staff.
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 
-import { TabIcon, type Tab } from '../components/TabIcon';
+import { TabIcon, type Icon } from '../components/TabIcon';
 import { font, radius, useTheme } from '../theme';
 import { hasRole, type ApiUser } from './api';
 import { canMessage } from './MessagesScreen';
@@ -18,7 +18,7 @@ import { Button, Card } from './ui';
 export type Section = 'home' | 'teams' | 'practice' | 'photos' | 'schedule' | 'messages' | 'notifications' | 'account';
 
 // Each part of the site, in a word or two, for Home's shortcuts.
-function sectionsFor(user: ApiUser): { key: Section; label: string; about: string; icon: Tab }[] {
+function sectionsFor(user: ApiUser): { key: Section; label: string; about: string; icon: Icon }[] {
   const coach = hasRole(user, 'coach');
   const runs = !!(user.organizationsRun?.length || user.leaguesRun?.length);
   return [
