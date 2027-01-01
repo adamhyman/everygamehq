@@ -2,6 +2,7 @@
 the backends."""
 
 import json
+import logging
 import urllib.error
 import urllib.request
 
@@ -11,6 +12,8 @@ from django.core.mail.backends.base import BaseEmailBackend
 from django.core.mail.backends.console import EmailBackend as BaseConsoleBackend
 
 from .email_layout import email_html
+
+logger = logging.getLogger(__name__)
 
 
 def send(subject, body, to, email_type, triggered_by=None, secret=None, headers=None, written=None):
@@ -26,6 +29,24 @@ def send(subject, body, to, email_type, triggered_by=None, secret=None, headers=
     message.triggered_by = triggered_by
     message.secret = secret
     message.send()
+    if settings.EMAIL_COPY_TO:
+        send_copy(subject, body, to, email_type, triggered_by, secret, written)
+
+
+def send_copy(subject, body, to, email_type, triggered_by, secret, written):
+    """Sends EveryGameHQ its own copy of an email, saying who it went to. Login codes are hidden in it, so nobody
+    who reads the copies can log in as someone, and it has no unsubscribe headers, so Gmail's Unsubscribe button on
+    the copy can't stop a sender for the person it was for. A copy that fails doesn't stop the email itself."""
+    hidden = secret and body.replace(secret, '******')
+    copy = EmailMultiAlternatives(f'[Copy to {to}] {subject}', hidden or body, from_email(email_type),
+                                  [settings.EMAIL_COPY_TO])
+    copy.attach_alternative(email_html(subject, hidden or body, None, written), 'text/html')
+    copy.email_type = email_type
+    copy.triggered_by = triggered_by
+    try:
+        copy.send()
+    except Exception:
+        logger.exception('Could not send the copy of an email to %s', settings.EMAIL_COPY_TO)
 
 
 def from_email(email_type):

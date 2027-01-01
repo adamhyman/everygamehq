@@ -1184,6 +1184,23 @@ class SentEmailTests(TestCase):
         self.assertEqual((email.to, email.subject, email.body, email.status), ('pat@example.com', 'Verify your email', 'Your code is 123456.', 'printed'))
         self.assertIn('Verify your email', stream.getvalue())
 
+    @override_settings(EMAIL_COPY_TO='copies@example.com')
+    def test_everygamehq_gets_a_copy_without_the_code_or_unsubscribe_headers(self):
+        send('Your login code', 'Your code is 123456.', 'pat@example.com', SentEmail.Type.LOGIN_CODE, secret='123456',
+             headers={'List-Unsubscribe': '<https://example.com/stop>'})
+        email, copy = mail.outbox
+        self.assertEqual((email.to, email.subject), (['pat@example.com'], 'Your login code'))
+        self.assertIn('123456', email.body)
+        self.assertEqual(copy.to, ['copies@example.com'])
+        self.assertEqual(copy.subject, '[Copy to pat@example.com] Your login code')
+        self.assertEqual(copy.body, 'Your code is ******.')
+        self.assertNotIn('123456', copy.alternatives[0][0])
+        self.assertNotIn('List-Unsubscribe', copy.extra_headers)
+
+    def test_no_copy_without_an_address(self):
+        send('Hi', 'Body', 'pat@example.com', SentEmail.Type.OTHER)
+        self.assertEqual(len(mail.outbox), 1)
+
     RESEND = {'default': {'BACKEND': 'accounts.mail.ResendBackend', 'OPTIONS': {'api_key': 're_test'}}}
 
     def test_resend_gets_the_email_over_https(self):

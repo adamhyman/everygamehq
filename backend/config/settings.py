@@ -268,6 +268,10 @@ NOTIFICATIONS_FROM_EMAIL = os.environ.get('EMAIL_FROM_NOTIFICATIONS', 'EveryGame
 # Messages and event invites that coaches and organizations email from the Marketing page.
 OUTREACH_FROM_EMAIL = os.environ.get('EMAIL_FROM_OUTREACH', 'EveryGameHQ <no-reply@outreach.everygamehq.com>')
 
+# Where EveryGameHQ gets its own copy of every email sent, with login codes hidden. Only outside development and tests
+# at first, where emails really go out; EMAIL_COPY_TO changes it, and an empty one turns it off.
+EMAIL_COPY_TO = os.environ.get('EMAIL_COPY_TO', '' if DEBUG or TESTING else 'EveryGameHQ@gmail.com')
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
