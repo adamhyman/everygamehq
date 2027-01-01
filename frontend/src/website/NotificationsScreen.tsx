@@ -715,6 +715,28 @@ function Item({
               {runner} put you on <Bold>{ce.title}</Bold> on {on}. It's on your calendar, and that time is taken from your
               hours.
             </>
+          ) : n.kind === 'event_spot_canceled' && c ? (
+            <>
+              <Bold>{c.removed ? runner : c.canceledBy}</Bold> canceled{' '}
+              {c.personId === user.id ? 'your' : !c.removed && c.canceledBy === c.name ? 'their' : <><Bold>{c.name}</Bold>'s</>} spot
+              in <Bold>{ce.title}</Bold>
+              {n.series ? `, ${repeatLabel(n.series)} from ${mediumDate(ce.date)} on` : ` on ${on}`}.
+            </>
+          ) : n.kind === 'event_signed_up' ? (
+            <>
+              <Bold>{n.signedUpBy ? fullName(n.signedUpBy) : 'Your parent'}</Bold> signed{' '}
+              {!n.player || n.player.id === user.id ? (
+                'you '
+              ) : n.player.id !== n.signedUpBy?.id ? (
+                <>
+                  <Bold>{n.player.firstName || fullName(n.player)}</Bold>{' '}
+                </>
+              ) : null}
+              up for{' '}
+              <Bold>{ce.title}</Bold> with{' '}
+              {runner}: {n.series ? `${repeatLabel(n.series)} from ${on}, through ${mediumDate(n.series.until)}` : on}. It's on your
+              calendar.
+            </>
           ) : n.kind === 'event_changed' ? (
             n.series ? (
               <>

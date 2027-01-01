@@ -9,10 +9,12 @@ from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
+from scheduling.models import CoachEvent, EventSeries, EventSignup
 from sync.models import next_version
 
 from .coaching import active_players
-from .models import Link, ProfilePhoto, User
+from .models import Link, Notification, ProfilePhoto, User
+from .notify import describe
 from .test_coaching import coach_team
 from .tests import MEDIA_ROOT, photo_at
 
@@ -276,6 +278,63 @@ class EventAskTests(TestCase):
         page = self.kid_client.get(f'/api/events/{self.coach_event}/page/').data
         self.assertEqual([(p['signupId'] is not None, p['asked']) for p in page['people']], [(True, False)])
         self.assertEqual(self.kid_client.put(url, format='json').data['error'], 'Kim is already signed up.')
+
+    def told(self):
+        return self.kid_client.get('/api/notifications/').data['notifications']
+
+    def test_a_youth_is_told_once_when_a_parent_signs_them_up(self):
+        sign_up = lambda who: client_for(who).post(
+            f'/api/events/{self.coach_event}/signups/', {'personId': self.kid.id, 'confirmAge': True}, format='json')
+        # Asked for, and signed up on the event's page instead of answered from Notifications.
+        self.kid_client.put(f'/api/events/{self.coach_event}/ask/', format='json')
+        self.assertEqual(sign_up(self.grandma).status_code, 201)
+        [note] = self.told()
+        self.assertEqual((note['kind'], note['coachEvent']['title'], note['series']), ('event_signed_up', 'Skills Clinic', None))
+        self.assertEqual(note['signedUpBy']['id'], self.grandma.id)
+        # The other parent is told too, but not the one who did it.
+        others = Notification.objects.filter(kind='event_signed_up').exclude(user=self.kid)
+        self.assertEqual([n.user for n in others], [self.parent])
+        self.assertIn('signed Kim up for Skills Clinic with', describe(others[0])[0])
+        said, path = describe(Notification.objects.get(user=self.kid))
+        self.assertIn('signed you up for Skills Clinic with', said)
+        self.assertIn('at 2:00 PM.', said)
+        self.assertEqual(path, note['coachEvent']['path'])
+
+    def test_a_youth_isnt_told_twice_or_about_signing_themselves_up(self):
+        self.kid_client.put(f'/api/events/{self.coach_event}/ask/', format='json')
+        self.answer(self.parent, self.waiting(self.parent)[0]['eventAsk']['id'])
+        self.assertEqual([n['kind'] for n in self.told()], ['event_ask_answered'])
+        # Approving signs them up, which the other parent is told.
+        self.assertEqual([n.user for n in Notification.objects.filter(kind='event_signed_up')], [self.grandma])
+        EventSignup.objects.all().delete()
+        Notification.objects.all().delete()
+        self.kid.can_rsvp = True
+        self.kid.save()
+        res = client_for(self.kid).post(
+            f'/api/events/{self.coach_event}/signups/', {'personId': self.kid.id, 'confirmAge': True}, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(self.told(), [])
+        # Their parents are.
+        notes = Notification.objects.filter(kind='event_signed_up')
+        self.assertEqual({n.user for n in notes}, {self.parent, self.grandma})
+        self.assertIn('Kim signed up for Skills Clinic with', describe(notes[0])[0])
+
+    def test_a_youth_is_told_once_about_a_whole_series(self):
+        series = EventSeries.objects.create(
+            every='day', weekdays=[], until=timezone.localdate() + timedelta(days=5), signup=EventSeries.Signup.ALL)
+        first = CoachEvent.objects.get(pk=self.coach_event)
+        CoachEvent.objects.filter(pk=first.pk).update(series=series)
+        first.refresh_from_db()
+        first.pk, first.slug, first.date = None, None, first.date + timedelta(days=1)
+        first._state.adding = True
+        first.save()
+        # Signed up from its second date, they're told about it from the first.
+        res = client_for(self.parent).post(
+            f'/api/events/{first.pk}/signups/', {'personId': self.kid.id, 'confirmAge': True}, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        [note] = self.told()
+        self.assertEqual((note['coachEvent']['id'], note['series']['id']), (self.coach_event, series.id))
+        self.assertIn('every date from', describe(Notification.objects.get(user=self.kid))[0])
 
     def test_a_youth_outside_the_ages_cant_ask(self):
         self.kid.birth_date = date(timezone.localdate().year - 5, 1, 1)

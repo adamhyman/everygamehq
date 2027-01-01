@@ -49,8 +49,13 @@ class Category:
 CATEGORIES = (
     Category(
         'event_changes', 'Event changes',
-        'An event you or your children are going to is canceled, put back on, or changes when or where it is.',
-        True, frozenset({K.TEAM_EVENT_CHANGED, K.TEAM_EVENT_CANCELED, K.EVENT_CHANGED, K.EVENT_CANCELED, K.EVENT_RESTORED}),
+        'An event you or your children are going to is canceled, put back on, or changes when or where it is, or someone '
+        'else cancels your spot in it.',
+        True,
+        frozenset({
+            K.TEAM_EVENT_CHANGED, K.TEAM_EVENT_CANCELED, K.EVENT_CHANGED, K.EVENT_CANCELED, K.EVENT_RESTORED,
+            K.EVENT_SPOT_CANCELED,
+        }),
         text=True,
     ),
     # Messages aren't notifications: messaging/news.py tells people about them through deliver. Marketing emails from
@@ -82,12 +87,13 @@ CATEGORIES = (
     ),
     Category(
         'family', 'Your players and family',
-        "Answers to what you asked, like accepting your request to be your parent or guardian, and changes to who manages "
-        "your child's account.",
+        "Answers to what you asked, like accepting your request to be your parent or guardian, you or your child "
+        "being signed up for an event, and changes to who manages your child's account.",
         False,
         frozenset({
             K.GUARDIAN_REQUEST_ANSWERED, K.PARENT_REMOVED, K.REMOVED_BY_PLAYER,
             K.PROFILE_PHOTO_ANSWERED, K.JUNIOR_COACH_ANSWERED, K.EVENT_ASK_ANSWERED,
+            K.EVENT_SIGNED_UP,
         }),
     ),
     Category(
@@ -535,6 +541,15 @@ def describe(n):
             whose = 'their' if c['canceledBy'] == c['name'] else f"{c['name']}'s"
             return f'{c["canceledBy"]} canceled {whose} spot in {name}, {on}.', path
         return None
+
+    if n.kind == K.EVENT_SIGNED_UP and (event := n.coach_event):
+        runner, name, path = about(event)
+        on = f'{_day(event.date)} at {clock(event.start)}'
+        if n.event_series:
+            on = f'every date from {on}, through {_day(n.event_series.until)}'
+        if n.invited_by_id == n.player_id:
+            return f'{_name(j["signedUpBy"])} signed up for {name} with {runner}: {on}.', path
+        return f'{_name(j["signedUpBy"])} signed {you_or(j["player"], "you")} up for {name} with {runner}: {on}.', path
 
     if os_ := j['organizationStaff']:
         org = os_['organization']

@@ -1,4 +1,5 @@
-"""Emails, pushes, and texts about events people are going to: canceled, put back on, or changed when or where it is.
+"""Emails, pushes, and texts about events people are going to: canceled, put back on, or changed when or where it is,
+or their spot in one canceled by someone else.
 
 They're told on their Notifications page too; these reach the people who aren't looking. People are emailed and
 pushed to their phones, and also texted when the event starts within TEXT_WITHIN, since a change that close is the kind that sends someone to the
@@ -23,7 +24,8 @@ TEXT_WITHIN = timedelta(hours=24)
 CANCELED = {Notification.Kind.TEAM_EVENT_CANCELED, Notification.Kind.EVENT_CANCELED}
 CHANGED = {Notification.Kind.TEAM_EVENT_CHANGED, Notification.Kind.EVENT_CHANGED}
 RESTORED = {Notification.Kind.EVENT_RESTORED}
-NEWS = CANCELED | CHANGED | RESTORED
+SPOT_CANCELED = {Notification.Kind.EVENT_SPOT_CANCELED}
+NEWS = CANCELED | CHANGED | RESTORED | SPOT_CANCELED
 
 
 def when_where(event):
@@ -39,18 +41,19 @@ def when_where(event):
     }
 
 
-def tell(users, kind, event, series=None, before=None):
+def tell(users, kind, event, series=None, before=None, spot=None):
     """Emails, and texts if it's soon, these people about a team's or coach's event, once the change is saved, as each
     of them chose. kind is the Notification.Kind they're told on Notifications; only NEWS goes out. series: the change
-    was to more than one event in it, from event on. before: for a change, when_where(event) from before it."""
+    was to more than one event in it, from event on. before: for a change, when_where(event) from before it. spot: for a
+    canceled spot, its CanceledSignup."""
     # A change to something else, like a game's opponent, is only on Notifications.
     if kind not in NEWS or (before is not None and before == when_where(event)):
         return
     users = list(users)
-    transaction.on_commit(lambda: notify.in_background(lambda: send_news(users, kind, event, series, before)))
+    transaction.on_commit(lambda: notify.in_background(lambda: send_news(users, kind, event, series, before, spot)))
 
 
-def send_news(users, kind, event, series, before):
+def send_news(users, kind, event, series, before, spot=None):
     """Sends each of these people the email, the push, and the text if the event starts soon, as they chose."""
     now = timezone.now()
     starts = [moment(event.date, event.start, event.zone())]
@@ -59,10 +62,11 @@ def send_news(users, kind, event, series, before):
     soon = not event.over() and any(s <= now + TEXT_WITHIN for s in starts) and sms.available()
     path = about(event)[2]
     for user in users:
-        subject, body = email(user, kind, event, series, before)
+        subject, body = email(user, kind, event, series, before, spot)
         notify.deliver(
             user, notify.EVENT_CHANGES, subject=subject, body=body, line=subject, link=notify.page(path),
-            path=path, alert=news_line(user, kind, event, series), text=text(user, kind, event, series) if soon else None,
+            path=path, alert=news_line(user, kind, event, series, spot),
+            text=text(user, kind, event, series, spot) if soon else None,
             # Whichever time someone might turn up for.
             starts_at=min(starts), email_type=SentEmail.Type.EVENT_NEWS,
         )
@@ -100,11 +104,28 @@ def place(w):
     return f' at {w["place"] or w["address"]}' if w['place'] or w['address'] else ''
 
 
-def email(user, kind, event, series, before):
+def spot_canceled(user, event, spot):
+    """(who canceled it, whose spot it was) as this person reads it, like ("Pat Lee", "your"), ("Tigers", "Kim's"), or
+    ("Kim", "their")."""
+    who = about(event)[0] if spot.removed else spot.canceled_by.full_name or 'Your parent'
+    if spot.person_id == user.id:
+        return who, 'your'
+    return who, 'their' if spot.canceled_by_id == spot.person_id else spot_of(user, spot)
+
+
+def spot_of(user, spot):
+    return 'your' if spot.person_id == user.id else f"{spot.person.first_name or 'your child'}'s"
+
+
+def email(user, kind, event, series, before, spot=None):
     """(subject, body) of the email about it to this person."""
     runner, name, path = about(event)
     now = when_where(event)
-    if series:
+    if kind in SPOT_CANCELED:
+        who, whose = spot_canceled(user, event, spot)
+        subject = f'Canceled: {spot_of(user, spot)} spot in {name} on {day(event.date)}' + (' and after' if series else '')
+        news = f'{who} canceled {whose} spot in {name}, {times(now, user)}{place(now)}' + (', and every date after it.' if series else '.')
+    elif series:
         from_on = f'{name}, every time from {day(event.date)} on'
         if kind in CANCELED:
             subject, news = f'Canceled: {runner} {name} from {day(event.date)} on', f'{runner} canceled {from_on}.'
@@ -141,13 +162,16 @@ def relative_day(date, zone):
     return f'on {day(date)}'
 
 
-def news_line(user, kind, event, series):
+def news_line(user, kind, event, series, spot=None):
     """What changed, in a sentence or two for a push or a text, like: Tigers changed Practice. Now tomorrow at 5:30 PM
     at Lincoln Gym."""
     runner, name, _ = about(event)
     now = when_where(event)
     on = f'{relative_day(event.date, now["zone"])} at {clock(event.start)}{zone_note(now, user)}'
-    if kind in CANCELED:
+    if kind in SPOT_CANCELED:
+        who, whose = spot_canceled(user, event, spot)
+        news = f'{who} canceled {whose} spot in {name} {on}' + (' and the times after it.' if series else '.')
+    elif kind in CANCELED:
         news = f'{runner} canceled {name} {on}' + (' and the times after it.' if series else '.')
     elif kind in RESTORED:
         news = f'{runner} put {name} {on} back on.'
@@ -157,8 +181,8 @@ def news_line(user, kind, event, series):
     return news
 
 
-def text(user, kind, event, series):
+def text(user, kind, event, series, spot=None):
     """The text about it to this person: short, with a link to see more."""
-    news = news_line(user, kind, event, series)
+    news = news_line(user, kind, event, series, spot)
     link = notify.page(about(event)[2])
     return f'EveryGameHQ: {news}' + (f' {link}' if link else '') + ' Reply STOP to opt out.'

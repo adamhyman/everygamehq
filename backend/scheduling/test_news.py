@@ -11,7 +11,7 @@ from accounts.models import Link, Notification, SentText, User
 from sync.models import next_version
 from teams.models import Team, TeamMember, TeamStaff
 
-from .models import CoachEvent
+from .models import CoachEvent, CoachLocation, EventSeries, EventSignup
 
 
 def client_for(user):
@@ -133,3 +133,108 @@ class EventNewsTests(TestCase):
         self.assertTrue(mail.outbox[2].subject.startswith('Back on: Pat Skills Clinic'))
         twilio.assert_not_called()
         self.assertEqual(CoachEvent.objects.get().canceled, False)
+        # Kim is told too: that Sam signed them up, and everything after.
+        kinds = [n['kind'] for n in client_for(self.kim).get('/api/notifications/').data['notifications']]
+        self.assertEqual(sorted(set(kinds)), ['event_canceled', 'event_changed', 'event_restored', 'event_signed_up'])
+
+    def cancel_spot(self, event, by):
+        signup = EventSignup.objects.get(event=event)
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            res = client_for(by).delete(f'/api/events/{event.id}/signups/{signup.id}/')
+        self.assertEqual(res.status_code, 204)
+
+    def told_spot(self):
+        return {n.user for n in Notification.objects.filter(kind='event_spot_canceled')}
+
+    def test_someone_is_told_when_their_spot_is_canceled_for_them(self, twilio):
+        self.kim.email, self.kim.email_verified, self.kim.can_rsvp = 'kim@example.com', True, True
+        self.kim.save()
+        # Within 24 hours, so it's texted too.
+        starts = (timezone.now().astimezone(ZoneInfo('America/Denver')) + timedelta(hours=2)).replace(minute=0, second=0, microsecond=0)
+        park = CoachLocation.objects.create(coach=self.coach, name='Roxbury Park')
+        event = CoachEvent.objects.create(
+            coach=self.coach, location=park, title='Skills Clinic', date=starts.date(), start=starts.hour * 60,
+            end=starts.hour * 60 + 30, timezone='America/Denver',
+        )
+        sign_up = lambda by: EventSignup.objects.create(event=event, person=self.kim, signed_up_by=by)
+        gran = User.objects.create_user('gran@example.com', None, first_name='Gran', is_parent=True, email_verified=True)
+        Link.objects.create(manager=gran, member=self.kim, updated_at=timezone.now(), version=next_version())
+        # A parent canceling it: Kim and the other parent are told.
+        sign_up(self.parent)
+        self.cancel_spot(event, self.parent)
+        self.assertEqual(self.told_spot(), {self.kim, gran})
+        [email] = [m for m in mail.outbox if 'your spot' in m.subject]
+        self.assertEqual(email.to, ['kim@example.com'])
+        self.assertIn('Sam canceled your spot in Skills Clinic', email.body)
+        twilio.assert_not_called()
+        note = client_for(self.kim).get('/api/notifications/').data['notifications'][0]
+        self.assertEqual((note['kind'], note['canceledSignup']['canceledBy'], note['series']), ('event_spot_canceled', 'Sam', None))
+        self.assertIn("Sam canceled Kim's spot in Skills Clinic", next(m.body for m in mail.outbox if m.to == ['gran@example.com']))
+        # The coach: Kim and her parents are told, and it's texted to the parent, whose phone is verified.
+        Notification.objects.all().delete()
+        sign_up(self.parent)
+        self.cancel_spot(event, self.coach)
+        self.assertEqual(self.told_spot(), {self.kim, self.parent, gran})
+        self.assertEqual({m.to[0]: m.subject.split(' on ')[0] for m in mail.outbox}, {
+            'kim@example.com': 'Canceled: your spot in Skills Clinic', 'sam@example.com': "Canceled: Kim's spot in Skills Clinic",
+            'gran@example.com': "Canceled: Kim's spot in Skills Clinic",
+        })
+        self.assertIn("Pat canceled Kim's spot in Skills Clinic", twilio.call_args.args[1])
+        # Kim canceling it: her parents are told.
+        Notification.objects.all().delete()
+        sign_up(self.kim)
+        self.cancel_spot(event, self.kim)
+        self.assertEqual(self.told_spot(), {self.parent, gran})
+        [email] = [m for m in mail.outbox if m.to == ['gran@example.com']]
+        self.assertTrue(email.subject.startswith("Canceled: Kim's spot in Skills Clinic"))
+        self.assertIn('Kim canceled their spot in Skills Clinic', email.body)
+        # A parent who coaches the event is told as its coach, and not twice.
+        Notification.objects.all().delete()
+        Link.objects.create(manager=self.coach, member=self.kim, updated_at=timezone.now(), version=next_version())
+        sign_up(self.kim)
+        self.cancel_spot(event, self.kim)
+        self.assertEqual([n.kind for n in Notification.objects.filter(user=self.coach)], ['event_signup_canceled'])
+        Notification.objects.all().delete()
+        # Nobody's told about a spot in an event that's canceled already.
+        sign_up(self.parent)
+        CoachEvent.objects.update(canceled_at=timezone.now())
+        self.cancel_spot(event, self.parent)
+        self.assertEqual(self.told_spot(), set())
+
+    def test_a_spot_in_a_whole_series_is_told_once(self, twilio):
+        today = timezone.localdate()
+        series = EventSeries.objects.create(every='day', until=today + timedelta(days=4), signup='all')
+        park = CoachLocation.objects.create(coach=self.coach, name='Roxbury Park')
+        for days in (-3, 3, 4):
+            made = CoachEvent.objects.create(
+                coach=self.coach, location=park, title='Camp', date=today + timedelta(days=days), start=600, end=660,
+                timezone='America/Denver', series=series,
+            )
+            EventSignup.objects.create(event=made, person=self.kim, signed_up_by=self.parent)
+        last = EventSignup.objects.get(event=made)
+        with self.captureOnCommitCallbacks(execute=True):
+            client_for(self.coach).delete(f'/api/events/{made.id}/signups/{last.id}/')
+        note = Notification.objects.get(user=self.kim, kind='event_spot_canceled')
+        self.assertEqual((note.coach_event.date, note.event_series), (today + timedelta(days=3), series))
+        [email] = mail.outbox
+        self.assertIn('and every date after it.', email.body)
+
+    def test_youth_are_told_about_changes_and_cancellations(self, twilio):
+        self.kim.email, self.kim.email_verified = 'kim@example.com', True
+        self.kim.save()
+        event = self.add(timezone.localdate() + timedelta(days=5))
+        # New team events are for their parents.
+        self.assertFalse(Notification.objects.filter(user=self.kim).exists())
+        self.change(event, start=16 * 60)
+        self.assertEqual(sorted(m.to[0] for m in mail.outbox), ['kim@example.com', 'sam@example.com'])
+        # Their parents choose whether they're emailed.
+        off = {'notifications': {'email': {'event_changes': False}}}
+        res = client_for(self.parent).put(f'/api/auth/youth/{self.kim.id}/notification-settings/', off, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            client_for(self.coach).delete(f'/api/team-events/{event["id"]}/')
+        self.assertEqual([m.to[0] for m in mail.outbox], ['sam@example.com'])
+        kinds = Notification.objects.filter(user=self.kim).values_list('kind', flat=True)
+        self.assertEqual(list(kinds), ['team_event_canceled', 'team_event_changed'])

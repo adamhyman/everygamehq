@@ -1,7 +1,7 @@
 """A team's schedule: practices, games, and other events. Whoever runs the team (its coaches and manager, and a
 league's admins for its teams) adds, changes, and cancels them; families answer whether their player is coming.
 The team's families, adult players, and coaches are told about new events, changes to when or where, and
-cancellations."""
+cancellations; youth players are told about changes and cancellations too."""
 
 from datetime import timedelta
 
@@ -49,11 +49,13 @@ def players_on(team):
 
 def tell_team(team, kind, event, actor, series=None, before=None):
     """Tells the team's families (or adult players) and coaches, except whoever made the change, on Notifications, and
-    by email and text if it was canceled or changed (scheduling/news.py). series: it was to more than one event in that
+    by email and text if it was canceled or changed (scheduling/news.py), which youth players are told too. series: it was to more than one event in that
     series, from event on. before: for a change to one event, news.when_where(event) from before it."""
     people = {s.user for s in team.staff.select_related('user')}
     for player in players_on(team):
         people.update(family_of(player))
+        if kind in news.NEWS:
+            people.add(player)
     people.discard(actor)
     Notification.objects.bulk_create([Notification(user=u, kind=kind, team_event=event, event_series=series) for u in people])
     news.tell(people, kind, event, series, before)

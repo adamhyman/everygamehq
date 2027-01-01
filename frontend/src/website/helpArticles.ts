@@ -200,7 +200,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         ],
       },
       {
-        p: 'A youth player chooses **Ask a parent to sign me up**. Their parents see the request on **Home** and **Notifications**, and choose **Approve** to sign them up or **Decline**. The player is told either way.',
+        p: 'A youth player chooses **Ask a parent to sign me up**. Their parents see the request on **Home** and **Notifications**, and choose **Approve** to sign them up or **Decline**. The player is told either way, and also when a parent signs them up without being asked.',
       },
     ],
   },
@@ -363,7 +363,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
       },
       { h: 'See who canceled' },
       {
-        p: 'When someone cancels their spot, you get a notification. Under the event\'s sign-ups, **Canceled** lists who canceled, who did it, when, how long before the start, when they had signed up, and whether they had paid. Your **Events** tab has a **Canceled** list of the events you canceled.',
+        p: 'When someone cancels their spot, you get a notification. When you cancel someone\'s spot, they and a youth player\'s parents are told. Under the event\'s sign-ups, **Canceled** lists who canceled, who did it, when, how long before the start, when they had signed up, and whether they had paid. Your **Events** tab has a **Canceled** list of the events you canceled.',
       },
       { tip: 'You can\'t sign up the players you coach yourself. Their families do that.' },
     ],
@@ -513,7 +513,7 @@ export const HELP_ARTICLES: HelpArticle[] = [
         ],
       },
       { p: 'Coaches and organizations that coached you or your child in the last year can send messages and invites to their events. They send them as a message in EveryGameHQ or by email. To see who can, go to **Account** and open **Contact Center**, where each one has **Messages in EveryGameHQ** and **Emails** to check or clear. You can also choose **Stop messages like this** on a message, or use the link in an email, which stops the ones sent that way.' },
-      { tip: 'Parents get and answer their children\'s notifications.' },
+      { tip: 'Parents get and answer their children\'s notifications, and are told when another parent, or the child, signs the child up for an event, or anyone else cancels the child\'s spot. Children with their own login are also told when a parent signs them up for an event or cancels their spot, and when something they\'re going to is canceled or changes.' },
       { h: 'Emails and texts' },
       {
         p: 'Everything shows on the Notifications page. To choose what you\'re also emailed and texted, go to **Account** and open **Notifications**. Notifications are grouped into kinds, like **Event changes**, **Needs your answer**, and **Teams and leagues**. For each kind, check or clear **Emails** and **App notifications**.',

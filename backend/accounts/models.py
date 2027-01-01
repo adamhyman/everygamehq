@@ -521,6 +521,13 @@ class Notification(models.Model):
         # They approve or decline it there. To the youth: the answer.
         EVENT_ASK = 'event_ask', 'Event RSVP or sign-up to approve'
         EVENT_ASK_ANSWERED = 'event_ask_answered', 'Event RSVP or sign-up answered'
+        # To a youth and their parents: one of them signed the youth (player) up for a coach's event. invited_by is who,
+        # which isn't told, and event_series is set when it was for every date of a series, coach_event being the first.
+        EVENT_SIGNED_UP = 'event_signed_up', 'Signed up for an event by family'
+        # To a youth and their parents (or an adult player): their spot in a coach's event was canceled, by someone else
+        # in the family or whoever runs it. canceled_signup says who and when, and event_series is set when it was for
+        # more than one date, from coach_event on.
+        EVENT_SPOT_CANCELED = 'event_spot_canceled', 'Your event spot canceled'
         # To someone an organization's admin added to its staff. invited_by is who added them.
         ORGANIZATION_STAFF = 'organization_staff', "Added to an organization's staff"
         # To a coach an organization's admin put on one of its events, to run it or help.
@@ -550,7 +557,7 @@ class Notification(models.Model):
     # from, and the parent's answer.
     parent_invite = models.ForeignKey('ParentInvite', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     youth = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
-    # Also who added someone to an organization's staff.
+    # Also who added someone to an organization's staff, and who signed a youth up for an event.
     invited_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
     # For a parent who removed a youth: who it was. youth is the youth they removed.
     removed_by = models.ForeignKey(User, on_delete=models.CASCADE, null=True, blank=True, related_name='+')
@@ -610,6 +617,8 @@ class Notification(models.Model):
             'juniorCoachRequest': self.junior_coach_request.to_json() if self.junior_coach_request else None,
             'coachEvent': self.coach_event.notice_json() if self.coach_event else None,
             'canceledSignup': self.canceled_signup.to_json(self.user) if self.canceled_signup else None,
+            # Who signed player up for coachEvent: a parent, or the player.
+            'signedUpBy': public_json(self.invited_by) if self.kind == self.Kind.EVENT_SIGNED_UP else None,
             'eventAsk': self.event_ask.to_json() if self.event_ask else None,
             'organizationStaff': self.organization_staff_json() if self.kind == self.Kind.ORGANIZATION_STAFF else None,
             'chatMessage': self.chat_message_json() if self.chat_message else None,

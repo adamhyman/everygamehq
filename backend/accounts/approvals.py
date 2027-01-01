@@ -203,9 +203,9 @@ def end_event_asks(status, by, youth, **event):
 def event_ask(request, ask_id):
     """POST {answer: "approve" or "decline"}: one of the youth's parents answers. Approving RSVPs the youth's answer for
     the team event, or signs them up for the coach's event, confirming their age fits it when we don't know their date
-    of birth. The youth is told."""
+    of birth. The youth is told, and their other parents that they're signed up."""
     from scheduling.models import CoachEvent
-    from scheduling.views import sign_up
+    from scheduling.views import sign_up, tell_family_signed_up
     from teams.events import rsvp_for
 
     found = EventAsk.objects.select_related('youth', 'team_event__team').filter(pk=parse_id(ask_id)).first()
@@ -225,6 +225,7 @@ def event_ask(request, ask_id):
                     # Locked, so two people can't both take the last spot.
                     event = CoachEvent.objects.select_for_update().get(pk=found.coach_event_id)
                     sign_up(event, found.youth, request.user, confirm_age=True)
+                    tell_family_signed_up(event, found.youth, request.user, tell_youth=False)
             except ValueError as e:
                 return error(str(e))
         found.status = EventAsk.Status.APPROVED if answer == 'approve' else EventAsk.Status.DECLINED

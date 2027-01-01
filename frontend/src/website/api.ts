@@ -354,7 +354,10 @@ export type Taggable = { id: number; name: string; isYou: boolean; roles: PageRo
 // profile_photo_request, junior_coach_request: your child chose a new profile picture, or asked to be a Junior Coach,
 // to approve. profile_photo_answered, junior_coach_answered: your parent answered.
 // event_ask: your child asks you to RSVP for a team event, or sign them up for a coach's event, to approve.
-// event_ask_answered: your parent answered.
+// event_ask_answered: your parent answered. event_signed_up: a parent signed you (or your child, player) up for a
+// coach's event, or your child signed themselves up.
+// event_spot_canceled: someone else in the family, or whoever runs it, canceled your (or your child's) spot in a
+// coach's event.
 // event_canceled, event_restored, event_changed: a coach's or organization's event you or your child are going to was
 // canceled, put back on, or changed when or where it is.
 // organization_staff: an organization's admin added you to its staff.
@@ -412,6 +415,8 @@ export type AppNotification = {
     | 'event_changed'
     | 'event_ask'
     | 'event_ask_answered'
+    | 'event_signed_up'
+    | 'event_spot_canceled'
     | 'organization_staff'
     | 'organization_event_coaching'
     | 'team_chat_reported'
@@ -440,6 +445,8 @@ export type AppNotification = {
   coachEvent: CoachEventNotice | null;
   canceledSignup: CanceledSignup | null;
   eventAsk: EventAsk | null;
+  // For event_signed_up, who did it: a parent, or the player. series is set when it was for every date of it, from coachEvent on.
+  signedUpBy: ApiUser | null;
   // role is what you are there now: null once you're off its staff.
   organizationStaff: { organization: OrganizationRef; addedBy: ApiUser | null; role: OrganizationRole | null } | null;
   // A message in a conversation that was reported, or that EveryGameHQ removed. text is only for whoever sent it.

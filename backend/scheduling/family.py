@@ -17,12 +17,12 @@ def family(user):
 
 
 def told_about(person):
-    """Who hears about a person's sign-ups: a youth's parents, or an adult themselves."""
+    """Who hears news about what a person signed up for: them, and a youth's parents too."""
     if person.type != User.Type.YOUTH:
         return [person]
-    return list(User.objects.filter(
+    return [person, *User.objects.filter(
         member_links__member=person, member_links__deleted=False,
-    ).distinct())
+    ).distinct()]
 
 
 def sign_up_people(user):

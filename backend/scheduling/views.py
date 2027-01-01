@@ -697,7 +697,7 @@ def change_series_end(request, series):
 
 
 def tell_signed_up(events, kind, actor, series=None, before=None):
-    """Tells everyone going to these events (or a youth's parents) and whoever signed them up, except actor, once
+    """Tells everyone going to these events, a youth's parents, and whoever signed them up, except actor, once
     each: about the first of them they're going to, on Notifications and by email and text (news.py). series: it's
     about more than one event in it, from that one on. before: for a change to one event, news.when_where(event) from
     before it."""
@@ -866,11 +866,27 @@ def sign_up(event, person, by, confirm_age):
         EventSignup.objects.create(event=e, person=person, signed_up_by=by)
 
 
+def tell_family_signed_up(event, person, by, tell_youth=True):
+    """Tells a youth and their parents, except by, who did it, that the youth is signed up, once for a series signed up for at once.
+    tell_youth: False when the parent approved what the youth asked, since the answer tells them."""
+    if person.type != User.Type.YOUTH:
+        return
+    people = set(told_about(person)) - {by} - (set() if tell_youth else {person})
+    Notification.objects.bulk_create([
+        Notification(
+            user=u, kind=Notification.Kind.EVENT_SIGNED_UP, coach_event=signup_dates(event)[0], player=person, invited_by=by,
+            event_series=event.series if signs_up_for_all(event) else None,
+        )
+        for u in people
+    ])
+
+
 @api_view(['POST'])
 def event_signups(request, event_id):
     """POST {personId, confirmAge} signs up you (if you're a player) or a youth player you're a parent of. A youth signs up themselves
     only if their parents let them (canRsvp). confirmAge is needed for an event with ages when the person has no date
-    of birth. Settles the person asking their parents to sign them up."""
+    of birth. Settles the person asking their parents to sign them up, and tells a youth and their parents,
+    except whoever did it."""
     with transaction.atomic():
         # Locked, so two people can't both take the last spot.
         found = CoachEvent.objects.select_for_update().filter(pk=event_id).first()
@@ -890,6 +906,7 @@ def event_signups(request, event_id):
         except ValueError as e:
             return error(str(e))
         end_event_asks(EventAsk.Status.ANSWERED, request.user, person, coach_event=found)
+        tell_family_signed_up(found, person, request.user)
     return Response(event_page_json(found, request.user), status=status.HTTP_201_CREATED)
 
 
@@ -950,7 +967,8 @@ def event_signup(request, event_id, signup_id):
     signed up for at once, each date is marked on its own.
     DELETE cancels a signup. Whoever runs the event, whoever signed them up, the person, or their
     parents can, but a youth only if their parents let them sign up themselves. It's kept as a CanceledSignup for the
-    event's coach, who's told unless they removed them, and for an organization's event, its admins too."""
+    event's coach, who's told unless they removed them, and for an organization's event, its admins too. The person and, for a
+    youth, their parents are told too, except whoever canceled it."""
     found = EventSignup.objects.filter(pk=signup_id, event_id=event_id).select_related('event__organization', 'person').first()
     runs = found is not None and found.event.runs(request.user)
     theirs = found is not None and (
@@ -993,4 +1011,22 @@ def event_signup(request, event_id, signup_id):
             Notification(user_id=pk, kind=Notification.Kind.EVENT_SIGNUP_CANCELED, coach_event=event, canceled_signup=record)
             for pk in told - {request.user.id}
         ])
+        tell_spot_canceled(records, request.user, told)
     return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+def tell_spot_canceled(records, actor, told):
+    """Tells a youth and their parents, or an adult, that their spot was canceled, from its CanceledSignups, except
+    actor, who canceled it, and told, the ids of who's told as the event's coach or admins. Told once, about the first
+    date still to come; nothing about events that are over or canceled, which nobody would turn up for."""
+    records = sorted((r for r in records if not (r.event.over() or r.event.canceled)), key=lambda r: r.event.date)
+    if not records:
+        return
+    first = records[0]
+    people = {u for u in told_about(first.person) if u != actor and u.id not in told}
+    series = first.event.series if len(records) > 1 else None
+    kind = Notification.Kind.EVENT_SPOT_CANCELED
+    Notification.objects.bulk_create([
+        Notification(user=u, kind=kind, coach_event=first.event, canceled_signup=first, event_series=series) for u in people
+    ])
+    news.tell(people, kind, first.event, series, spot=first)
