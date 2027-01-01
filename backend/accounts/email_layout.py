@@ -108,8 +108,8 @@ def email_html(subject, body, secret=None, written=None):
     parts = blocks(body, secret, written)
     return render_to_string('accounts/email.html', {
         'subject': subject,
-        'logo': logo_url(),
-        'logo_dark': logo_url(dark=True),
+        # The dark mode one always: its white edge barely shows on the light background, and Gmail can't switch to it.
+        'logo': logo_url(dark=True),
         'main': [html for where, html in parts if where == 'main'],
         'button': next((html for where, html in parts if where == 'button'), None),
         'small_print': [html for where, html in parts if where == 'small'],

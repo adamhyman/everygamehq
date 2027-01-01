@@ -1252,8 +1252,8 @@ class EmailLayoutTests(TestCase):
     def test_every_email_has_an_html_version_with_the_logo(self):
         text, html = self.send('Pat changed Practice.')
         self.assertEqual(text, 'Pat changed Practice.')
-        self.assertIn('src="https://web.example.com/email/logo.png"', html)
-        self.assertIn('srcset="https://web.example.com/email/logo-dark.png" media="(prefers-color-scheme: dark)"', html)
+        # The one that shows up on light and dark backgrounds, since Gmail can't switch between them.
+        self.assertIn('src="https://web.example.com/email/logo-dark.png"', html)
         self.assertIn('Pat changed Practice.', html)
 
     def test_the_first_link_is_a_button_and_what_follows_is_small_print(self):
