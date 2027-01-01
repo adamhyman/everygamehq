@@ -9,7 +9,9 @@ services:
     plan: free
     buildCommand: pip install uv && uv sync --frozen && uv run manage.py collectstatic --noinput
     # Migrations run on every start, since pre-deploy commands need a paid plan.
-    startCommand: uv run manage.py migrate --noinput && uv run manage.py ensure_superuser && uv run gunicorn config.wsgi --bind 0.0.0.0:$PORT
+    # Threads let it answer Render's health check while a slow request is going; without them, one slow request makes
+    # Render think it's down and restart it.
+    startCommand: uv run manage.py migrate --noinput && uv run manage.py ensure_superuser && uv run gunicorn config.wsgi --bind 0.0.0.0:$PORT --threads 4
     healthCheckPath: /admin/login/
     envVars:
       - key: DJANGO_SECRET_KEY

@@ -3,7 +3,9 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.core import mail
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -294,3 +296,13 @@ class PushTests(TestCase):
         with override_settings(TESTING=False), patch('accounts.push.post', return_value=tickets):
             push.send_push(self.coach, 'Hello')
         self.assertFalse(PushDevice.objects.exists())
+
+
+class NotificationsPageTests(TestCase):
+    def test_its_queries_dont_join_too_many_tables(self):
+        # Postgres takes seconds on Render to plan a query joining dozens, which holds up everything else.
+        user = User.objects.create_user('sam@example.com', None, first_name='Sam')
+        for address in ('/api/notifications/', '/api/notifications/?waiting=1'):
+            with CaptureQueriesContext(connection) as ran:
+                self.assertEqual(client_for(user).get(address).status_code, 200)
+            self.assertLess(max(q['sql'].count(' JOIN ') for q in ran.captured_queries), 16)

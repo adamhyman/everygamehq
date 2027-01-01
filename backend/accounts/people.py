@@ -211,7 +211,10 @@ def notifications(request):
     """Your notifications, newest first, and how many you haven't read. With ?waiting=1, only the requests still
     waiting for your answer."""
     # A tag on a photo or video that's since been deleted has nothing left to show.
-    mine = Notification.objects.filter(user=request.user).exclude(media_tag__media__deleted=True).select_related(
+    mine = Notification.objects.filter(user=request.user).exclude(media_tag__media__deleted=True)
+    # What they're about is loaded with a small query for each kind of thing, not joined (select_related): with this many
+    # tables, Postgres took over 10 seconds on Render just planning the query, which held up everything else.
+    about = (
         'media_tag__person', 'media_tag__tagged_by', 'media_tag__media__uploaded_by',
         'guardian_request__player', 'guardian_request__parent',
         'youth', 'invited_by', 'parent_invite__youth',
@@ -222,8 +225,8 @@ def notifications(request):
         'team_event__team__league', 'team_event__team__division',
         'team_media__team__league', 'team_media__team__division', 'team_media__media__uploaded_by',
         'pending_photo__user', 'junior_coach_request__youth',
-        'coach_event__coach', 'canceled_signup__person', 'canceled_signup__signed_up_by', 'canceled_signup__canceled_by',
-        'canceled_signup__event', 'organization',
+        'coach_event__coach', 'coach_event__location', 'coach_event__organization', 'organization',
+        'canceled_signup__person', 'canceled_signup__signed_up_by', 'canceled_signup__canceled_by', 'canceled_signup__event',
     )
     # Requests to approve a youth's profile picture, and the answers, only show while those pictures are on.
     if not settings.YOUTH_PROFILE_PHOTOS:
@@ -231,10 +234,9 @@ def notifications(request):
         mine = mine.exclude(kind__in=[kind.PROFILE_PHOTO_REQUEST, kind.PROFILE_PHOTO_ANSWERED])
     shown = mine
     if request.query_params.get('waiting'):
-        # Apart, so its joins don't add to the ones above.
         shown = mine.filter(pk__in=Notification.objects.filter(waiting_for_answer(), user=request.user).values('pk'))
     return Response({
-        'notifications': [n.to_json() for n in shown[:100]],
+        'notifications': [n.to_json() for n in shown.prefetch_related(*about)[:100]],
         'unread': mine.filter(read=False).count(),
     })
 
