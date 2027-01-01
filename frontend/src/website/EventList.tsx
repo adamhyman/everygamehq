@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, Text, View } from 'react-native';
 
-import { font, useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { useCalendarColors, type EventColorKey } from './calendarColors';
 import {
   addDays,
@@ -315,9 +315,9 @@ function UpcomingList({
               onPress={() => setOpen(isOpen ? null : item.key)}
               accessibilityRole="button"
               accessibilityState={{ expanded: isOpen }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 }}
             >
-              <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors[item.color], opacity: item.canceled ? 0.5 : 1 }} />
+              <DateTile date={item.date} color={colors[item.color]} faded={!!item.canceled} />
               <View style={{ flex: 1 }}>
                 <Text
                   numberOfLines={1}
@@ -331,7 +331,7 @@ function UpcomingList({
                   {item.label}
                 </Text>
                 <Text numberOfLines={1} style={{ color: t.muted, fontSize: font.sm }}>
-                  {shortDate(item.date)} · {timeLabel(item.start)}
+                  {weekdayName(item.date)} · {timeLabel(item.start)}
                   {zoneNote(item.timezone, zone)}
                   {item.who ? ` · ${item.who}` : ''}
                   {item.canceled ? ' · Canceled' : ''}
@@ -344,10 +344,32 @@ function UpcomingList({
               </View>
               <Text style={{ color: t.muted, fontSize: font.md }}>{isOpen ? '▾' : '▸'}</Text>
             </Pressable>
-            {isOpen && <View style={{ paddingLeft: 20 }}>{item.details}</View>}
+            {isOpen && <View style={{ paddingLeft: 58 }}>{item.details}</View>}
           </View>
         );
       })}
+    </View>
+  );
+}
+
+// The day of the week, like "Sat", for a date like 2027-01-02.
+const weekdayName = (date: string) => localDate(date).toLocaleDateString(undefined, { weekday: 'short' });
+const localDate = (date: string) => {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d);
+};
+
+// A date as a small calendar page: the month over the day, with the event's color along the top.
+function DateTile({ date, color, faded }: { date: string; color: string; faded: boolean }) {
+  const { t } = useTheme();
+  const day = localDate(date);
+  return (
+    <View style={{ width: 46, borderRadius: radius.md, backgroundColor: t.chip, overflow: 'hidden', alignItems: 'center', opacity: faded ? 0.5 : 1 }}>
+      <View style={{ alignSelf: 'stretch', height: 4, backgroundColor: color }} />
+      <Text style={{ fontSize: font.tiny, fontWeight: '700', color: t.mutedStrong, marginTop: 3, textTransform: 'uppercase' }}>
+        {day.toLocaleDateString(undefined, { month: 'short' })}
+      </Text>
+      <Text style={{ fontSize: font.xl, fontWeight: '700', color: t.heading, lineHeight: 26, marginBottom: 4 }}>{day.getDate()}</Text>
     </View>
   );
 }

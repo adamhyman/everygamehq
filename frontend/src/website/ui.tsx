@@ -11,12 +11,32 @@ import { api, fullName, pageRoleOf, personPath, parsePrice, ROLE_DESCRIPTIONS, R
 import { useOpenPage } from './routes';
 import { deviceZone, searchZones, zoneGroups, zoneName } from './timezones';
 
-// grow fills the space it's given, like when cards side by side should be the same height.
-export function Card({ children, title, grow }: { children: ReactNode; title?: string; grow?: boolean }) {
+// grow fills the space it's given, like when cards side by side should be the same height. action is a link at the
+// right of the title, like "See your calendar".
+export function Card({
+  children,
+  title,
+  grow,
+  action,
+}: {
+  children: ReactNode;
+  title?: string;
+  grow?: boolean;
+  action?: { label: string; onPress: () => void };
+}) {
   const { t } = useTheme();
   return (
     <View style={{ backgroundColor: t.surface, borderRadius: radius.lg, padding: 20, borderWidth: 1, borderColor: t.grid, flexGrow: grow ? 1 : 0 }}>
-      {title && <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading, marginBottom: 12 }}>{title}</Text>}
+      {title && (
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
+          <Text style={{ fontSize: font.lg, fontWeight: '700', color: t.heading, flexShrink: 1 }}>{title}</Text>
+          {action && (
+            <Text accessibilityRole="link" onPress={action.onPress} style={{ color: t.accent, fontWeight: '600' }}>
+              {action.label} ›
+            </Text>
+          )}
+        </View>
+      )}
       {children}
     </View>
   );
