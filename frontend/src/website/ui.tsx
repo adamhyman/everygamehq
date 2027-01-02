@@ -42,6 +42,48 @@ export function Card({
   );
 }
 
+// A button that looks like a link, for actions in a list's rows, like Edit or Remove. danger makes it red.
+export function TextButton({ label, onPress, danger = false, busy = false }: { label: string; onPress: () => void; danger?: boolean; busy?: boolean }) {
+  const { t } = useTheme();
+  if (busy) return <ActivityIndicator size="small" />;
+  return (
+    <Text accessibilityRole="button" onPress={onPress} style={{ color: danger ? t.danger : t.accent, fontWeight: '600' }}>
+      {label}
+    </Text>
+  );
+}
+
+// Tabs along the bottom of a page's heading, the open one underlined.
+export function UnderlineTabs<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { key: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  const { t } = useTheme();
+  return (
+    <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 24, borderBottomWidth: 1, borderBottomColor: t.grid }}>
+      {options.map((o) => {
+        const on = o.key === value;
+        return (
+          <Pressable
+            key={o.key}
+            onPress={() => onChange(o.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on }}
+            style={{ paddingVertical: 10, marginBottom: -1, borderBottomWidth: 2, borderBottomColor: on ? t.accent : 'transparent' }}
+          >
+            <Text style={{ fontWeight: '600', color: on ? t.heading : t.mutedStrong }}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
 // Their name, as a link to their player or coach page when they have one.
 export function NameLink({ person }: { person: ApiUser }) {
   const { t } = useTheme();

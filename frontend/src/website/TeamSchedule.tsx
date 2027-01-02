@@ -30,8 +30,10 @@ import {
 } from './api';
 import { addDays, longDate, MapLinks, parseTime, timeLabel, timeRange, todayIso } from './CoachScheduleScreen';
 import { EventTimesField, RepeatField, useEventTimes, useRepeat, type EventTimesValue } from './EventTimes';
+import { useCalendarColors } from './calendarColors';
+import { DateTile, weekdayName } from './EventList';
 import { momentOf, zoneName, zoneNote } from './timezones';
-import { AddressField, Button, Card, Checkbox, Choice, confirm, Field, Message, TimeZoneField } from './ui';
+import { AddressField, Button, Card, Checkbox, Choice, confirm, Field, Message, TextButton, TimeZoneField } from './ui';
 
 // How many days ahead a team's upcoming events show at first.
 const SOON_DAYS = 30;
@@ -363,6 +365,7 @@ export function TeamSchedule({
   goTo?: (path: string) => void;
 }) {
   const { t } = useTheme();
+  const colors = useCalendarColors();
   const single = eventId !== undefined;
   const [past, setPast] = useState(false);
   // Upcoming lists start with the next 30 days (SOON_DAYS), until someone asks to see the rest.
@@ -425,12 +428,12 @@ export function TeamSchedule({
     const started = momentOf(e.date, e.start, e.timezone) <= Date.now();
     const upcoming = !(single ? over : past) && !e.canceled && !schedule!.archived;
     const name = (
-      <Text style={{ color: t.heading, fontWeight: '700', fontSize: single ? 22 : 16, textDecorationLine: e.canceled ? 'line-through' : 'none' }}>
+      <Text style={{ color: t.heading, fontWeight: '700', fontSize: single ? font.xl : font.md, textDecorationLine: e.canceled ? 'line-through' : 'none' }}>
         {teamEventName(e)}
       </Text>
     );
-    return (
-      <View key={e.id} style={[row, single && i === 0 && { borderTopWidth: 0, paddingTop: 0 }, e.canceled && { opacity: 0.6 }]}>
+    const details = (
+      <View style={{ flex: 1, gap: 4 }}>
         {single && schedule!.team && (
           <Text
             accessibilityRole="link"
@@ -449,7 +452,8 @@ export function TeamSchedule({
         )}
         {e.canceled && <Text style={{ color: t.danger, fontWeight: '700' }}>Canceled</Text>}
         <Text style={{ color: t.text }}>
-          {longDate(e.date)}, {timeRange(e.date, e.start, e.end)}
+          {single ? `${longDate(e.date)}, ` : `${weekdayName(e.date, 'long')} · `}
+          {timeRange(e.date, e.start, e.end)}
           {zoneNote(e.timezone)}
           {e.arrive !== null && e.arrive < e.start ? ` · Arrive by ${timeLabel(e.arrive)}` : ''}
         </Text>
@@ -502,17 +506,25 @@ export function TeamSchedule({
           ))}
         {!e.canceled && e.counts && (
           <Text style={{ color: t.muted, fontSize: font.sm, marginTop: 2 }}>
-            {e.counts.going} going · {e.counts.maybe} maybe · {e.counts.not_going} can't go · {e.counts.none} no answer
+            {(
+              [
+                ['going', 'going'],
+                ['maybe', 'maybe'],
+                ['not_going', "can't go"],
+                ['none', 'no answer'],
+              ] as const
+            )
+              .filter(([key]) => e.counts![key] > 0)
+              .map(([key, label]) => `${e.counts![key]} ${label}`)
+              .join(' · ') || 'No players on the team yet'}
           </Text>
         )}
 
         {schedule!.youSchedule && (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
-            {!e.canceled && (
-              <Button label={showing === e.id ? "Hide who's coming" : "Who's coming"} kind="secondary" onPress={() => setShowing(showing === e.id ? null : e.id)} />
-            )}
-            {upcoming && <Button label="Edit" kind="secondary" onPress={() => setEditing(e.id)} />}
-            {upcoming && <Button label="Cancel event" kind="secondary" onPress={() => cancelEvent(e)} busy={busy === `cancel-${e.id}`} />}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 4, marginTop: 4, alignItems: 'center' }}>
+            {!e.canceled && <TextButton label={showing === e.id ? "Hide who's coming" : "Who's coming"} onPress={() => setShowing(showing === e.id ? null : e.id)} />}
+            {upcoming && <TextButton label="Edit" onPress={() => setEditing(e.id)} />}
+            {upcoming && <TextButton label="Cancel event" danger onPress={() => cancelEvent(e)} busy={busy === `cancel-${e.id}`} />}
           </View>
         )}
         {cancelling === e.id && (
@@ -545,6 +557,15 @@ export function TeamSchedule({
         )}
       </View>
     );
+    return (
+      <View
+        key={e.id}
+        style={[row, { flexDirection: 'row', alignItems: 'flex-start', gap: 12 }, single && i === 0 && { borderTopWidth: 0, paddingTop: 0 }, e.canceled && { opacity: 0.6 }]}
+      >
+        {!single && <DateTile date={e.date} color={colors.teamEvent} faded={e.canceled} />}
+        {details}
+      </View>
+    );
   };
 
   if (single) {
@@ -565,7 +586,7 @@ export function TeamSchedule({
   return (
     <Card title="Schedule">
       {note && <Message text={note.text} kind={note.kind} />}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4, justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <Choice
           options={[
             { key: 'upcoming' as const, label: 'Upcoming' },

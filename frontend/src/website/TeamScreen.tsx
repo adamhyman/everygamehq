@@ -8,10 +8,10 @@
 // Also the Teams section, listing the teams you play on, your children play on, or you help run, where coaches make
 // their own teams.
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, Text, View, useWindowDimensions } from 'react-native';
 
 import { SPORTS, type Sport } from '../sports';
-import { font, useTheme } from '../theme';
+import { font, radius, useTheme } from '../theme';
 import { AuthScreen } from './AuthScreen';
 import { LeaguesYouRun } from './LeagueScreen';
 import { OrganizationsYouRun } from './OrganizationManageScreen';
@@ -28,6 +28,7 @@ import {
   hasBeta,
   hasRole,
   leaguePath,
+  mediaUrl,
   pageRoleOf,
   TEAM_ROLES,
   teamPath,
@@ -39,7 +40,7 @@ import {
   type TeamPage,
   type TeamRole,
 } from './api';
-import { Button, Card, Choice, confirm, Field, Message } from './ui';
+import { Button, Card, Choice, confirm, Field, Message, TextButton, UnderlineTabs } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -75,7 +76,11 @@ function CoachRows({ staff, goTo, after }: { staff: TeamPage['staff']; goTo: (pa
               )}{' '}
               <Text style={{ color: t.mutedStrong, fontWeight: '400' }}>· {teamRoleLabel(s.role)}</Text>
             </Text>
-            {!!reach(s) && <Text selectable style={{ color: t.mutedStrong }}>{reach(s)}</Text>}
+            {[s.email, s.phone].filter(Boolean).map((how) => (
+              <Text key={how} selectable style={{ color: t.mutedStrong, fontSize: font.sm }}>
+                {how}
+              </Text>
+            ))}
           </View>
           {after?.(s)}
         </View>
@@ -84,23 +89,60 @@ function CoachRows({ staff, goTo, after }: { staff: TeamPage['staff']; goTo: (pa
   );
 }
 
-// The top of a team's page: its photo, name, sport, and where it plays.
-function TeamHeading({ team, goTo }: { team: TeamPage | PublicTeamPage; goTo: (path: string) => void }) {
+// Like "WW" for Westside Warriors, for a team with no photo.
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0].toUpperCase())
+    .join('');
+
+// The top of a team's page: its photo across the top, or its initials beside its name; its name, sport, and where it
+// plays, with a link to its league; and at the right, anything else, like the button to its chat.
+function TeamHeading({ team, goTo, photo = true, end }: { team: TeamPage | PublicTeamPage; goTo: (path: string) => void; photo?: boolean; end?: ReactNode }) {
   const { t } = useTheme();
-  const line = { color: t.mutedStrong, marginTop: 4, lineHeight: 20 };
+  const banner = photo && !!team.photo;
+  const details: ReactNode[] = [SPORTS[team.sport].name];
+  if (team.league) {
+    details.push(
+      <Text key="league" style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => goTo(leaguePath(team.league!.slug))}>
+        {team.league.name}
+      </Text>,
+    );
+  }
+  if (team.season) details.push(team.season);
+  if (team.division) details.push(team.division);
+  if (team.playsIn?.length) details.push(`Plays in ${team.playsIn.map((a) => `${a.league.name} ${a.season} (${a.division})`).join(', ')}`);
   return (
     <>
-      <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{team.name}</Text>
-      <Text style={line}>
-        {SPORTS[team.sport].name}
-        {whereItPlays(team) ? ` · ${whereItPlays(team)}` : ''}
-        {team.playsIn?.length ? ` · Plays in ${team.playsIn.map((a) => `${a.league.name} ${a.season} (${a.division})`).join(', ')}` : ''}
-      </Text>
-      {team.league && (
-        <Text style={[line, { color: t.accent }]} accessibilityRole="link" onPress={() => goTo(leaguePath(team.league!.slug))}>
-          See the league
-        </Text>
+      {banner && (
+        <Image
+          source={{ uri: mediaUrl(team.photo!) }}
+          resizeMode="cover"
+          style={{ height: 220, marginTop: -20, marginHorizontal: -20, marginBottom: 16, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, backgroundColor: t.chip }}
+          accessibilityLabel={`Photo of ${team.name}`}
+        />
       )}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
+        {!banner && (
+          <View style={{ width: 64, height: 64, borderRadius: radius.lg, backgroundColor: t.primary, alignItems: 'center', justifyContent: 'center' }}>
+            <Text style={{ color: '#fff', fontSize: font.xl, fontWeight: '800' }}>{initials(team.name)}</Text>
+          </View>
+        )}
+        <View style={{ flex: 1, minWidth: 200, gap: 4 }}>
+          <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{team.name}</Text>
+          <Text style={{ color: t.mutedStrong, lineHeight: 20 }}>
+            {details.map((d, i) => (
+              <Text key={i}>
+                {i > 0 && ' · '}
+                {d}
+              </Text>
+            ))}
+          </Text>
+        </View>
+        {end}
+      </View>
     </>
   );
 }
@@ -110,7 +152,6 @@ function PublicTeam({ team, goTo }: { team: PublicTeamPage; goTo: (path: string)
   return (
     <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Card>
-        <GroupPhoto photo={team.photo} name={team.name} canChange={false} />
         <TeamHeading team={team} goTo={goTo} />
       </Card>
       {/* Without goTo, its events don't link to their own pages, which are only for the team. */}
@@ -121,6 +162,9 @@ function PublicTeam({ team, goTo }: { team: PublicTeamPage; goTo: (path: string)
     </View>
   );
 }
+
+// Wide enough for a team page's second column.
+const TWO_COLUMNS = 960;
 
 export function TeamScreen({
   id,
@@ -146,6 +190,7 @@ export function TeamScreen({
   const [coachRole, setCoachRole] = useState<TeamRole>('assistant');
   const [playerIdentifier, setPlayerIdentifier] = useState('');
   const [invitable, setInvitable] = useState<{ id: number; name: string }[]>([]);
+  const wide = useWindowDimensions().width >= TWO_COLUMNS;
 
   const load = () => api.team(id).then(setPage, (e) => setError(errorText(e)));
   useEffect(() => {
@@ -196,6 +241,7 @@ export function TeamScreen({
   // Settings tab. A league's team's admins choose its photo and public page there.
   const hasSettings = team.independent ? team.youRunIt : team.youManage;
   const settings = hasSettings && tab === 'settings';
+  const photoHere = team.youRunIt && !hasSettings;
 
   const takeOff = async (m: TeamPage['roster'][number]) => {
     const name = m.player.firstName || 'this player';
@@ -224,30 +270,35 @@ export function TeamScreen({
   const row = { paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid, gap: 2 };
 
   return (
-    <View style={{ maxWidth: 720, width: '100%', alignSelf: 'center', gap: 16 }}>
+    <View style={{ maxWidth: settings || !wide ? 720 : 1120, width: '100%', alignSelf: 'center', gap: 16 }}>
       <Card>
-        {!settings && (
+        {/* Those who can change the photo here, without a Settings tab, see it with its buttons. */}
+        {!settings && photoHere && (
           <GroupPhoto
             photo={team.photo}
             name={team.name}
-            canChange={team.youRunIt && !hasSettings}
+            canChange
             upload={(photo) => api.setTeamPhoto(team.id, photo)}
             remove={() => api.removeTeamPhoto(team.id)}
           />
         )}
-        <TeamHeading team={team} goTo={goTo} />
-        {team.inChat && (
-          <View style={{ flexDirection: 'row', marginTop: 12 }}>
-            <Button
-              label={team.chatUnread ? `Team chat (${team.chatUnread} new)` : 'Team chat'}
-              kind={team.chatUnread ? 'primary' : 'secondary'}
-              onPress={() => goTo(`/team/${team.id}/chat`)}
-            />
-          </View>
-        )}
+        <TeamHeading
+          team={team}
+          goTo={goTo}
+          photo={!settings && !photoHere}
+          end={
+            team.inChat && (
+              <Button
+                label={team.chatUnread ? `Team chat (${team.chatUnread} new)` : 'Team chat'}
+                kind={team.chatUnread ? 'primary' : 'secondary'}
+                onPress={() => goTo(`/team/${team.id}/chat`)}
+              />
+            )
+          }
+        />
         {hasSettings && (
-          <View style={{ marginTop: 12 }}>
-            <Choice
+          <View style={{ marginTop: 16, marginBottom: -8 }}>
+            <UnderlineTabs
               options={[
                 { key: 'team' as const, label: 'Team' },
                 { key: 'settings' as const, label: 'Settings' },
@@ -279,144 +330,183 @@ export function TeamScreen({
 
       {settings && <TeamSettings team={team} onChanged={setTeam} onRemoved={() => goTo('/teams')} />}
 
-      {!settings && (
-        <>
-          {team.announced && <TeamSchedule teamId={team.id} zoneInSettings={hasSettings && !!team.independent} goTo={goTo} />}
-
-          <Card title="Coaches">
-            <CoachRows
-              staff={team.staff}
-              goTo={goTo}
-              after={(s) =>
-                ownTeam && <Button label="Remove" kind="secondary" onPress={() => run(`staff-${s.id}`, () => api.removeOwnTeamStaff(s.id))} busy={busy === `staff-${s.id}`} />
-              }
-            />
-            {ownTeam &&
-              (addingCoach ? (
-                <View style={{ marginTop: 12 }}>
-                  <Field label="Their email or username" value={coachIdentifier} onChangeText={setCoachIdentifier} autoCapitalize="none" />
-                  <Choice options={TEAM_ROLES} value={coachRole} onChange={setCoachRole} />
-                  <View style={{ flexDirection: 'row', gap: 8 }}>
-                    <Button label="Add" onPress={addCoach} busy={busy === 'coach'} disabled={!coachIdentifier.trim()} />
-                    <Button label="Cancel" kind="secondary" onPress={() => setAddingCoach(false)} />
+      {!settings &&
+        (() => {
+          // The schedule, roster, and photos; beside them on wide screens, the coaches and the tools for running the team.
+          const schedule = (
+            <>
+              {team.announced && <TeamSchedule teamId={team.id} zoneInSettings={hasSettings && !!team.independent} goTo={goTo} />}
+            </>
+          );
+          const coaches = (
+            <>
+              <Card title="Coaches">
+                  <CoachRows
+                    staff={team.staff}
+                    goTo={goTo}
+                    after={(s) =>
+                      ownTeam && <TextButton label="Remove" danger onPress={() => run(`staff-${s.id}`, () => api.removeOwnTeamStaff(s.id))} busy={busy === `staff-${s.id}`} />
+                    }
+                  />
+                  {ownTeam &&
+                    (addingCoach ? (
+                      <View style={{ marginTop: 12 }}>
+                        <Field label="Their email or username" value={coachIdentifier} onChangeText={setCoachIdentifier} autoCapitalize="none" />
+                        <Choice options={TEAM_ROLES} value={coachRole} onChange={setCoachRole} />
+                        <View style={{ flexDirection: 'row', gap: 8 }}>
+                          <Button label="Add" onPress={addCoach} busy={busy === 'coach'} disabled={!coachIdentifier.trim()} />
+                          <Button label="Cancel" kind="secondary" onPress={() => setAddingCoach(false)} />
+                        </View>
+                      </View>
+                    ) : (
+                      <View style={{ flexDirection: 'row', marginTop: 12 }}>
+                        <Button label="Add a coach or team manager" kind="secondary" onPress={() => setAddingCoach(true)} />
+                      </View>
+                    ))}
+                </Card>
+            </>
+          );
+          const rest = (
+            <>
+                  <Card title={`Roster (${team.roster.length})`}>
+                  {team.roster.length === 0 && <Text style={{ color: t.muted }}>No players yet.</Text>}
+                  {team.roster.map((m) => (
+                    <View key={m.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
+                      <Avatar user={m.player} photo={m.photo} size={44} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        {/* A link to their player page, when they have one. */}
+                        {pageRoleOf(m.player) === 'player' ? (
+                          <Text style={{ color: t.accent, fontWeight: '700' }} accessibilityRole="link" onPress={() => goTo(`/player/${m.player.username}`)}>
+                            {fullName(m.player)}
+                          </Text>
+                        ) : (
+                          <Text style={{ color: t.heading, fontWeight: '700' }}>{fullName(m.player)}</Text>
+                        )}
+                        {/* Each of the family on a line, with how to reach them under it, so an email doesn't break. */}
+                        {m.contacts?.map((c, i) => (
+                          <View key={i} style={{ marginTop: i ? 4 : 0 }}>
+                            <Text selectable style={{ color: t.text, fontSize: font.sm }}>
+                              {c.name}
+                            </Text>
+                            {!!reach(c) && (
+                              <Text selectable style={{ color: t.muted, fontSize: font.sm }}>
+                                {reach(c)}
+                              </Text>
+                            )}
+                          </View>
+                        ))}
+                        {m.contacts?.length === 0 && <Text style={{ color: t.muted, fontSize: font.sm }}>No family contact yet.</Text>}
+                      </View>
+                      {m.canRemove && (
+                        <TextButton label={team.youManage ? 'Take off' : 'Leave team'} danger onPress={() => takeOff(m)} busy={busy === `off-${m.id}`} />
+                      )}
+                    </View>
+                  ))}
+                </Card>
+                {team.announced && !team.independent && <TeamPhotos teamId={team.id} teamName={team.name} />}
+                {team.independent && <TeamPhotos teamId={team.id} teamName={team.name} />}
+            </>
+          );
+          const tools = (
+            <>
+                  {ownTeam && (
+                  <Card title="Add players">
+                    <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 8 }}>
+                      A youth's family, or an adult player, is asked to say yes before they join.
+                    </Text>
+                    {invitable.map((p) => (
+                      <View key={p.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                        <Text style={{ flex: 1, color: t.text }}>{p.name}</Text>
+                        <TextButton label="Invite" onPress={() => invite({ playerId: p.id }, `invite-${p.id}`)} busy={busy === `invite-${p.id}`} />
+                      </View>
+                    ))}
+                    <View style={{ marginTop: 8 }}>
+                      <Field
+                        label="Someone else: their email or username"
+                        value={playerIdentifier}
+                        onChangeText={setPlayerIdentifier}
+                        autoCapitalize="none"
+                        hint="For a youth, their username. They need a parent on EveryGameHQ."
+                      />
+                      <View style={{ flexDirection: 'row' }}>
+                        <Button label="Invite" onPress={() => invite({ identifier: playerIdentifier }, 'invite')} busy={busy === 'invite'} disabled={!playerIdentifier.trim()} />
+                      </View>
+                    </View>
+                    {!!team.invites?.length && (
+                      <View style={{ marginTop: 16 }}>
+                        <Text style={{ color: t.heading, fontWeight: '700', marginBottom: 4 }}>Waiting for an answer</Text>
+                        {team.invites.map((inv) => (
+                          <View key={inv.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                            <Text style={{ flex: 1, color: t.text }}>{fullName(inv.player)}</Text>
+                            <TextButton label="Take back" onPress={() => run(`cancel-${inv.id}`, () => api.cancelTeamInvite(inv.id))} busy={busy === `cancel-${inv.id}`} />
+                          </View>
+                        ))}
+                      </View>
+                    )}
+                  </Card>
+                )}
+                {ownTeam && (
+                  <Card title="Leagues">
+                    <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 8 }}>
+                      To play in a league where teams apply, open the league's page and choose Apply with your team.
+                    </Text>
+                    {team.applications?.length === 0 && <Text style={{ color: t.muted }}>{team.name} hasn't applied to any leagues.</Text>}
+                    {team.applications?.map((a) => (
+                      <View key={a.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={{ color: t.accent, fontWeight: '700' }} accessibilityRole="link" onPress={() => goTo(leaguePath(a.league.slug))}>
+                            {a.league.name}
+                          </Text>
+                          <Text style={{ color: t.mutedStrong }}>
+                            {a.season} · {a.division} · {applicationStatus(a)}
+                          </Text>
+                        </View>
+                        {(a.status === 'pending' || a.status === 'approved') && (
+                          <TextButton label="Withdraw" danger onPress={() => withdraw(a)} busy={busy === `app-${a.id}`} />
+                        )}
+                      </View>
+                    ))}
+                  </Card>
+                )}
+            </>
+          );
+          return (
+            <>
+                {!team.youManage &&
+                  team.invites?.map((inv) => (
+                    <Card key={inv.id} title="Invitation">
+                      <Text style={{ color: t.text, lineHeight: 22, marginBottom: 12 }}>
+                        {fullName(inv.invitedBy)} asked {inv.player.firstName || fullName(inv.player)} to join {team.name}.
+                      </Text>
+                      <View style={{ flexDirection: 'row', gap: 8 }}>
+                        <Button label="Say yes" onPress={() => run(`yes-${inv.id}`, () => api.answerTeamInvite(inv.id, 'accept'), `${inv.player.firstName} joined ${team.name}.`)} busy={busy === `yes-${inv.id}`} />
+                        <Button label="No thanks" kind="secondary" onPress={() => run(`no-${inv.id}`, () => api.answerTeamInvite(inv.id, 'decline'), 'Declined.')} busy={busy === `no-${inv.id}`} />
+                      </View>
+                    </Card>
+                  ))}
+              {/* On narrow screens, the coaches come right after the schedule. */}
+              {wide ? (
+                <View style={{ flexDirection: 'row', gap: 20, alignItems: 'flex-start' }}>
+                  <View style={{ flex: 1, minWidth: 0, gap: 16 }}>
+                    {schedule}
+                    {rest}
+                  </View>
+                  <View style={{ width: 360, gap: 16 }}>
+                    {coaches}
+                    {tools}
                   </View>
                 </View>
               ) : (
-                <View style={{ flexDirection: 'row', marginTop: 12 }}>
-                  <Button label="Add a coach or team manager" kind="secondary" onPress={() => setAddingCoach(true)} />
-                </View>
-              ))}
-          </Card>
-
-          {!team.youManage &&
-            team.invites?.map((inv) => (
-              <Card key={inv.id} title="Invitation">
-                <Text style={{ color: t.text, lineHeight: 22, marginBottom: 12 }}>
-                  {fullName(inv.invitedBy)} asked {inv.player.firstName || fullName(inv.player)} to join {team.name}.
-                </Text>
-                <View style={{ flexDirection: 'row', gap: 8 }}>
-                  <Button label="Say yes" onPress={() => run(`yes-${inv.id}`, () => api.answerTeamInvite(inv.id, 'accept'), `${inv.player.firstName} joined ${team.name}.`)} busy={busy === `yes-${inv.id}`} />
-                  <Button label="No thanks" kind="secondary" onPress={() => run(`no-${inv.id}`, () => api.answerTeamInvite(inv.id, 'decline'), 'Declined.')} busy={busy === `no-${inv.id}`} />
-                </View>
-              </Card>
-            ))}
-
-          <Card title={`Roster (${team.roster.length})`}>
-            {team.roster.length === 0 && <Text style={{ color: t.muted }}>No players yet.</Text>}
-            {team.roster.map((m) => (
-              <View key={m.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 12 }]}>
-                <Avatar user={m.player} photo={m.photo} size={44} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  {/* A link to their player page, when they have one. */}
-                  {pageRoleOf(m.player) === 'player' ? (
-                    <Text style={{ color: t.accent, fontWeight: '700' }} accessibilityRole="link" onPress={() => goTo(`/player/${m.player.username}`)}>
-                      {fullName(m.player)}
-                    </Text>
-                  ) : (
-                    <Text style={{ color: t.heading, fontWeight: '700' }}>{fullName(m.player)}</Text>
-                  )}
-                  {m.contacts?.map((c, i) => (
-                    <Text key={i} selectable style={{ color: t.mutedStrong, fontSize: font.sm }}>
-                      {c.name}
-                      {reach(c) ? ` · ${reach(c)}` : ''}
-                    </Text>
-                  ))}
-                  {m.contacts?.length === 0 && <Text style={{ color: t.muted, fontSize: font.sm }}>No family contact yet.</Text>}
-                </View>
-                {m.canRemove && (
-                  <Button label={team.youManage ? 'Take off' : 'Leave team'} kind="secondary" onPress={() => takeOff(m)} busy={busy === `off-${m.id}`} />
-                )}
-              </View>
-            ))}
-          </Card>
-
-          {team.announced && !team.independent && <TeamPhotos teamId={team.id} teamName={team.name} />}
-
-          {ownTeam && (
-            <Card title="Add players">
-              <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 8 }}>
-                A youth's family, or an adult player, is asked to say yes before they join.
-              </Text>
-              {invitable.map((p) => (
-                <View key={p.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
-                  <Text style={{ flex: 1, color: t.text }}>{p.name}</Text>
-                  <Button label="Invite" onPress={() => invite({ playerId: p.id }, `invite-${p.id}`)} busy={busy === `invite-${p.id}`} />
-                </View>
-              ))}
-              <View style={{ marginTop: 8 }}>
-                <Field
-                  label="Someone else: their email or username"
-                  value={playerIdentifier}
-                  onChangeText={setPlayerIdentifier}
-                  autoCapitalize="none"
-                  hint="For a youth, their username. They need a parent on EveryGameHQ."
-                />
-                <View style={{ flexDirection: 'row' }}>
-                  <Button label="Invite" onPress={() => invite({ identifier: playerIdentifier }, 'invite')} busy={busy === 'invite'} disabled={!playerIdentifier.trim()} />
-                </View>
-              </View>
-              {!!team.invites?.length && (
-                <View style={{ marginTop: 16 }}>
-                  <Text style={{ color: t.heading, fontWeight: '700', marginBottom: 4 }}>Waiting for an answer</Text>
-                  {team.invites.map((inv) => (
-                    <View key={inv.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
-                      <Text style={{ flex: 1, color: t.text }}>{fullName(inv.player)}</Text>
-                      <Button label="Take back" kind="secondary" onPress={() => run(`cancel-${inv.id}`, () => api.cancelTeamInvite(inv.id))} busy={busy === `cancel-${inv.id}`} />
-                    </View>
-                  ))}
-                </View>
+                <>
+                  {schedule}
+                  {coaches}
+                  {rest}
+                  {tools}
+                </>
               )}
-            </Card>
-          )}
-
-          {/* On a coach's own team, the photos come after Add players. */}
-          {team.independent && <TeamPhotos teamId={team.id} teamName={team.name} />}
-
-          {ownTeam && (
-            <Card title="Leagues">
-              <Text style={{ color: t.mutedStrong, lineHeight: 20, marginBottom: 8 }}>
-                To play in a league where teams apply, open the league's page and choose Apply with your team.
-              </Text>
-              {team.applications?.length === 0 && <Text style={{ color: t.muted }}>{team.name} hasn't applied to any leagues.</Text>}
-              {team.applications?.map((a) => (
-                <View key={a.id} style={[row, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={{ color: t.accent, fontWeight: '700' }} accessibilityRole="link" onPress={() => goTo(leaguePath(a.league.slug))}>
-                      {a.league.name}
-                    </Text>
-                    <Text style={{ color: t.mutedStrong }}>
-                      {a.season} · {a.division} · {applicationStatus(a)}
-                    </Text>
-                  </View>
-                  {(a.status === 'pending' || a.status === 'approved') && (
-                    <Button label="Withdraw" kind="secondary" onPress={() => withdraw(a)} busy={busy === `app-${a.id}`} />
-                  )}
-                </View>
-              ))}
-            </Card>
-          )}
-        </>
-      )}
+            </>
+          );
+        })()}
     </View>
   );
 }
