@@ -42,6 +42,22 @@ export function Card({
   );
 }
 
+// Facts about something, like an event's When and Where, each a small label over its value, side by side where
+// there's room.
+export function Facts({ items }: { items: { label: string; value: ReactNode }[] }) {
+  const { t } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, rowGap: 14 }}>
+      {items.map((f) => (
+        <View key={f.label} style={{ flexGrow: 1, flexBasis: 220, gap: 2 }}>
+          <Text style={{ fontSize: font.xs, fontWeight: '700', color: t.muted, textTransform: 'uppercase', letterSpacing: 0.5 }}>{f.label}</Text>
+          {typeof f.value === 'string' ? <Text style={{ fontSize: font.md, color: t.text }}>{f.value}</Text> : f.value}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 // A button that looks like a link, for actions in a list's rows, like Edit or Remove. danger makes it red.
 export function TextButton({ label, onPress, danger = false, busy = false }: { label: string; onPress: () => void; danger?: boolean; busy?: boolean }) {
   const { t } = useTheme();

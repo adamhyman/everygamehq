@@ -5,10 +5,12 @@ import { ActivityIndicator, Text, View } from 'react-native';
 import { font, useTheme } from '../theme';
 import { activeSports, agesLabel, api, money, priceLabel, ApiError, fullName, mediumDate, organizationPath, repeatLabel, type ApiUser, type CoachLocation, type EventPage } from './api';
 import { AuthScreen } from './AuthScreen';
-import { EventForm, EventSignups, longDate, StatusBadge, timeRange } from './CoachScheduleScreen';
+import { useCalendarColors } from './calendarColors';
+import { EventForm, EventSignups, longDate, MapLinks, StatusBadge, timeRange } from './CoachScheduleScreen';
+import { DateTile } from './EventList';
 import { showAddress } from './routes';
 import { zoneName } from './timezones';
-import { Button, Card, confirm, Message } from './ui';
+import { Button, Card, confirm, Facts, Message } from './ui';
 
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong.');
 
@@ -27,6 +29,7 @@ export function EventScreen({
   goTo: (path: string) => void;
 }) {
   const { t } = useTheme();
+  const colors = useCalendarColors();
   const [event, setEvent] = useState<EventPage | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -57,6 +60,7 @@ export function EventScreen({
   // A series signed up for all at once costs its price for each date that's still on.
   const dates = event.series?.signup === 'all' ? event.seriesDates.filter((d) => !d.canceled).length : 1;
   const fits = (age: number) => (event.minAge === null || age >= event.minAge) && (event.maxAge === null || age <= event.maxAge);
+  const rank = (p: Person) => (p.signupId !== null ? 0 : p.age !== null && !fits(p.age) ? 2 : 1);
 
   const run = async (person: Person, action: () => Promise<unknown>, done: string) => {
     setBusy(person.id);
@@ -156,26 +160,76 @@ export function EventScreen({
         </Card>
       ) : (
         <Card>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-            <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading }}>{event.title}</Text>
-            <StatusBadge event={event} />
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 16 }}>
+            <DateTile date={event.date} color={colors.event} faded={event.canceled} large />
+            <View style={{ flex: 1, gap: 6 }}>
+              <Text style={{ fontSize: font.xxl, fontWeight: '800', color: t.heading, textDecorationLine: event.canceled ? 'line-through' : 'none' }}>
+                {event.title}
+              </Text>
+              <View style={{ flexDirection: 'row' }}>
+                <StatusBadge event={event} />
+              </View>
+            </View>
+            {event.youRun &&
+              (event.canceled ? (
+                <Button label="Put it back on" kind="secondary" onPress={restore} busy={opening} />
+              ) : event.organization ? (
+                // Its organization's events are changed on its manage page.
+                <Button label="Edit" kind="secondary" onPress={() => goTo(`${organizationPath(event.organization!)}/manage`)} />
+              ) : (
+                <Button label="Edit" kind="secondary" onPress={startEditing} busy={opening} />
+              ))}
           </View>
-          <Text style={line}>
-            With {[event.coachName, ...(event.otherCoaches ?? []).map(fullName)].join(', ')}
-            {event.organization && (
-              <>
-                {' · '}
-                <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => goTo(organizationPath(event.organization!))}>
-                  {event.organization.name}
-                </Text>
-              </>
-            )}
-          </Text>
-          <Text style={line}>
-            {longDate(event.date)}, {timeRange(event.date, event.start, event.end)} ({zoneName(event.timezone)})
-          </Text>
+          <View style={{ marginTop: 20 }}>
+            <Facts
+              items={[
+                {
+                  label: 'When',
+                  value: (
+                    <Text style={{ fontSize: font.md, color: t.text }}>
+                      {longDate(event.date)}
+                      {'\n'}
+                      {timeRange(event.date, event.start, event.end)}{' '}
+                      <Text style={{ color: t.muted }}>({zoneName(event.timezone)})</Text>
+                    </Text>
+                  ),
+                },
+                {
+                  label: 'Where',
+                  value: (
+                    <View>
+                      <Text style={{ fontSize: font.md, color: t.text }}>{event.locationName}</Text>
+                      {!!event.locationAddress && <Text style={{ color: t.mutedStrong }}>{event.locationAddress}</Text>}
+                      {!!event.locationAddress && <MapLinks address={event.locationAddress} />}
+                    </View>
+                  ),
+                },
+                {
+                  label: event.otherCoaches?.length ? 'Coaches' : 'Coach',
+                  value: (
+                    <Text style={{ fontSize: font.md, color: t.text }}>
+                      {[event.coachName, ...(event.otherCoaches ?? []).map(fullName)].join(', ')}
+                      {event.organization && (
+                        <>
+                          {'\n'}
+                          <Text style={{ color: t.accent, fontWeight: '600' }} accessibilityRole="link" onPress={() => goTo(organizationPath(event.organization!))}>
+                            {event.organization.name}
+                          </Text>
+                        </>
+                      )}
+                    </Text>
+                  ),
+                },
+                // agesLabel says "Ages 9 – 13"; the label already says Ages.
+                ...(ages ? [{ label: 'Ages', value: ages.replace(/^Ages /, '') }] : []),
+                ...(price
+                  ? [{ label: 'Price', value: `${price}${event.price && dates > 1 ? `, ${money(event.price * dates)} for all ${dates} dates` : ''}` }]
+                  : []),
+              ]}
+            />
+          </View>
           {event.series && event.seriesDates.length > 1 && (
-            <View style={{ marginBottom: 4 }}>
+            <View style={{ marginTop: 16 }}>
               <Text style={line}>
                 {event.series.signup === 'all'
                   ? `Signing up is for all ${event.seriesDates.filter((d) => !d.canceled).length} dates, ${repeatLabel(event.series)}:`
@@ -201,28 +255,9 @@ export function EventScreen({
               </View>
             </View>
           )}
-          <Text style={line}>
-            {event.locationName}
-            {event.locationAddress ? `, ${event.locationAddress}` : ''}
-          </Text>
-          {ages && <Text style={line}>{ages}</Text>}
-          {price && (
-            <Text style={line}>
-              {price}
-              {event.price && dates > 1 ? `, ${money(event.price * dates)} for all ${dates} dates` : ''}
-            </Text>
-          )}
-          {!!event.description && <Text style={[line, { color: t.text, marginTop: 12 }]}>{event.description}</Text>}
-          {event.youRun && (
-            <View style={{ flexDirection: 'row', marginTop: 16 }}>
-              {event.canceled ? (
-                <Button label="Put it back on" kind="secondary" onPress={restore} busy={opening} />
-              ) : event.organization ? (
-                // Its organization's events are changed on its manage page.
-                <Button label="Edit this event" kind="secondary" onPress={() => goTo(`${organizationPath(event.organization!)}/manage`)} />
-              ) : (
-                <Button label="Edit this event" kind="secondary" onPress={startEditing} busy={opening} />
-              )}
+          {!!event.description && (
+            <View style={{ marginTop: 20, paddingTop: 16, borderTopWidth: 1, borderTopColor: t.grid }}>
+              <Text style={{ color: t.text, fontSize: font.md, lineHeight: 24 }}>{event.description}</Text>
             </View>
           )}
         </Card>
@@ -276,57 +311,60 @@ export function EventScreen({
               page, or add Player to your account to sign yourself up.
             </Text>
           )}
-          {event.people.map((p) => {
-            const outOfRange = p.age !== null && !fits(p.age);
-            return (
-              <View
-                key={p.id}
-                style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid }}
-              >
-                <View style={{ flex: 1, minWidth: 160 }}>
-                  <Text style={{ fontSize: font.md, fontWeight: '600', color: t.heading }}>
-                    {p.name}
-                    {p.isYou && <Text style={{ color: t.muted, fontWeight: '400' }}> (you)</Text>}
-                  </Text>
-                  {p.signupId !== null ? (
-                    <Text style={{ color: t.success, marginTop: 2 }}>
-                      Signed up
-                      {!!event.price && (
-                        <Text style={{ color: p.paid ? t.success : t.warning }}> · {p.paid ? 'Paid' : 'Not paid yet'}</Text>
-                      )}
+          {[...event.people]
+            // Those signed up, then those who can sign up, then those who can't go.
+            .sort((a, b) => rank(a) - rank(b))
+            .map((p) => {
+              const outOfRange = p.age !== null && !fits(p.age);
+              return (
+                <View
+                  key={p.id}
+                  style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1, borderTopColor: t.grid }}
+                >
+                  <View style={{ flex: 1, minWidth: 160 }}>
+                    <Text style={{ fontSize: font.md, fontWeight: '600', color: t.heading }}>
+                      {p.name}
+                      {p.isYou && <Text style={{ color: t.muted, fontWeight: '400' }}> (you)</Text>}
                     </Text>
-                  ) : p.asked ? (
-                    <Text style={{ color: t.muted, marginTop: 2 }}>Waiting for a parent to sign you up</Text>
-                  ) : outOfRange ? (
-                    <Text style={{ color: t.muted, marginTop: 2 }}>
-                      Will be {p.age}, so can't go ({ages!.toLowerCase()})
-                    </Text>
-                  ) : null}
+                    {p.signupId !== null ? (
+                      <Text style={{ color: t.success, marginTop: 2 }}>
+                        Signed up
+                        {!!event.price && (
+                          <Text style={{ color: p.paid ? t.success : t.warning }}> · {p.paid ? 'Paid' : 'Not paid yet'}</Text>
+                        )}
+                      </Text>
+                    ) : p.asked ? (
+                      <Text style={{ color: t.muted, marginTop: 2 }}>Waiting for a parent to sign you up</Text>
+                    ) : outOfRange ? (
+                      <Text style={{ color: t.muted, marginTop: 2 }}>
+                        Will be {p.age}, so can't go ({ages!.toLowerCase()})
+                      </Text>
+                    ) : null}
+                  </View>
+                  {p.askParent && p.signupId !== null ? (
+                    <Text style={{ color: t.muted }}>Ask a parent to cancel your spot.</Text>
+                  ) : p.askParent && p.asked ? (
+                    <Button
+                      label="Take it back"
+                      kind="secondary"
+                      onPress={() => run(p, () => api.takeBackSignUpAsk(event.id), 'Taken back.')}
+                      busy={busy === p.id}
+                    />
+                  ) : p.askParent ? (
+                    <Button
+                      label="Ask a parent to sign me up"
+                      onPress={() => run(p, () => api.askSignUp(event.id), "Asked your parents. You'll hear when they answer.")}
+                      busy={busy === p.id}
+                      disabled={outOfRange || event.status === 'full'}
+                    />
+                  ) : p.signupId !== null ? (
+                    <Button label="Cancel spot" kind="secondary" onPress={() => cancel(p)} busy={busy === p.id} />
+                  ) : outOfRange ? null : (
+                    <Button label="Sign up" onPress={() => signUp(p)} busy={busy === p.id} disabled={event.status === 'full'} />
+                  )}
                 </View>
-                {p.askParent && p.signupId !== null ? (
-                  <Text style={{ color: t.muted }}>Ask a parent to cancel your spot.</Text>
-                ) : p.askParent && p.asked ? (
-                  <Button
-                    label="Take it back"
-                    kind="secondary"
-                    onPress={() => run(p, () => api.takeBackSignUpAsk(event.id), 'Taken back.')}
-                    busy={busy === p.id}
-                  />
-                ) : p.askParent ? (
-                  <Button
-                    label="Ask a parent to sign me up"
-                    onPress={() => run(p, () => api.askSignUp(event.id), "Asked your parents. You'll hear when they answer.")}
-                    busy={busy === p.id}
-                    disabled={outOfRange || event.status === 'full'}
-                  />
-                ) : p.signupId !== null ? (
-                  <Button label="Cancel" kind="secondary" onPress={() => cancel(p)} busy={busy === p.id} />
-                ) : (
-                  <Button label="Sign up" onPress={() => signUp(p)} busy={busy === p.id} disabled={outOfRange || event.status === 'full'} />
-                )}
-              </View>
-            );
-          })}
+              );
+            })}
           {event.status === 'full' && <Text style={{ color: t.muted, marginTop: 8 }}>This event is full.</Text>}
         </Card>
       )}

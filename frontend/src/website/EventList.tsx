@@ -359,17 +359,22 @@ const localDate = (date: string) => {
   return new Date(y, m - 1, d);
 };
 
-// A date as a small calendar page: the month over the day, with the event's color along the top.
-export function DateTile({ date, color, faded }: { date: string; color: string; faded: boolean }) {
+// A date as a small calendar page: the month over the day, with the event's color along the top. large is for an
+// event's own page.
+export function DateTile({ date, color, faded = false, large = false }: { date: string; color: string; faded?: boolean; large?: boolean }) {
   const { t } = useTheme();
   const day = localDate(date);
   return (
-    <View style={{ width: 46, borderRadius: radius.md, backgroundColor: t.chip, overflow: 'hidden', alignItems: 'center', opacity: faded ? 0.5 : 1 }}>
-      <View style={{ alignSelf: 'stretch', height: 4, backgroundColor: color }} />
-      <Text style={{ fontSize: font.tiny, fontWeight: '700', color: t.mutedStrong, marginTop: 3, textTransform: 'uppercase' }}>
+    <View
+      style={{ width: large ? 68 : 46, borderRadius: large ? radius.lg : radius.md, backgroundColor: t.chip, overflow: 'hidden', alignItems: 'center', opacity: faded ? 0.5 : 1 }}
+    >
+      <View style={{ alignSelf: 'stretch', height: large ? 6 : 4, backgroundColor: color }} />
+      <Text style={{ fontSize: large ? font.xs : font.tiny, fontWeight: '700', color: t.mutedStrong, marginTop: large ? 5 : 3, textTransform: 'uppercase' }}>
         {day.toLocaleDateString(undefined, { month: 'short' })}
       </Text>
-      <Text style={{ fontSize: font.xl, fontWeight: '700', color: t.heading, lineHeight: 26, marginBottom: 4 }}>{day.getDate()}</Text>
+      <Text style={{ fontSize: large ? font.xxl : font.xl, fontWeight: '700', color: t.heading, lineHeight: large ? 34 : 26, marginBottom: large ? 6 : 4 }}>
+        {day.getDate()}
+      </Text>
     </View>
   );
 }

@@ -432,8 +432,8 @@ export function TeamSchedule({
         {teamEventName(e)}
       </Text>
     );
-    const details = (
-      <View style={{ flex: 1, gap: 4 }}>
+    const heading = (
+      <>
         {single && schedule!.team && (
           <Text
             accessibilityRole="link"
@@ -450,6 +450,10 @@ export function TeamSchedule({
         ) : (
           name
         )}
+      </>
+    );
+    const rest = (
+      <>
         {e.canceled && <Text style={{ color: t.danger, fontWeight: '700' }}>Canceled</Text>}
         <Text style={{ color: t.text }}>
           {single ? `${longDate(e.date)}, ` : `${weekdayName(e.date, 'long')} · `}
@@ -555,15 +559,26 @@ export function TeamSchedule({
             onCancel={() => setEditing(null)}
           />
         )}
-      </View>
+      </>
     );
-    return (
-      <View
-        key={e.id}
-        style={[row, { flexDirection: 'row', alignItems: 'flex-start', gap: 12 }, single && i === 0 && { borderTopWidth: 0, paddingTop: 0 }, e.canceled && { opacity: 0.6 }]}
-      >
-        {!single && <DateTile date={e.date} color={colors.teamEvent} faded={e.canceled} />}
-        {details}
+    const tile = <DateTile date={e.date} color={colors.teamEvent} faded={e.canceled} large={single} />;
+    // In a list, the date beside everything about the event; on its own page, beside its name, with the rest below
+    // at full width so answering has room.
+    return single ? (
+      <View key={e.id} style={[row, i === 0 && { borderTopWidth: 0, paddingTop: 0 }, e.canceled && { opacity: 0.6 }]}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginBottom: 8 }}>
+          {tile}
+          <View style={{ flex: 1, gap: 2 }}>{heading}</View>
+        </View>
+        {rest}
+      </View>
+    ) : (
+      <View key={e.id} style={[row, { flexDirection: 'row', alignItems: 'flex-start', gap: 12 }, e.canceled && { opacity: 0.6 }]}>
+        {tile}
+        <View style={{ flex: 1, gap: 4 }}>
+          {heading}
+          {rest}
+        </View>
       </View>
     );
   };
